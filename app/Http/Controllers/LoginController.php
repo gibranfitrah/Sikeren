@@ -70,6 +70,10 @@ class LoginController extends Controller
 
     public function actionlogin(Request $request)
     {
+        if ($request->isMethod('get')) {
+            return redirect()->route('login');
+        }
+
         $loginInput = trim($request->input('email', ''));
         $password   = trim($request->input('password', ''));
 
