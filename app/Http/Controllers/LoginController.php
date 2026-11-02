@@ -82,7 +82,8 @@ class LoginController extends Controller
             return redirect('/');
         }
 
-        // 1. Cari user di tabel users berdasarkan email, username, nama_lengkap, niplama, atau nipbaru
+        try {
+            // 1. Cari user di tabel users berdasarkan email, username, nama_lengkap, niplama, atau nipbaru
         $user = User::where('email', $loginInput)
             ->orWhere('username', $loginInput)
             ->orWhere('nama_lengkap', $loginInput)
@@ -208,6 +209,20 @@ class LoginController extends Controller
 
                 return redirect()->intended('/dashboard');
             }
+        }
+    } catch (\Illuminate\Database\QueryException $e) {
+            \Illuminate\Support\Facades\Log::error('Koneksi database gagal saat actionlogin: ' . $e->getMessage());
+            $errorMsg = $e->getMessage();
+            if (strpos($errorMsg, '1045') !== false || strpos($errorMsg, 'Access denied') !== false) {
+                Session::flash('error', 'Koneksi database ditolak (Access Denied). Pastikan DB_HOST, DB_DATABASE, DB_USERNAME, dan DB_PASSWORD di file .env sudah sesuai dengan database di cPanel.');
+            } else {
+                Session::flash('error', 'Gagal terhubung ke basis data: ' . ($e->getPrevious() ? $e->getPrevious()->getMessage() : $e->getMessage()));
+            }
+            return redirect('/');
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Error pada actionlogin: ' . $e->getMessage());
+            Session::flash('error', 'Terjadi kesalahan sistem saat login: ' . $e->getMessage());
+            return redirect('/');
         }
 
         Session::flash('error', 'Nama/Email atau Password Salah. Silakan coba lagi.');
