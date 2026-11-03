@@ -34,17 +34,34 @@ class Handler extends ExceptionHandler
         $this->reportable(function (Throwable $e) {
             //
         });
+    }
 
-        // Tangani TokenMismatchException (Error 419 Page Expired) secara otomatis dan mulus
-        $this->renderable(function (\Illuminate\Session\TokenMismatchException $e, $request) {
+    /**
+     * Render an exception into an HTTP response.
+     *
+     * @param  \Illuminate\Http\Request  $request
+     * @param  \Throwable  $e
+     * @return \Symfony\Component\HttpFoundation\Response
+     *
+     * @throws \Throwable
+     */
+    public function render($request, Throwable $e)
+    {
+        // Tangani TokenMismatchException atau HttpException 419 (Page Expired) secara mulus
+        $isTokenMismatch = $e instanceof \Illuminate\Session\TokenMismatchException ||
+            ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpException && $e->getStatusCode() === 419);
+
+        if ($isTokenMismatch) {
             try {
-                $request->session()->regenerateToken();
+                if ($request->hasSession()) {
+                    $request->session()->regenerateToken();
+                }
             } catch (\Throwable $ignored) {
             }
 
-            if ($request->is('actionlogin') || $request->is('login') || $request->is('logout') || $request->is('actionlogout')) {
+            if ($request->is('actionlogin') || $request->is('login') || $request->is('logout') || $request->is('actionlogout') || $request->is('/')) {
                 return redirect()->route('login')
-                    ->with('info', 'Sesi keamanan login Anda telah diperbarui. Silakan masukkan akun Anda untuk masuk.');
+                    ->with('info', 'Sesi keamanan login telah diperbarui. Silakan masukkan akun Anda untuk masuk.');
             }
 
             if ($request->expectsJson()) {
@@ -56,7 +73,9 @@ class Handler extends ExceptionHandler
 
             return redirect()->back()
                 ->withInput($request->except(['password', '_token']))
-                ->with('error', 'Sesi halaman telah kedaluwarsa (419). Token keamanan telah diperbarui otomatis, silakan coba lagi.');
-        });
+                ->with('error', 'Sesi halaman telah kedaluwarsa (419). Token keamanan telah diperbarui otomatis, silakan coba kembali.');
+        }
+
+        return parent::render($request, $e);
     }
 }
