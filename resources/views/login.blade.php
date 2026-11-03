@@ -38,32 +38,29 @@
                 <p class="text-gray-500 mt-2 font-medium">Sistem Kegiatan Terencana</p>
             </div>
 
-            @if(session('info'))
+            @php
+                $alertInfo = session('info') ?? request('info');
+                $alertError = session('error') ?? request('err') ?? ($db_error ?? null);
+            @endphp
+
+            @if($alertInfo)
             <div class="bg-blue-50 border-l-4 border-blue-600 text-blue-800 p-4 mb-6 rounded-r shadow-xs" role="alert">
                 <div class="flex items-center gap-2 mb-1">
                     <svg class="w-4 h-4 text-blue-600 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"></path></svg>
                     <span class="font-bold text-xs uppercase tracking-wider">Presensi Kehadiran Rapat</span>
                 </div>
-                <p class="text-xs leading-relaxed">{{ session('info') }}</p>
+                <p class="text-xs leading-relaxed">{{ $alertInfo }}</p>
             </div>
             @endif
 
-            @if(session('error'))
-            <div class="bg-red-50 border-l-4 border-red-500 text-red-700 p-4 mb-6 rounded-r" role="alert">
-                <p class="font-bold">Oops!</p>
-                <p>{{ session('error') }}</p>
+            @if($alertError)
+            <div class="bg-red-50 border-l-4 border-red-500 text-red-700 p-4 mb-6 rounded-r shadow-xs" role="alert">
+                <p class="font-bold">Gagal Masuk!</p>
+                <p class="text-sm mt-1">{{ $alertError }}</p>
             </div>
             @endif
 
-            @if(isset($db_error))
-            <div class="bg-red-50 border-l-4 border-red-500 text-red-700 p-4 mb-6 rounded-r" role="alert">
-                <p class="font-bold">Database tidak terhubung!</p>
-                <p>{{ $db_error }}</p>
-                <p class="mt-2 text-sm">Pastikan MariaDB di PhpWebStudy berjalan (port 3306) dan .env: DB_DATABASE=bps7400_sikeren, DB_USERNAME=root, DB_PASSWORD=root.</p>
-            </div>
-            @endif
-
-            <form id="loginForm" action="{{ route('/actionlogin') }}" method="post" class="space-y-5">
+            <form id="loginForm" action="{{ route('/actionlogin', [], false) }}" method="post" class="space-y-5">
                 @csrf
                 <div>
                     <label for="email" class="block text-sm font-medium text-gray-700">Email / NIP / Nama Pemimpin</label>
@@ -74,7 +71,7 @@
                                 <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
                             </svg>
                         </div>
-                        <input type="text" name="email" id="email" required class="focus:ring-blue-500 focus:border-blue-500 block w-full pl-10 py-3 sm:text-sm border-gray-300 rounded-lg bg-gray-50 border text-gray-900" placeholder="email">
+                        <input type="text" name="email" id="email" value="{{ old('email', request('email')) }}" required class="focus:ring-blue-500 focus:border-blue-500 block w-full pl-10 py-3 sm:text-sm border-gray-300 rounded-lg bg-gray-50 border text-gray-900" placeholder="email / nip / username">
                     </div>
                 </div>
 
@@ -91,7 +88,7 @@
                 </div>
 
                 <div>
-                    <button type="submit" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors duration-200">
+                    <button type="submit" id="btnSubmit" class="w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors duration-200">
                         Masuk ke Sistem
                     </button>
                 </div>
@@ -155,6 +152,19 @@
             document.getElementById('email').value = email;
             document.getElementById('password').value = password;
             document.getElementById('loginForm').submit();
+        }
+
+        // Tampilkan feedback saat tombol Masuk diklik
+        const loginFormEl = document.getElementById('loginForm');
+        if (loginFormEl) {
+            loginFormEl.addEventListener('submit', function () {
+                const btn = document.getElementById('btnSubmit');
+                if (btn) {
+                    btn.disabled = true;
+                    btn.classList.add('opacity-80', 'cursor-not-allowed');
+                    btn.innerHTML = '<svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> Memproses...';
+                }
+            });
         }
 
         // Cegah CSRF 419 Page Expired akibat Browser Cache / Tombol Back setelah logout

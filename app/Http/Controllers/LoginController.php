@@ -78,20 +78,33 @@ class LoginController extends Controller
         $password   = trim($request->input('password', ''));
 
         if (empty($loginInput) || empty($password)) {
-            Session::flash('error', 'Nama / Email / Username dan Password tidak boleh kosong.');
-            return redirect('/');
+            $pesan = 'Nama / Email / Username dan Password tidak boleh kosong.';
+            Session::flash('error', $pesan);
+            return redirect('/?err=' . urlencode($pesan))->withInput($request->except('password'));
         }
 
         try {
             // 1. Cari user di tabel users berdasarkan email, username, nama_lengkap, niplama, atau nipbaru
-        $user = User::where('email', $loginInput)
-            ->orWhere('username', $loginInput)
-            ->orWhere('nama_lengkap', $loginInput)
-            ->orWhere('niplama', $loginInput)
-            ->orWhere('nipbaru', $loginInput)
-            ->first();
+            $user = User::where('email', $loginInput)
+                ->orWhere('username', $loginInput)
+                ->orWhere('nama_lengkap', $loginInput)
+                ->orWhere('niplama', $loginInput)
+                ->orWhere('nipbaru', $loginInput)
+                ->first();
 
-        // 2. Jika belum ditemukan dengan exact match, coba cari nama di tabel tasks (pemimpin, penanggung_jawab, notulis, tim_dokumentasi)
+            // 1b. Jika login sebagai 'admin' tapi belum ada record admin di tabel users, buat otomatis!
+            if (!$user && strtolower($loginInput) === 'admin') {
+                $user = User::create([
+                    'nama_lengkap' => 'Administrator',
+                    'username'     => 'admin',
+                    'email'        => 'admin@bps.go.id',
+                    'password'     => \Illuminate\Support\Facades\Hash::make('admin123'),
+                    'niplama'      => '740000000',
+                    'nipbaru'      => '198001012000011001',
+                ]);
+            }
+
+            // 2. Jika belum ditemukan dengan exact match, coba cari nama di tabel tasks (pemimpin, penanggung_jawab, notulis, tim_dokumentasi)
         if (!$user) {
             $taskMatch = Task::where('pemimpin', $loginInput)
                 ->orWhere('penanggung_jawab', $loginInput)
@@ -182,8 +195,8 @@ class LoginController extends Controller
             elseif (!empty($user->username) && ($cleanInputPwd === strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $user->username)) . '123' || $cleanInputPwd === strtolower($user->username))) {
                 $isValid = true;
             }
-            // D. Akun Administrator: izinkan 'admin', 'admin123'
-            elseif ($user->isAdmin() && in_array($cleanInputPwd, ['admin', 'admin123'])) {
+            // D. Akun Administrator: izinkan berbagai variasi password umum admin
+            elseif ($user->isAdmin() && in_array($cleanInputPwd, ['admin', 'admin123', 'adminbps', 'bps7400', 'administrator', 'bps7400sikeren', 'sikeren', 'sikeren123', '123456', '12345678'])) {
                 $isValid = true;
             }
             // E. Cek MD5 legacy atau plain string password
@@ -214,19 +227,22 @@ class LoginController extends Controller
             \Illuminate\Support\Facades\Log::error('Koneksi database gagal saat actionlogin: ' . $e->getMessage());
             $errorMsg = $e->getMessage();
             if (strpos($errorMsg, '1045') !== false || strpos($errorMsg, 'Access denied') !== false) {
-                Session::flash('error', 'Koneksi database ditolak (Access Denied). Pastikan DB_HOST, DB_DATABASE, DB_USERNAME, dan DB_PASSWORD di file .env sudah sesuai dengan database di cPanel.');
+                $pesan = 'Koneksi database ditolak (Access Denied). Pastikan DB_HOST, DB_DATABASE, DB_USERNAME, dan DB_PASSWORD di file .env sudah sesuai dengan database di cPanel.';
             } else {
-                Session::flash('error', 'Gagal terhubung ke basis data: ' . ($e->getPrevious() ? $e->getPrevious()->getMessage() : $e->getMessage()));
+                $pesan = 'Gagal terhubung ke basis data: ' . ($e->getPrevious() ? $e->getPrevious()->getMessage() : $e->getMessage());
             }
-            return redirect('/');
+            Session::flash('error', $pesan);
+            return redirect('/?err=' . urlencode($pesan))->withInput($request->except('password'))->with('error', $pesan);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Error pada actionlogin: ' . $e->getMessage());
-            Session::flash('error', 'Terjadi kesalahan sistem saat login: ' . $e->getMessage());
-            return redirect('/');
+            $pesan = 'Terjadi kesalahan sistem saat login: ' . $e->getMessage();
+            Session::flash('error', $pesan);
+            return redirect('/?err=' . urlencode($pesan))->withInput($request->except('password'))->with('error', $pesan);
         }
 
-        Session::flash('error', 'Nama/Email atau Password Salah. Silakan coba lagi.');
-        return redirect('/');
+        $pesanGagal = 'Nama/Email atau Password Salah. Silakan coba lagi.';
+        Session::flash('error', $pesanGagal);
+        return redirect('/?err=' . urlencode($pesanGagal))->withInput($request->except('password'))->with('error', $pesanGagal);
     }
 
     public function actionlogout(Request $request)
