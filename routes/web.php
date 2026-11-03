@@ -72,7 +72,7 @@ Route::post('/setuju_rapat', [LihatKegiatanController::class, 'setuju_rapat']);
 
 Route::get('/', [LoginController::class, 'login']);
 Route::get('/login', [LoginController::class, 'login'])->name('login');
-Route::match(['get', 'post'], '/actionlogin', [LoginController::class, 'actionlogin'])->name('/actionlogin');
+Route::match(['get', 'post'], '/actionlogin', [LoginController::class, 'actionlogin'])->name('/actionlogin')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
 Route::get('actionlogout', [LoginController::class, 'actionlogout'])->name('actionlogout');
 Route::match(['get', 'post'], 'logout', [LoginController::class, 'actionlogout'])->name('logout');
 Route::get('/scan-qr/{id}', [KegiatanController::class, 'scanQr'])->where('id','(.*)')->name('rapat.scanQr');
