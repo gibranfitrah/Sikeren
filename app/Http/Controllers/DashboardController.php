@@ -69,25 +69,47 @@ class DashboardController extends Controller
         })->orderBy('end_date', 'asc')->get();
 
         // Kegiatan Belum & Selesai
-        $kegiatan_belum = $userTaskQuery()
-            ->where(function($q) {
-                $q->where('status', '!=', 'Selesai')
-                  ->orWhereNull('status');
-            })
-            ->where(function($q) {
-                $q->where('notulen_selesai', '!=', 1)
-                  ->orWhereNull('notulen_selesai');
-            })
-            ->orderBy('start_date', 'ASC')
-            ->get();
+        // Jika akun Administrator: tampilkan statistik akumulasi seluruh kegiatan di kantor BPS
+        // Jika akun Pegawai biasa: tampilkan statistik penugasan personal pegawai tersebut
+        if ($user->isAdmin()) {
+            $kegiatan_belum = Task::where(function($q) {
+                    $q->where('status', '!=', 'Selesai')
+                      ->orWhereNull('status');
+                })
+                ->where(function($q) {
+                    $q->where('notulen_selesai', '!=', 1)
+                      ->orWhereNull('notulen_selesai');
+                })
+                ->orderBy('start_date', 'ASC')
+                ->get();
 
-        $kegiatan_selesai = $userTaskQuery()
-            ->where(function($q) {
-                $q->where('status', 'Selesai')
-                  ->orWhere('notulen_selesai', 1);
-            })
-            ->orderBy('start_date', 'ASC')
-            ->get();
+            $kegiatan_selesai = Task::where(function($q) {
+                    $q->where('status', 'Selesai')
+                      ->orWhere('notulen_selesai', 1);
+                })
+                ->orderBy('start_date', 'ASC')
+                ->get();
+        } else {
+            $kegiatan_belum = $userTaskQuery()
+                ->where(function($q) {
+                    $q->where('status', '!=', 'Selesai')
+                      ->orWhereNull('status');
+                })
+                ->where(function($q) {
+                    $q->where('notulen_selesai', '!=', 1)
+                      ->orWhereNull('notulen_selesai');
+                })
+                ->orderBy('start_date', 'ASC')
+                ->get();
+
+            $kegiatan_selesai = $userTaskQuery()
+                ->where(function($q) {
+                    $q->where('status', 'Selesai')
+                      ->orWhere('notulen_selesai', 1);
+                })
+                ->orderBy('start_date', 'ASC')
+                ->get();
+        }
 
         $startOfWeek = Carbon::now()->startOfWeek()->format('Y-m-d');
         $endOfWeek   = Carbon::now()->endOfWeek()->format('Y-m-d');
