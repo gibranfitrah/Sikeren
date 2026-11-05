@@ -18,8 +18,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     
-    <!-- Vite for Tailwind CSS -->
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <!-- Vite for Tailwind CSS (Hanya CSS murni agar bebas dari error require JS) -->
+    @vite(['resources/css/app.css'])
     
     <style>
         body { font-family: 'Inter', sans-serif; }
@@ -42,6 +42,11 @@
                 $alertInfo = session('info') ?? request('info');
                 $alertError = session('error') ?? request('err') ?? ($db_error ?? null);
             @endphp
+
+            <div id="jsAlertBox" class="hidden bg-red-50 border-l-4 border-red-500 text-red-700 p-4 mb-6 rounded-r shadow-xs" role="alert">
+                <p class="font-bold">Gagal Masuk!</p>
+                <p id="jsAlertMsg" class="text-sm mt-1"></p>
+            </div>
 
             @if($alertInfo)
             <div class="bg-blue-50 border-l-4 border-blue-600 text-blue-800 p-4 mb-6 rounded-r shadow-xs" role="alert">
@@ -151,20 +156,78 @@
         function fillAndSubmit(email, password) {
             document.getElementById('email').value = email;
             document.getElementById('password').value = password;
-            document.getElementById('loginForm').submit();
+            const event = new Event('submit', { cancelable: true });
+            document.getElementById('loginForm').dispatchEvent(event);
         }
 
-        // Tampilkan feedback saat tombol Masuk diklik
+        // Tangani submit via Fetch AJAX agar bebas dari blokir CSP browser dan langsung beralih seketika
         const loginFormEl = document.getElementById('loginForm');
         if (loginFormEl) {
-            loginFormEl.addEventListener('submit', function () {
+            loginFormEl.addEventListener('submit', async function (e) {
+                e.preventDefault();
+
                 const btn = document.getElementById('btnSubmit');
+                const alertBox = document.getElementById('jsAlertBox');
+                const alertMsg = document.getElementById('jsAlertMsg');
+
+                if (alertBox) alertBox.classList.add('hidden');
+
                 if (btn) {
+                    btn.disabled = true;
                     btn.classList.add('opacity-80', 'cursor-wait');
                     btn.innerHTML = '<svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> Memproses...';
-                    setTimeout(function () {
-                        btn.disabled = true;
-                    }, 50);
+                }
+
+                try {
+                    const formData = new FormData(this);
+                    const actionUrl = this.getAttribute('action') || '/actionlogin';
+
+                    const res = await fetch(actionUrl, {
+                        method: 'POST',
+                        body: formData,
+                        headers: {
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json, text/plain, */*'
+                        }
+                    });
+
+                    // 1. Jika server memberikan instruksi redirect otomatis
+                    if (res.redirected && res.url) {
+                        window.location.href = res.url;
+                        return;
+                    }
+
+                    const result = await res.json().catch(() => null);
+
+                    // 2. Jika login berhasil
+                    if (res.ok && result && result.success) {
+                        window.location.href = result.redirect || '/dashboard';
+                        return;
+                    }
+
+                    // 3. Jika respon status HTTP 200/302 tanpa JSON
+                    if (res.ok) {
+                        window.location.href = '/dashboard';
+                        return;
+                    }
+
+                    // 4. Jika gagal, tampilkan pesan error tanpa reload
+                    const errorText = (result && result.error) ? result.error : 'Nama/Email atau Password Salah. Silakan coba lagi.';
+                    if (alertBox && alertMsg) {
+                        alertMsg.textContent = errorText;
+                        alertBox.classList.remove('hidden');
+                    } else {
+                        alert(errorText);
+                    }
+
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.classList.remove('opacity-80', 'cursor-wait');
+                        btn.innerHTML = 'Masuk ke Sistem';
+                    }
+                } catch (err) {
+                    console.warn('Fetch fallback to traditional submit:', err);
+                    loginFormEl.submit();
                 }
             });
         }

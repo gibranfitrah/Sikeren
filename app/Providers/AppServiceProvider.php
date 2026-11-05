@@ -26,11 +26,11 @@ class AppServiceProvider extends ServiceProvider
      *
      * @return void
      */
-   public function boot()
-{
-    if (app()->environment('production')) {
-        URL::forceScheme('https');
-    }
+    public function boot()
+    {
+        if (app()->environment('production') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')) {
+            URL::forceScheme('https');
+        }
     View::composer('*', function ($view) {
         if (Auth::check()) {
             $user = Auth::user();

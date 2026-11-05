@@ -225,6 +225,13 @@ class LoginController extends Controller
                     }
                 }
 
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json([
+                        'success'  => true,
+                        'redirect' => url($targetUrl),
+                    ]);
+                }
+
                 return redirect($targetUrl);
             }
         }
@@ -236,16 +243,25 @@ class LoginController extends Controller
             } else {
                 $pesan = 'Gagal terhubung ke basis data: ' . ($e->getPrevious() ? $e->getPrevious()->getMessage() : $e->getMessage());
             }
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'error' => $pesan], 500);
+            }
             Session::flash('error', $pesan);
             return redirect('/?err=' . urlencode($pesan))->withInput($request->except('password'))->with('error', $pesan);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Error pada actionlogin: ' . $e->getMessage());
             $pesan = 'Terjadi kesalahan sistem saat login: ' . $e->getMessage();
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'error' => $pesan], 500);
+            }
             Session::flash('error', $pesan);
             return redirect('/?err=' . urlencode($pesan))->withInput($request->except('password'))->with('error', $pesan);
         }
 
         $pesanGagal = 'Nama/Email atau Password Salah. Silakan coba lagi.';
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['success' => false, 'error' => $pesanGagal], 422);
+        }
         Session::flash('error', $pesanGagal);
         return redirect('/?err=' . urlencode($pesanGagal))->withInput($request->except('password'))->with('error', $pesanGagal);
     }
