@@ -211,16 +211,21 @@ class LoginController extends Controller
                 }
 
                 $intendedUrl = session()->get('url.intended');
+                session()->forget('url.intended');
 
                 Auth::login($user, true);
                 $request->session()->regenerate();
 
+                // Wajib langsung beralih ke /dashboard (jangan redirect balik ke login atau root)
+                $targetUrl = '/dashboard';
                 if ($intendedUrl) {
-                    session()->forget('url.intended');
-                    return redirect()->to($intendedUrl);
+                    $path = trim(parse_url($intendedUrl, PHP_URL_PATH) ?? '', '/');
+                    if (!in_array($path, ['', 'login', 'actionlogin', 'logout', 'actionlogout'])) {
+                        $targetUrl = $intendedUrl;
+                    }
                 }
 
-                return redirect()->intended('/dashboard');
+                return redirect($targetUrl);
             }
         }
     } catch (\Illuminate\Database\QueryException $e) {
