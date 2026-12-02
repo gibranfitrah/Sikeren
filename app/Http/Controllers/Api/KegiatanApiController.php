@@ -104,13 +104,26 @@ class KegiatanApiController extends Controller
         };
 
         // Role-Based Access Control (persis seperti website DashboardController & User::canAccessDetailKegiatan):
-        // Hanya Super Admin (atau Pimpinan jika meminta scope=office) yang melihat seluruh kegiatan kantor.
-        // Pegawai biasa / Ketua Tim hanya melihat kegiatan yang melibatkan akunnya.
-        if ($isAdmin || ($isPimpinan && $scope === 'office')) {
+        // Hanya Super Admin yang melihat seluruh kegiatan kantor; pegawai/ketua tim/pimpinan melihat kegiatan yang melibatkannya.
+        if ($isAdmin) {
             $baseQuery = Task::query();
         } else {
             $baseQuery = Task::where($userFilter);
         }
+
+        // Kegiatan PST hanya ditampilkan untuk hari ini saja (tidak membanjiri daftar dengan jadwal PST tanggal lain)
+        $baseQuery->where(function ($q) use ($today) {
+            $q->where(function ($nonPst) {
+                $nonPst->where(function ($jq) {
+                    $jq->whereNull('jenis_kegiatan')
+                       ->orWhere('jenis_kegiatan', 'not like', '%Pelayanan Statistik Terpadu%');
+                })
+                ->where('text', 'not like', '%Pelayanan Statistik Terpadu%')
+                ->where('text', 'not like', '%Petugas PST%')
+                ->where('text', 'not like', '%Jadwal PST%');
+            })
+            ->orWhere('start_date', $today);
+        });
 
         if ($search) {
             $baseQuery->where(function ($q) use ($search) {

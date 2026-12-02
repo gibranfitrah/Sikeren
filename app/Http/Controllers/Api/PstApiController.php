@@ -86,15 +86,13 @@ class PstApiController extends Controller
                 if (!empty($userNip) || !empty($userNama)) {
                     $mySchedules = \App\JadwalLayanan::with('user')
                         ->where('grup', 'pst')
-                        ->where('tanggal', '>=', $today)
+                        ->where('tanggal', $today)
                         ->where(function ($q) use ($user, $userNip, $userNama) {
                             if ($user && $user->id) $q->where('user_id', $user->id);
                             if (!empty($userNip)) $q->orWhere('niplama', $userNip);
                             if (!empty($userNama)) $q->orWhere('nama', 'like', "%{$userNama}%");
                         })
-                        ->orderBy('tanggal', 'asc')
                         ->orderBy('sesi', 'asc')
-                        ->take(10)
                         ->get()
                         ->map(function ($jl) {
                             $sesi = (int) ($jl->sesi ?: 1);
@@ -174,10 +172,9 @@ class PstApiController extends Controller
                 });
         }
 
-        // 3. Permintaan pengganti aktif (siapa saja yang berhalangan dan butuh pengganti)
+        // 3. Permintaan pengganti aktif HARI INI SAJA
         $needsReplacement = JadwalPst::where('status_tukar', 'minta_pengganti')
-            ->where('tanggal', '>=', $today)
-            ->orderBy('tanggal')
+            ->where('tanggal', $today)
             ->orderBy('sesi')
             ->get()
             ->map(function ($item) use ($userNip) {

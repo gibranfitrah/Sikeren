@@ -128,8 +128,24 @@ class DashboardApiController extends Controller
         };
 
         // 1. 4 STATS CARD PERSIS DASHBOARD WEBSITE (Admin = Seluruh Kantor, Pegawai = Personal)
+        // Filter helper: Kegiatan PST hanya ditampilkan untuk hari ini saja
+        $excludeOtherDayPst = function ($query) use ($today) {
+            return $query->where(function ($q) use ($today) {
+                $q->where(function ($nonPst) {
+                    $nonPst->where(function ($jq) {
+                        $jq->whereNull('jenis_kegiatan')
+                           ->orWhere('jenis_kegiatan', 'not like', '%Pelayanan Statistik Terpadu%');
+                    })
+                    ->where('text', 'not like', '%Pelayanan Statistik Terpadu%')
+                    ->where('text', 'not like', '%Petugas PST%')
+                    ->where('text', 'not like', '%Jadwal PST%');
+                })
+                ->orWhere('start_date', $today);
+            });
+        };
+
         $totalAllTasks = Task::count();
-        $kegiatansSaya = $userTaskQuery()->orderBy('start_date', 'desc')->get();
+        $kegiatansSaya = $excludeOtherDayPst($userTaskQuery())->orderBy('start_date', 'desc')->get();
         $jumlahTugasSaya = $kegiatansSaya->count();
 
         if ($isAdmin) {
@@ -499,8 +515,8 @@ class DashboardApiController extends Controller
             ];
         }
 
-        // Format Tugas Saya (Kotak 1 Dashboard Website)
-        $tugasSayaFormatted = ($isAdmin ? Task::orderBy('start_date', 'desc')->take(8)->get() : $kegiatansSaya->take(8))
+        // Format Tugas Saya (Kotak 1 Dashboard Website — PST hanya hari ini)
+        $tugasSayaFormatted = ($isAdmin ? $excludeOtherDayPst(Task::query())->orderBy('start_date', 'desc')->take(8)->get() : $kegiatansSaya->take(8))
             ->map(function ($t) use ($today) {
                 $statusBadge = ($t->status === 'Selesai' || (int)$t->notulen_selesai === 1)
                     ? 'SELESAI'
