@@ -118,21 +118,34 @@ class AuthController extends Controller
             )
             ->first();
 
+        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
+        $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
+        $isAdminPst = method_exists($user, 'isAdminPst') ? $user->isAdminPst() : false;
+        $canAccessSimpati = method_exists($user, 'canAccessSimpati') ? $user->canAccessSimpati() : false;
+        $roleLabel = $user->role_label ?? ($isAdmin ? 'Super Administrator' : ($jabatan->nm_jabatan ?? 'Pegawai BPS'));
+
         return response()->json([
             'success' => true,
             'message' => 'Login berhasil!',
             'token'   => $token,
             'user'    => [
-                'id'           => $user->id,
-                'niplama'      => $user->niplama,
-                'nipbaru'      => $user->nipbaru,
-                'nama_lengkap' => $user->nama_lengkap,
-                'username'     => $user->username,
-                'email'        => $user->email,
-                'foto'         => $user->foto ? url('storage/foto/' . $user->foto) : null,
-                'jabatan'      => $jabatan->nm_jabatan ?? 'Pegawai BPS',
-                'organisasi'   => $jabatan->nm_organisasi ?? 'BPS Sulawesi Tenggara',
-                'id_satker'    => $jabatan->id_satker ?? '7400'
+                'id'                 => $user->id,
+                'niplama'            => $user->niplama,
+                'nipbaru'            => $user->nipbaru,
+                'nama_lengkap'       => $user->nama_lengkap,
+                'username'           => $user->username,
+                'email'              => $user->email,
+                'foto'               => $user->foto ? url('storage/foto/' . $user->foto) : null,
+                'jabatan'            => $jabatan->nm_jabatan ?? $roleLabel,
+                'organisasi'         => $jabatan->nm_organisasi ?? 'BPS Sulawesi Tenggara',
+                'id_satker'          => $jabatan->id_satker ?? '7400',
+                'role'               => $roleLabel,
+                'is_admin'           => $isAdmin,
+                'is_pimpinan'        => $isPimpinan,
+                'is_ketua_tim'       => $isKetuaTim,
+                'is_admin_pst'       => $isAdminPst,
+                'can_access_simpati' => $canAccessSimpati,
             ]
         ]);
     }
@@ -172,19 +185,32 @@ class AuthController extends Controller
             )
             ->first();
 
+        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
+        $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
+        $isAdminPst = method_exists($user, 'isAdminPst') ? $user->isAdminPst() : false;
+        $canAccessSimpati = method_exists($user, 'canAccessSimpati') ? $user->canAccessSimpati() : false;
+        $roleLabel = $user->role_label ?? ($isAdmin ? 'Super Administrator' : ($jabatan->nm_jabatan ?? 'Pegawai BPS'));
+
         return response()->json([
             'success' => true,
             'user'    => [
-                'id'           => $user->id,
-                'niplama'      => $user->niplama,
-                'nipbaru'      => $user->nipbaru,
-                'nama_lengkap' => $user->nama_lengkap,
-                'username'     => $user->username,
-                'email'        => $user->email,
-                'foto'         => $user->foto ? url('storage/foto/' . $user->foto) : null,
-                'jabatan'      => $jabatan->nm_jabatan ?? 'Pegawai BPS',
-                'organisasi'   => $jabatan->nm_organisasi ?? 'BPS Sulawesi Tenggara',
-                'id_satker'    => $jabatan->id_satker ?? '7400'
+                'id'                 => $user->id,
+                'niplama'            => $user->niplama,
+                'nipbaru'            => $user->nipbaru,
+                'nama_lengkap'       => $user->nama_lengkap,
+                'username'           => $user->username,
+                'email'              => $user->email,
+                'foto'               => $user->foto ? url('storage/foto/' . $user->foto) : null,
+                'jabatan'            => $jabatan->nm_jabatan ?? $roleLabel,
+                'organisasi'         => $jabatan->nm_organisasi ?? 'BPS Sulawesi Tenggara',
+                'id_satker'          => $jabatan->id_satker ?? '7400',
+                'role'               => $roleLabel,
+                'is_admin'           => $isAdmin,
+                'is_pimpinan'        => $isPimpinan,
+                'is_ketua_tim'       => $isKetuaTim,
+                'is_admin_pst'       => $isAdminPst,
+                'can_access_simpati' => $canAccessSimpati,
             ]
         ]);
     }

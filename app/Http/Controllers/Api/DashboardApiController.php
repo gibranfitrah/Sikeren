@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Task;
+use App\SubKegiatan;
 use App\penugasan;
 use App\User;
 use App\Venue;
@@ -76,8 +77,115 @@ class DashboardApiController extends Controller
         $today = Carbon::now($timezone)->format('Y-m-d');
         $currentTime = Carbon::now($timezone)->format('H:i:s');
 
-        // 1. STATISTIK INSTITUSI ASLI DARI DATABASE
+        $nip = $user->niplama ?? '';
+        $nama = $user->nama_lengkap ?? '';
+        $username = $user->username ?? '';
+
+        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
+        $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
+        $isAdminPst = method_exists($user, 'isAdminPst') ? $user->isAdminPst() : false;
+        $canAccessSimpati = method_exists($user, 'canAccessSimpati') ? $user->canAccessSimpati() : false;
+
+        // Sinkronisasi status kegiatan expired (persis DashboardController web)
+        if (method_exists(Task::class, 'updateExpiredKegiatanStatus')) {
+            Task::updateExpiredKegiatanStatus();
+        }
+
+        // Task IDs dari penugasan personal user (persis DashboardController.php baris 30-53)
+        $taskIdsFromPenugasan = penugasan::where(function ($q) use ($nip, $nama) {
+                if (!empty($nip)) {
+                    $q->where('niplama', $nip)->orWhere('peserta', $nip);
+                }
+                if (!empty($nama)) {
+                    $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
+                }
+            })
+            ->pluck('id_kegiatan')
+            ->filter()
+            ->unique()
+            ->toArray();
+
+        $userTaskQuery = function () use ($nip, $nama, $username, $taskIdsFromPenugasan) {
+            return Task::where(function ($q) use ($nip, $nama, $username, $taskIdsFromPenugasan) {
+                if (!empty($nip)) {
+                    $q->where('owners', 'LIKE', '%' . $nip . '%');
+                }
+                if (!empty($nama)) {
+                    $q->orWhere('owners', 'LIKE', '%' . $nama . '%')
+                      ->orWhere('pemimpin', 'LIKE', '%' . $nama . '%')
+                      ->orWhere('notulis', 'LIKE', '%' . $nama . '%')
+                      ->orWhere('tim_dokumentasi', 'LIKE', '%' . $nama . '%')
+                      ->orWhere('penanggung_jawab', 'LIKE', '%' . $nama . '%');
+                }
+                if (!empty($username)) {
+                    $q->orWhere('penanggung_jawab', $username);
+                }
+                if (!empty($taskIdsFromPenugasan)) {
+                    $q->orWhereIn('id', $taskIdsFromPenugasan);
+                }
+            });
+        };
+
+        // 1. 4 STATS CARD PERSIS DASHBOARD WEBSITE (Admin = Seluruh Kantor, Pegawai = Personal)
         $totalAllTasks = Task::count();
+        $kegiatansSaya = $userTaskQuery()->orderBy('start_date', 'desc')->get();
+        $jumlahTugasSaya = $kegiatansSaya->count();
+
+        if ($isAdmin) {
+            $jumlahSedangBerjalan = Task::where(function ($q) {
+                    $q->where('status', '!=', 'Selesai')->orWhereNull('status');
+                })
+                ->where(function ($q) {
+                    $q->where('notulen_selesai', '!=', 1)->orWhereNull('notulen_selesai');
+                })
+                ->count();
+
+            $jumlahSelesai = Task::where(function ($q) {
+                    $q->where('status', 'Selesai')->orWhere('notulen_selesai', 1);
+                })
+                ->count();
+        } else {
+            $jumlahSedangBerjalan = $userTaskQuery()
+                ->where(function ($q) {
+                    $q->where('status', '!=', 'Selesai')->orWhereNull('status');
+                })
+                ->where(function ($q) {
+                    $q->where('notulen_selesai', '!=', 1)->orWhereNull('notulen_selesai');
+                })
+                ->count();
+
+            $jumlahSelesai = $userTaskQuery()
+                ->where(function ($q) {
+                    $q->where('status', 'Selesai')->orWhere('notulen_selesai', 1);
+                })
+                ->count();
+        }
+
+        // Sub Kegiatan & Deadline (persis kotak 2 dashboard website)
+        $subKegiatansSaya = Schema::hasTable('sub_kegiatans')
+            ? SubKegiatan::with('task')
+                ->where(function ($q) use ($nama, $username, $nip, $isAdmin) {
+                    if ($isAdmin) {
+                        return; // Admin bisa melihat semua sub kegiatan
+                    }
+                    if (!empty($nama)) {
+                        $q->where('pj', 'LIKE', '%' . $nama . '%')
+                          ->orWhere('anggota', 'LIKE', '%' . $nama . '%');
+                    }
+                    if (!empty($username)) {
+                        $q->orWhere('pj', $username)
+                          ->orWhere('anggota', 'LIKE', '%' . $username . '%');
+                    }
+                    if (!empty($nip)) {
+                        $q->orWhere('anggota', 'LIKE', '%' . $nip . '%');
+                    }
+                })
+                ->orderBy('end_date', 'asc')
+                ->take(10)
+                ->get()
+            : collect();
+
         $tasksToday = Task::where('start_date', '<=', $today)
             ->where(function ($q) use ($today) {
                 $q->where('date_akhir', '>=', $today)->orWhereNull('date_akhir');
@@ -85,10 +193,6 @@ class DashboardApiController extends Controller
             ->orderBy('start_jam', 'asc')
             ->get();
         $totalTasksToday = $tasksToday->count();
-
-        $totalCompleted = Task::where('date_akhir', '<', $today)
-            ->orWhere('status', 'Selesai')
-            ->count();
         $totalRapat = Task::where('jenis', 'Rapat')->count();
 
         // 2. STATUS RUANGAN RAPAT REAL-TIME DARI TABEL venues & room_bookings
@@ -317,8 +421,9 @@ class DashboardApiController extends Controller
             }
         }
 
-        // 5. DAFTAR UNDANGAN RAPAT ASLI DARI DATABASE
-        $undanganQuery = Task::where(function ($q) {
+        // 5. DAFTAR UNDANGAN RAPAT (ROLE-FILTERED: Admin/Pimpinan lihat semua, Pegawai hanya yang melibatkannya)
+        $undanganBase = ($isAdmin || $isPimpinan) ? Task::query() : $userTaskQuery();
+        $undanganQuery = $undanganBase->where(function ($q) {
                 $q->where('jenis', 'Rapat')
                   ->orWhereNotNull('nomor')
                   ->orWhere('text', 'like', '%Rapat%');
@@ -361,28 +466,14 @@ class DashboardApiController extends Controller
             ];
         });
 
-        // 6. PRESENSI HADIR KEGIATAN HARI INI ASLI DARI DATABASE
-        $myTasksToday = Task::where('start_date', '<=', $today)
+        // 6. PRESENSI HADIR KEGIATAN HARI INI (ROLE-FILTERED: Admin lihat semua hari ini, Pegawai hanya miliknya)
+        $myTasksTodayQuery = ($isAdmin ? Task::query() : $userTaskQuery())
+            ->where('start_date', '<=', $today)
             ->where(function ($q) use ($today) {
                 $q->where('date_akhir', '>=', $today)->orWhereNull('date_akhir');
             })
-            ->where(function ($q) use ($user) {
-                $q->where('owners', 'like', '%' . $user->niplama . '%')
-                  ->orWhere('owners', 'like', '%' . $user->nama_lengkap . '%')
-                  ->orWhere('pemimpin', 'like', '%' . $user->nama_lengkap . '%')
-                  ->orWhere('notulis', 'like', '%' . $user->nama_lengkap . '%')
-                  ->orWhereHas('penugasans', function ($sq) use ($user) {
-                      $sq->where('niplama', $user->niplama)
-                         ->orWhere('peserta', 'like', '%' . $user->nama_lengkap . '%');
-                  });
-            })
-            ->orderBy('start_jam', 'asc')
-            ->get();
-
-        // Jika tidak ada tugas spesifik milik user hari ini, tampilkan kegiatan kantor hari ini (jika ada)
-        if ($myTasksToday->isEmpty()) {
-            $myTasksToday = $tasksToday;
-        }
+            ->orderBy('start_jam', 'asc');
+        $myTasksToday = $myTasksTodayQuery->get();
 
         $myPresensiKegiatan = [];
         foreach ($myTasksToday as $t) {
@@ -408,27 +499,73 @@ class DashboardApiController extends Controller
             ];
         }
 
-        $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
-        $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
-        $isAdminPst = method_exists($user, 'isAdminPst') ? $user->isAdminPst() : false;
+        // Format Tugas Saya (Kotak 1 Dashboard Website)
+        $tugasSayaFormatted = ($isAdmin ? Task::orderBy('start_date', 'desc')->take(8)->get() : $kegiatansSaya->take(8))
+            ->map(function ($t) use ($today) {
+                $statusBadge = ($t->status === 'Selesai' || (int)$t->notulen_selesai === 1)
+                    ? 'SELESAI'
+                    : (($t->status === 'Disetujui' || (int)$t->setuju_rapat === 1) ? 'DISETUJUI' : 'BERJALAN');
+                $startDate = $t->start_date ? Carbon::parse($t->start_date) : Carbon::now();
+                return [
+                    'id'              => $t->id,
+                    'judul'           => $t->text,
+                    'agenda'          => $t->agenda ?: '-',
+                    'tempat'          => $t->tempat ?: '-',
+                    'pemimpin'        => $t->penanggung_jawab ?: ($t->pemimpin ?: '-'),
+                    'notulis'         => $t->notulis ?: '-',
+                    'jenis'           => $t->jenis ?: 'Kegiatan',
+                    'nomor'           => $t->nomor,
+                    'start_date'      => $t->start_date ?: $today,
+                    'date_akhir'      => $t->date_akhir ?: ($t->start_date ?: $today),
+                    'start_jam'       => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:00',
+                    'end_jam'         => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
+                    'jam_display'     => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai'),
+                    'tanggal_display' => $startDate->translatedFormat('d M Y'),
+                    'hari'            => $startDate->translatedFormat('l'),
+                    'status'          => $statusBadge,
+                    'is_today'        => ($t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : true)),
+                    'is_upcoming'     => ($t->start_date > $today),
+                ];
+            })->values();
+
+        // Format Sub Kegiatan & Deadline (Kotak 2 Dashboard Website)
+        $subKegiatanFormatted = $subKegiatansSaya->map(function ($sub) {
+            return [
+                'id'           => $sub->id,
+                'task_id'      => $sub->task_id,
+                'nama_sub'     => $sub->nama_sub ?: ($sub->nama ?? 'Sub Kegiatan'),
+                'nama_kegiatan'=> $sub->task ? $sub->task->text : '-',
+                'tim'          => $sub->tim ?: '-',
+                'pj'           => $sub->pj ?: '-',
+                'end_date'     => $sub->end_date ? Carbon::parse($sub->end_date)->translatedFormat('d M Y') : '-',
+                'progress'     => (int) ($sub->progress ?? 0),
+                'status'       => $sub->status ?: 'Berjalan',
+            ];
+        })->values();
 
         return response()->json([
             'success'              => true,
             'today_date'           => Carbon::now($timezone)->translatedFormat('l, d F Y'),
             'user'                 => [
-                'nama'             => $user->nama_lengkap,
-                'niplama'          => $user->niplama,
-                'role'             => $user->role_label ?? 'Pegawai',
-                'is_ketua_tim'     => $isKetuaTim,
-                'is_pimpinan'      => $isPimpinan,
-                'is_admin_pst'     => $isAdminPst
+                'nama'               => $user->nama_lengkap,
+                'niplama'            => $user->niplama,
+                'role'               => $user->role_label ?? 'Pegawai',
+                'is_admin'           => $isAdmin,
+                'is_ketua_tim'       => $isKetuaTim,
+                'is_pimpinan'        => $isPimpinan,
+                'is_admin_pst'       => $isAdminPst,
+                'can_access_simpati' => $canAccessSimpati
             ],
             'stats'                => [
                 'total_kegiatan'    => $totalAllTasks,
+                'tugas_saya'        => $jumlahTugasSaya,
+                'sedang_berjalan'   => $jumlahSedangBerjalan,
+                'kegiatan_selesai'  => $jumlahSelesai,
                 'kegiatan_hari_ini' => $totalTasksToday,
-                'kegiatan_selesai'  => $totalCompleted,
                 'total_rapat'       => $totalRapat
             ],
+            'tugas_saya_list'      => $tugasSayaFormatted,
+            'sub_kegiatan_list'    => $subKegiatanFormatted,
             'kegiatan_today'       => $tasksToday->map(function ($t) {
                 return [
                     'id'        => $t->id,
