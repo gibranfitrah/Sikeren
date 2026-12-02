@@ -218,7 +218,39 @@ class DashboardApiController extends Controller
             }
         }
 
-        // Jika PST belum ada di jadwal_layanans hari ini, ambil dari tabel jadwal_psts (pegawai BPS asli)
+        // Jika PST belum ada di jadwal_layanans hari ini, cek penugasans PST hari ini (sama persis dengan DashboardController web)
+        if (empty($pstItems)) {
+            $legacyPst = penugasan::whereHas('task', function ($q) use ($today) {
+                    $q->where('start_date', $today)
+                      ->where(function ($sq) {
+                          $sq->where('jenis_kegiatan', 'Pelayanan Statistik Terpadu (PST)')
+                             ->orWhere('text', 'like', '%Pelayanan Statistik Terpadu%')
+                             ->orWhere('text', 'like', '%PST%');
+                      });
+                })
+                ->with(['task', 'user'])
+                ->get();
+
+            foreach ($legacyPst as $lp) {
+                $sesi = 1;
+                if (preg_match('/Sesi\s*(\d+)/i', $lp->keterangan ?? '', $matches)) {
+                    $sesi = (int) $matches[1];
+                }
+                $pstItems[] = [
+                    'id'         => $lp->id,
+                    'grup'       => 'pst',
+                    'nama'       => ($lp->user && !empty($lp->user->nama_lengkap)) ? $lp->user->nama_lengkap : $lp->peserta,
+                    'niplama'    => $lp->niplama ?: ($lp->user ? $lp->user->niplama : ''),
+                    'sesi'       => $sesi,
+                    'jam'        => ($sesi == 1 ? '08:00 - 12:00 WITA' : '13:00 - 16:00 WITA'),
+                    'status'     => $lp->status_kehadiran ?: 'Terjadwal',
+                    'keterangan' => $lp->keterangan ?: '',
+                    'no_hp'      => '',
+                ];
+            }
+        }
+
+        // Fallback terakhir: tabel jadwal_psts jika jadwal_layanans & penugasans hari ini kosong
         if (empty($pstItems) && Schema::hasTable('jadwal_psts')) {
             $pstRows = JadwalPst::where('tanggal', $today)->orderBy('sesi', 'asc')->get();
             foreach ($pstRows as $pr) {
