@@ -166,6 +166,17 @@ class NotificationApiController extends Controller
                   });
             })
             ->where('start_date', '>=', $today)
+            ->where(function ($q) use ($today) {
+                $q->where(function ($nonPst) {
+                    $nonPst->where(function ($jq) {
+                        $jq->whereNull('jenis_kegiatan')
+                           ->orWhere('jenis_kegiatan', 'not like', '%Pelayanan Statistik Terpadu%');
+                    })
+                    ->where('text', 'not like', '%Pelayanan Statistik Terpadu%')
+                    ->where('text', 'not like', '%Petugas PST%');
+                })
+                ->orWhere('start_date', $today);
+            })
             ->take(5)
             ->get();
 

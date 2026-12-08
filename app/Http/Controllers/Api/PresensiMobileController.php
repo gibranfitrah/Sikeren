@@ -122,7 +122,7 @@ class PresensiMobileController extends Controller
         // 1. CEK APAKAH QR CODE ADALAH QR KEGIATAN / RAPAT
         $detectedTaskId = null;
         if (!empty($qrCode)) {
-            if (preg_match('/(?:scan-qr|daftarhadir|qrcode)\/(\d+)/i', $qrCode, $matches)) {
+            if (preg_match('/(?:scan-qr|daftarhadir|qrcode|tiket-qr|cetak-qr)\/(\d+)/i', $qrCode, $matches)) {
                 $detectedTaskId = (int) $matches[1];
             } elseif (preg_match('/(?:SIKEREN:PRESENSI|KEGIATAN):(\d+)/i', $qrCode, $matches)) {
                 $detectedTaskId = (int) $matches[1];
@@ -137,7 +137,9 @@ class PresensiMobileController extends Controller
         if ($detectedTaskId) {
             $task = Task::find($detectedTaskId);
             if ($task) {
-                // Pastikan terdaftar di penugasans
+                $now = Carbon::now('Asia/Singapore');
+
+                // Pastikan terdaftar di penugasans & tandai HADIR (sinkron dengan Daftar Hadir Web)
                 $penugasan = penugasan::where('id_kegiatan', $task->id)
                     ->where(function($q) use ($user) {
                         $q->where('niplama', $user->niplama)
@@ -149,27 +151,29 @@ class PresensiMobileController extends Controller
                     $penugasan->id_kegiatan = $task->id;
                     $penugasan->niplama     = $user->niplama;
                     $penugasan->peserta     = $user->nama_lengkap;
-                    $penugasan->save();
                 }
 
+                $penugasan->status_kehadiran = 'Hadir';
+                $penugasan->waktu_kehadiran  = $now->format('H:i') . ' WITA';
+                $penugasan->save();
+
                 // Catat log presensi di tabel presensis
-                $now = Carbon::now('Asia/Singapore');
                 DB::table('presensis')->insert([
                     'niplama'    => $user->niplama,
                     'status'     => 1, // Hadir
-                    'ket_dinas'  => 'Hadir ' . $task->jenis . ': ' . $task->text,
+                    'ket_dinas'  => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
                     'created_at' => $now
                 ]);
 
                 return response()->json([
                     'success' => true,
                     'type'    => 'kegiatan',
-                    'message' => 'Kehadiran pada ' . $task->jenis . ' "' . $task->text . '" berhasil dicatat sebagai HADIR!',
+                    'message' => 'Kehadiran pada ' . ($task->jenis ?: 'Kegiatan') . ' "' . $task->text . '" berhasil dicatat sebagai HADIR!',
                     'data'    => [
                         'id'            => $task->id,
                         'judul'         => $task->text,
-                        'jenis'         => $task->jenis,
-                        'tempat'        => $task->tempat,
+                        'jenis'         => $task->jenis ?: 'Kegiatan',
+                        'tempat'        => $task->tempat ?: 'Kantor BPS Sultra',
                         'status'        => 'Hadir',
                         'waktu_presensi'=> $now->format('H:i') . ' WITA'
                     ]

@@ -43,39 +43,87 @@ class KegiatanApiController extends Controller
         $type = $request->input('type'); // 'all', 'today', 'upcoming', 'rapat', 'kegiatan'
         $scope = $request->input('scope', 'auto'); // 'my', 'office', 'auto'
 
-        $nip = $user->niplama;
-        $nama = $user->nama_lengkap;
-        $username = $user->username;
+        $nip = $user->niplama ?? '';
+        $nama = $user->nama_lengkap ?? '';
+        $username = $user->username ?? '';
+        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
 
         $taskIdsFromPenugasan = DB::table('penugasans')
-            ->where('niplama', $nip)
-            ->orWhere('peserta', $nip)
-            ->orWhere('peserta', 'LIKE', '%' . $nama . '%')
+            ->where(function ($q) use ($nip, $nama) {
+                if (!empty($nip)) {
+                    $q->where('niplama', $nip)->orWhere('peserta', $nip);
+                }
+                if (!empty($nama)) {
+                    $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
+                }
+            })
             ->pluck('id_kegiatan')
             ->filter()
             ->unique()
             ->toArray();
 
-        $userFilter = function ($q) use ($nip, $nama, $taskIdsFromPenugasan) {
-            $q->where('owners', 'LIKE', '%' . $nip . '%')
-              ->orWhere('owners', 'LIKE', '%' . $nama . '%')
-              ->orWhere('pemimpin', 'LIKE', '%' . $nama . '%')
-              ->orWhere('notulis', 'LIKE', '%' . $nama . '%');
+        $taskIdsFromSub = DB::getSchemaBuilder()->hasTable('sub_kegiatans')
+            ? DB::table('sub_kegiatans')
+                ->where(function ($q) use ($nama, $username, $nip) {
+                    if (!empty($nama)) {
+                        $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
+                    }
+                    if (!empty($username)) {
+                        $q->orWhere('pj', $username)->orWhere('anggota', 'LIKE', '%' . $username . '%');
+                    }
+                    if (!empty($nip)) {
+                        $q->orWhere('anggota', 'LIKE', '%' . $nip . '%');
+                    }
+                })
+                ->pluck('task_id')
+                ->filter()
+                ->unique()
+                ->toArray()
+            : [];
 
-            if (!empty($taskIdsFromPenugasan)) {
-                $q->orWhereIn('id', $taskIdsFromPenugasan);
+        $allowedTaskIds = array_unique(array_merge($taskIdsFromPenugasan, $taskIdsFromSub));
+
+        $userFilter = function ($q) use ($nip, $nama, $username, $allowedTaskIds) {
+            if (!empty($nip)) {
+                $q->where('owners', 'LIKE', '%' . $nip . '%');
+            }
+            if (!empty($nama)) {
+                $q->orWhere('owners', 'LIKE', '%' . $nama . '%')
+                  ->orWhere('pemimpin', 'LIKE', '%' . $nama . '%')
+                  ->orWhere('notulis', 'LIKE', '%' . $nama . '%')
+                  ->orWhere('tim_dokumentasi', 'LIKE', '%' . $nama . '%')
+                  ->orWhere('penanggung_jawab', 'LIKE', '%' . $nama . '%');
+            }
+            if (!empty($username)) {
+                $q->orWhere('penanggung_jawab', $username);
+            }
+            if (!empty($allowedTaskIds)) {
+                $q->orWhereIn('id', $allowedTaskIds);
             }
         };
 
-        if ($scope === 'office') {
+        // Role-Based Access Control (persis seperti website DashboardController & User::canAccessDetailKegiatan):
+        // Hanya Super Admin yang melihat seluruh kegiatan kantor; pegawai/ketua tim/pimpinan melihat kegiatan yang melibatkannya.
+        if ($isAdmin) {
             $baseQuery = Task::query();
         } else {
             $baseQuery = Task::where($userFilter);
-            // If user has 0 activities assigned, fallback to office activities so the screen is useful
-            if ($scope === 'auto' && (clone $baseQuery)->count() === 0) {
-                $baseQuery = Task::query();
-            }
         }
+
+        // Kegiatan PST hanya ditampilkan untuk hari ini saja (tidak membanjiri daftar dengan jadwal PST tanggal lain)
+        $baseQuery->where(function ($q) use ($today) {
+            $q->where(function ($nonPst) {
+                $nonPst->where(function ($jq) {
+                    $jq->whereNull('jenis_kegiatan')
+                       ->orWhere('jenis_kegiatan', 'not like', '%Pelayanan Statistik Terpadu%');
+                })
+                ->where('text', 'not like', '%Pelayanan Statistik Terpadu%')
+                ->where('text', 'not like', '%Petugas PST%')
+                ->where('text', 'not like', '%Jadwal PST%');
+            })
+            ->orWhere('start_date', $today);
+        });
 
         if ($search) {
             $baseQuery->where(function ($q) use ($search) {
@@ -165,11 +213,19 @@ class KegiatanApiController extends Controller
     }
 
     /**
-     * Get detail of a specific activity
+     * Get detail of a specific activity (dengan validasi Role Access persis website)
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
+        $user = $this->getAuthenticatedUser($request);
         $task = Task::findOrFail($id);
+
+        if ($user && method_exists($user, 'canAccessDetailKegiatan') && !$user->canAccessDetailKegiatan($task)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda tidak memiliki hak akses untuk rapat/kegiatan ini.'
+            ], 403);
+        }
 
         // Fetch participants
         $participantNips = penugasan::where('id_kegiatan', $id)->pluck('niplama')->toArray();

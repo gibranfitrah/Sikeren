@@ -37,73 +37,144 @@ class PstApiController extends Controller
     public function getJadwal(Request $request)
     {
         $user = $this->getAuthenticatedUser($request);
-        $today = Carbon::today()->format('Y-m-d');
+        $timezone = config('app.timezone', 'Asia/Makassar');
+        $today = Carbon::now($timezone)->format('Y-m-d');
+        $todayFormatted = Carbon::now($timezone)->translatedFormat('l, d F Y');
 
-        // Pastikan ada data jadwal untuk hari ini (jika kosong, bootstrap dari master petugas atau penugasan)
-        $this->ensureTodaySchedule();
-
-        // 1. Petugas yang bertugas hari ini
-        $todaySchedules = JadwalPst::where('tanggal', $today)
-            ->orderBy('sesi')
-            ->get()
-            ->map(function ($item) {
-                return [
-                    'id'                 => $item->id,
-                    'tanggal'            => $item->tanggal->format('Y-m-d'),
-                    'tanggal_formatted'  => $item->tanggal->translatedFormat('l, d F Y'),
-                    'sesi'               => $item->sesi,
-                    'sesi_label'         => $item->sesi_label,
-                    'jam'                => "{$item->jam_mulai} - {$item->jam_selesai} WITA",
-                    'niplama'            => $item->niplama,
-                    'nama_petugas'       => $item->nama_petugas,
-                    'status_kehadiran'   => $item->status_kehadiran,
-                    'status_tukar'       => $item->status_tukar,
-                    'alasan_berhalangan' => $item->alasan_berhalangan,
-                    'pengganti_niplama'  => $item->pengganti_niplama,
-                    'pengganti_nama'     => $item->pengganti_nama,
-                    'is_replaced'        => !empty($item->pengganti_nama),
-                    'display_nama'       => !empty($item->pengganti_nama) 
-                                            ? "{$item->pengganti_nama} (Gantikan {$item->nama_petugas})" 
-                                            : $item->nama_petugas
-                ];
-            });
-
-        // 2. Jadwal saya (user login)
         $userNip = $user ? $user->niplama : '';
         $userNama = $user ? $user->nama_lengkap : '';
 
-        $mySchedules = JadwalPst::where(function ($q) use ($userNip, $userNama) {
-                $q->where('niplama', $userNip)
-                  ->orWhere('pengganti_niplama', $userNip)
-                  ->orWhere('nama_petugas', 'like', "%{$userNama}%")
-                  ->orWhere('pengganti_nama', 'like', "%{$userNama}%");
-            })
-            ->where('tanggal', '>=', $today)
-            ->orderBy('tanggal')
-            ->orderBy('sesi')
-            ->take(10)
-            ->get()
-            ->map(function ($item) use ($userNip, $userNama) {
-                $isSubstitute = ($item->pengganti_niplama === $userNip || 
-                                 (!empty($userNama) && stripos($item->pengganti_nama ?? '', $userNama) !== false));
-                return [
-                    'id'                 => $item->id,
-                    'tanggal'            => $item->tanggal->format('Y-m-d'),
-                    'tanggal_formatted'  => $item->tanggal->translatedFormat('l, d F Y'),
-                    'sesi'               => $item->sesi,
-                    'sesi_label'         => $item->sesi_label,
-                    'jam'                => "{$item->jam_mulai} - {$item->jam_selesai} WITA",
-                    'status_kehadiran'   => $item->status_kehadiran,
-                    'status_tukar'       => $item->status_tukar,
-                    'is_substitute'      => $isSubstitute,
-                    'can_report_absence' => ($item->status_kehadiran !== 'Berhalangan' && $item->status_kehadiran !== 'Digantikan')
-                ];
-            });
+        // 1. PRIORITAS UTAMA: Ambil dari tabel jadwal_layanans (sumber resmi yang tampil di Dashboard Website)
+        $todaySchedules = collect();
+        $mySchedules = collect();
 
-        // 3. Permintaan pengganti aktif (siapa saja yang berhalangan dan butuh pengganti)
+        if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
+            $jlRows = \App\JadwalLayanan::with('user')
+                ->where('grup', 'pst')
+                ->where('tanggal', $today)
+                ->orderBy('sesi', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+
+            if ($jlRows->isNotEmpty()) {
+                $todaySchedules = $jlRows->map(function ($jl) use ($today, $todayFormatted) {
+                    $sesi = (int) ($jl->sesi ?: 1);
+                    $jamMulai = substr($jl->jam_mulai ?: ($sesi === 1 ? '08:00' : '13:00'), 0, 5);
+                    $jamSelesai = substr($jl->jam_selesai ?: ($sesi === 1 ? '12:00' : '16:00'), 0, 5);
+                    $namaAsli = ($jl->user && !empty($jl->user->nama_lengkap)) ? $jl->user->nama_lengkap : $jl->nama;
+                    $nipAsli = $jl->niplama ?: ($jl->user ? $jl->user->niplama : '');
+
+                    return [
+                        'id'                 => $jl->id,
+                        'tanggal'            => $today,
+                        'tanggal_formatted'  => $todayFormatted,
+                        'sesi'               => $sesi,
+                        'sesi_label'         => "Sesi {$sesi} ({$jamMulai} - {$jamSelesai} WITA)",
+                        'jam'                => "{$jamMulai} - {$jamSelesai} WITA",
+                        'niplama'            => $nipAsli,
+                        'nama_petugas'       => $namaAsli,
+                        'status_kehadiran'   => $jl->status ?: 'Bertugas',
+                        'status_tukar'       => ($jl->status === 'Berhalangan') ? 'minta_pengganti' : 'none',
+                        'alasan_berhalangan' => ($jl->status === 'Berhalangan') ? $jl->keterangan : null,
+                        'pengganti_niplama'  => null,
+                        'pengganti_nama'     => null,
+                        'is_replaced'        => false,
+                        'display_nama'       => $namaAsli
+                    ];
+                });
+
+                if (!empty($userNip) || !empty($userNama)) {
+                    $mySchedules = \App\JadwalLayanan::with('user')
+                        ->where('grup', 'pst')
+                        ->where('tanggal', $today)
+                        ->where(function ($q) use ($user, $userNip, $userNama) {
+                            if ($user && $user->id) $q->where('user_id', $user->id);
+                            if (!empty($userNip)) $q->orWhere('niplama', $userNip);
+                            if (!empty($userNama)) $q->orWhere('nama', 'like', "%{$userNama}%");
+                        })
+                        ->orderBy('sesi', 'asc')
+                        ->get()
+                        ->map(function ($jl) {
+                            $sesi = (int) ($jl->sesi ?: 1);
+                            $jamMulai = substr($jl->jam_mulai ?: ($sesi === 1 ? '08:00' : '13:00'), 0, 5);
+                            $jamSelesai = substr($jl->jam_selesai ?: ($sesi === 1 ? '12:00' : '16:00'), 0, 5);
+                            $tgl = Carbon::parse($jl->tanggal);
+                            return [
+                                'id'                 => $jl->id,
+                                'tanggal'            => $tgl->format('Y-m-d'),
+                                'tanggal_formatted'  => $tgl->translatedFormat('l, d F Y'),
+                                'sesi'               => $sesi,
+                                'sesi_label'         => "Sesi {$sesi} ({$jamMulai} - {$jamSelesai} WITA)",
+                                'jam'                => "{$jamMulai} - {$jamSelesai} WITA",
+                                'status_kehadiran'   => $jl->status ?: 'Bertugas',
+                                'status_tukar'       => ($jl->status === 'Berhalangan') ? 'minta_pengganti' : 'none',
+                                'is_substitute'      => false,
+                                'can_report_absence' => ($jl->status !== 'Berhalangan' && $jl->status !== 'Digantikan')
+                            ];
+                        });
+                }
+            }
+        }
+
+        // Fallback: Jika jadwal_layanans hari ini kosong, cek jadwal_psts
+        if ($todaySchedules->isEmpty()) {
+            $todaySchedules = JadwalPst::where('tanggal', $today)
+                ->orderBy('sesi')
+                ->get()
+                ->map(function ($item) {
+                    return [
+                        'id'                 => $item->id,
+                        'tanggal'            => $item->tanggal->format('Y-m-d'),
+                        'tanggal_formatted'  => $item->tanggal->translatedFormat('l, d F Y'),
+                        'sesi'               => $item->sesi,
+                        'sesi_label'         => $item->sesi_label,
+                        'jam'                => "{$item->jam_mulai} - {$item->jam_selesai} WITA",
+                        'niplama'            => $item->niplama,
+                        'nama_petugas'       => $item->nama_petugas,
+                        'status_kehadiran'   => $item->status_kehadiran,
+                        'status_tukar'       => $item->status_tukar,
+                        'alasan_berhalangan' => $item->alasan_berhalangan,
+                        'pengganti_niplama'  => $item->pengganti_niplama,
+                        'pengganti_nama'     => $item->pengganti_nama,
+                        'is_replaced'        => !empty($item->pengganti_nama),
+                        'display_nama'       => !empty($item->pengganti_nama)
+                                                ? "{$item->pengganti_nama} (Gantikan {$item->nama_petugas})"
+                                                : $item->nama_petugas
+                    ];
+                });
+
+            $mySchedules = JadwalPst::where(function ($q) use ($userNip, $userNama) {
+                    $q->where('niplama', $userNip)
+                      ->orWhere('pengganti_niplama', $userNip)
+                      ->orWhere('nama_petugas', 'like', "%{$userNama}%")
+                      ->orWhere('pengganti_nama', 'like', "%{$userNama}%");
+                })
+                ->where('tanggal', '>=', $today)
+                ->orderBy('tanggal')
+                ->orderBy('sesi')
+                ->take(10)
+                ->get()
+                ->map(function ($item) use ($userNip, $userNama) {
+                    $isSubstitute = ($item->pengganti_niplama === $userNip ||
+                                     (!empty($userNama) && stripos($item->pengganti_nama ?? '', $userNama) !== false));
+                    return [
+                        'id'                 => $item->id,
+                        'tanggal'            => $item->tanggal->format('Y-m-d'),
+                        'tanggal_formatted'  => $item->tanggal->translatedFormat('l, d F Y'),
+                        'sesi'               => $item->sesi,
+                        'sesi_label'         => $item->sesi_label,
+                        'jam'                => "{$item->jam_mulai} - {$item->jam_selesai} WITA",
+                        'status_kehadiran'   => $item->status_kehadiran,
+                        'status_tukar'       => $item->status_tukar,
+                        'is_substitute'      => $isSubstitute,
+                        'can_report_absence' => ($item->status_kehadiran !== 'Berhalangan' && $item->status_kehadiran !== 'Digantikan')
+                    ];
+                });
+        }
+
+        // 3. Permintaan pengganti aktif HARI INI SAJA
         $needsReplacement = JadwalPst::where('status_tukar', 'minta_pengganti')
-            ->where('tanggal', '>=', $today)
-            ->orderBy('tanggal')
+            ->where('tanggal', $today)
             ->orderBy('sesi')
             ->get()
             ->map(function ($item) use ($userNip) {
