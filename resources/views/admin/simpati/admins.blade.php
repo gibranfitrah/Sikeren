@@ -129,10 +129,21 @@
                     </span>
                 </div>
 
-                @if(!empty($roleManages[$r]))
+                @php
+                    $scopeBadges = \App\Support\SimpatiRoles::SCOPES[$r] ?? [];
+                @endphp
+                @if(!empty($scopeBadges))
+                    <div class="flex flex-wrap gap-1.5 mb-3">
+                        @foreach($scopeBadges as $sc)
+                            <span class="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                {{ $sc }}
+                            </span>
+                        @endforeach
+                    </div>
+                @elseif(!empty($roleManages[$r]))
                     <div class="flex flex-wrap gap-1.5 mb-3">
                         @foreach($roleManages[$r] as $g)
-                            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                            <span class="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                                 {{ $grups[$g] ?? $g }}
                             </span>
                         @endforeach

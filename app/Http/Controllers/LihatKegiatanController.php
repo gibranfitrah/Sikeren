@@ -29,7 +29,7 @@ class LihatKegiatanController extends Controller
         }
 
         // Cek Hak Akses: Jika bukan akun PJ / Petugas / Ketua Tim dan bukan petugas dari kegiatan ini
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         if ($currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
             $msg = ($task && $task->is_pst) 
                 ? 'Halaman detail kegiatan PST hanya dapat diakses oleh Petugas PST / Ketua Tim.'
@@ -37,8 +37,8 @@ class LihatKegiatanController extends Controller
             return redirect()->route('kegiatan.kelola')->with('error_access', $msg);
         }
 
-        $notifications = Auth::check() ? Auth::user()->notifications()->latest()->take(5)->get() : collect();
-        $jumlah_notif  = Auth::check() ? Auth::user()->unreadNotifications()->count() : 0;
+        $notifications = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get() : collect();
+        $jumlah_notif  = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->unreadNotifications()->count() : 0;
 
         // Jika jenis bukan Rapat, tampilkan Halaman Detail Kegiatan khusus
         if ($task && $task->jenis !== 'Rapat') {
@@ -271,9 +271,9 @@ class LihatKegiatanController extends Controller
         $a = Session::get('key');
         $b = Session::get('key2');
 
-        $notifications = Auth::check() ? Auth::user()->notifications()->latest()->take(5)->get() : collect();
-        $jumlah_notif  = Auth::check() ? Auth::user()->unreadNotifications()->count() : 0;
-        $qrUrlHadir    = \App\Http\Controllers\KegiatanController::getQrUrl('daftarhadir/' . ($task ? $task->id : $id));
+        $notifications = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get() : collect();
+        $jumlah_notif  = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->unreadNotifications()->count() : 0;
+        $qrUrlHadir    = \App\Http\Controllers\KegiatanController::getQrUrl('scan-qr/' . ($task ? $task->id : $id));
 
         return view('lihatKegiatan', compact('kegiatans', 'task', 'a', 'id', 'start', 'end', 'category', 'notifications', 'jumlah_notif', 'qrUrlHadir'));
     }
@@ -311,7 +311,7 @@ class LihatKegiatanController extends Controller
                 'status'          => $statusTeks,
             ]);
 
-            $pjNama = Auth::check() ? Auth::user()->nama_lengkap : ($task->penanggung_jawab ?: ($task->pemimpin ?: 'Ketua Tim / PJ'));
+            $pjNama = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : ($task->penanggung_jawab ?: ($task->pemimpin ?: 'Ketua Tim / PJ'));
             $jenis = $task->jenis ?: 'Kegiatan';
 
             // Kirim notifikasi realtime ke seluruh peserta dan anggota tim yang terlibat
@@ -363,7 +363,7 @@ class LihatKegiatanController extends Controller
                 : ($jenis . ' "' . $task->text . '" ditolak oleh ' . $pjNama . '.');
 
             foreach ($participantIds as $userId) {
-                if ($userId !== Auth::id()) {
+                if ($userId !== \App\Support\SsoAuth::id()) {
                     DB::table('notifications')->insert([
                         'id'              => (string) Str::uuid(),
                         'type'            => 'App\Notifications\KegiatanStatusNotification',
@@ -383,7 +383,7 @@ class LihatKegiatanController extends Controller
             // Notifikasi khusus untuk Notulis ketika Rapat Disetujui
             if ($statusRapat === 1 && !empty($task->notulis)) {
                 $userNotulis = User::where('nama_lengkap', $task->notulis)->orWhere('username', $task->notulis)->first();
-                if ($userNotulis && $userNotulis->id !== Auth::id()) {
+                if ($userNotulis && $userNotulis->id !== \App\Support\SsoAuth::id()) {
                     DB::table('notifications')->insert([
                         'id'              => (string) Str::uuid(),
                         'type'            => 'App\Notifications\NotulisRapatNotification',
@@ -404,7 +404,7 @@ class LihatKegiatanController extends Controller
             // Notifikasi khusus untuk Tim Dokumentasi ketika Rapat Disetujui
             if ($statusRapat === 1 && !empty($task->tim_dokumentasi)) {
                 $userDok = User::where('nama_lengkap', $task->tim_dokumentasi)->orWhere('username', $task->tim_dokumentasi)->first();
-                if ($userDok && $userDok->id !== Auth::id()) {
+                if ($userDok && $userDok->id !== \App\Support\SsoAuth::id()) {
                     DB::table('notifications')->insert([
                         'id'              => (string) Str::uuid(),
                         'type'            => 'App\Notifications\PeranKhususNotification',
@@ -537,7 +537,7 @@ public function updateNotulen(Request $request)
     $task->progress        = 100;
     $task->save();
 
-    $updaterNama = Auth::check() ? Auth::user()->nama_lengkap : 'Notulis / Petugas Rapat';
+    $updaterNama = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : 'Notulis / Petugas Rapat';
 
     // Kirim notifikasi realtime ke PJ / Ketua Tim & Pemimpin Rapat bahwa notulen & dokumentasi telah selesai diisi
     $notifyUserIds = [];
@@ -552,7 +552,7 @@ public function updateNotulen(Request $request)
 
     $notifyUserIds = array_unique(array_filter($notifyUserIds));
     foreach ($notifyUserIds as $userId) {
-        if ($userId !== Auth::id()) {
+        if ($userId !== \App\Support\SsoAuth::id()) {
             DB::table('notifications')->insert([
                 'id'              => (string) Str::uuid(),
                 'type'            => 'App\Notifications\KegiatanNotification',
@@ -651,8 +651,8 @@ public function setupAkunKetuaTim()
         ];
     }
 
-    $notifications = Auth::check() ? Auth::user()->notifications()->latest()->take(5)->get() : collect();
-    $jumlah_notif = Auth::check() ? Auth::user()->unreadNotifications()->count() : 0;
+    $notifications = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get() : collect();
+    $jumlah_notif = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->unreadNotifications()->count() : 0;
 
     return view('setup_akun_sukses', compact('createdAccounts', 'notifications', 'jumlah_notif'));
 }

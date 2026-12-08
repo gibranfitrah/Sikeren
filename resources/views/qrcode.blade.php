@@ -11,6 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="stylesheet" href="{{ asset('build/assets/app-Bv9IVi4G.css') }}">
 
     <style>
         body { font-family: 'Inter', sans-serif; }
@@ -19,7 +20,7 @@
 <body class="bg-slate-900 text-white min-h-screen flex flex-col justify-between p-6 sm:p-10">
 
     {{-- TOP BAR --}}
-    <div class="flex items-center justify-between border-b border-slate-800 pb-6 max-w-5xl mx-auto w-full">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-6 max-w-5xl mx-auto w-full">
         <div class="flex items-center gap-3">
             <span class="text-2xl font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-indigo-200">
                 Sikeren
@@ -27,6 +28,7 @@
             <span class="text-xs px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">
                 Presensi QR Rapat
             </span>
+        </div>
         <div class="flex items-center gap-2">
             <a target="_blank" href="{{ route('rapat.cetakQr', $id) }}" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>

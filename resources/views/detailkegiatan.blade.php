@@ -141,7 +141,7 @@
                         <div class="col-12 col-md-6 order-md-2 order-first">
                             <nav aria-label="breadcrumb" class="breadcrumb-header float-start float-lg-end">
                                 <ol class="breadcrumb">
-                                    <li class="breadcrumb-item active" aria-current="page">{{ Auth::user()->nama_lengkap }}</li>
+                                    <li class="breadcrumb-item active" aria-current="page">{{ \App\Support\SsoAuth::user()->nama_lengkap }}</li>
                                     <li class="breadcrumb-item"><a href="dashboard">Log Out</a></li>
                                     
                                 </ol>
@@ -230,7 +230,7 @@
                                             </a>
 
                                             <!-- Tombol Approve/Reject untuk Pemimpin Rapat -->
-                                            @if(Auth::user()->nama_lengkap == $kegiatan->pemimpin && $kegiatan->status_pemimpin == 'Menunggu')
+                                            @if(\App\Support\SsoAuth::user()->nama_lengkap == $kegiatan->pemimpin && $kegiatan->status_pemimpin == 'Menunggu')
                                                 <form action="{{ route('kegiatan.approve', $kegiatan->id) }}" method="POST" class="d-inline">
                                                     @csrf
                                                     <button type="submit" class="btn btn-primary" onclick="return confirm('Setujui kegiatan ini?')">

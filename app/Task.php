@@ -13,8 +13,14 @@ class Task extends Model
         'pemimpin', 'notulis', 'start_date', 'date_akhir', 'start_jam', 'end_jam', 'notulen', 
         'jenis', 'status', 'alasan_status', 'parent_id', 'parent', 'jenis_kegiatan', 'status_ruangan', 'status_pemimpin', 
         'surat_id', 'venue_id', 'tim_dokumentasi', 'penanggung_jawab', 'setuju_rapat', 'progress', 
-        'notulen_selesai', 'materi_link', 'foto_link', 'jenis_tujuan', 'tujuan', 'sortorder'
+        'notulen_selesai', 'materi_link', 'foto_link', 'jenis_tujuan', 'tujuan', 'sortorder',
+        'created_by', 'dibuat_oleh', 'is_jadwal_pimpinan'
     ];
+
+    public function creator()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
 
     public function subKegiatans()
     {
@@ -88,6 +94,12 @@ class Task extends Model
     public static function updateExpiredKegiatanStatus()
     {
         try {
+            // Hindari eksekusi query UPDATE berulang di setiap request (throttle 30 menit)
+            if (\Illuminate\Support\Facades\Cache::has('task_expired_status_updated')) {
+                return;
+            }
+            \Illuminate\Support\Facades\Cache::put('task_expired_status_updated', true, now()->addMinutes(30));
+
             $now = \Carbon\Carbon::now();
             $todayStr = $now->format('Y-m-d');
             $nowTimeStr = $now->format('H:i:s');

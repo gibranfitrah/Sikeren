@@ -168,13 +168,14 @@
             color: #93c5fd !important;
         }
 
-        /* Modern fluid active menu item (No rigid flat block!) */
+        /* Clean standard active menu item (Seperti biasa, tanpa border lengkung ganda) */
         #app-sidebar a.sidebar-nav-item.sidebar-active,
         #app-sidebar button.sidebar-nav-item.sidebar-active {
-            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+            background-color: #2563eb !important;
             color: #ffffff !important;
             font-weight: 600 !important;
-            box-shadow: 0 4px 14px -3px rgba(37, 99, 235, 0.45) !important;
+            border: none !important;
+            box-shadow: none !important;
         }
         #app-sidebar a.sidebar-nav-item.sidebar-active svg,
         #app-sidebar button.sidebar-nav-item.sidebar-active svg {
@@ -218,7 +219,7 @@
             border: 1.5px solid #bfdbfe !important;
             color: #1d4ed8 !important;
             font-weight: 800 !important;
-            display: inline-flex !important;
+            display: inline-flex;
             align-items: center !important;
             justify-content: center !important;
             box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05) !important;
@@ -266,7 +267,7 @@
                         Sikeren
                     </span>
                     <span class="text-[10px] font-semibold text-slate-400 tracking-wider uppercase leading-none mt-0.5">
-                        BPS Sultra
+                        BPS PROV SULTRA
                     </span>
                 </div>
             </a>
@@ -403,25 +404,55 @@
             </a>
             
             <!-- Menu Group: Sistem & Integrasi -->
-            @if(Auth::check() && Auth::user()->canAccessSimpati())
+            @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
             @php
+                $u = \App\Support\SsoAuth::user();
+                $isSuperAdmin = $u->isAdmin();
+                $isAdminPst = $u->isAdminPst();
                 $activeRouteName = request()->route() ? request()->route()->getName() : '';
+                $currentGrup = request('grup');
                 $simpatiOpen = str_starts_with((string) $activeRouteName, 'simpati');
-                $canManageSimpatiAdmins = \App\Support\SimpatiRoles::canManageAdmins(Auth::user());
-                $simpatiSub = [
-                    ['route' => 'simpati.dashboard',     'label' => 'Dashboard'],
-                    ['route' => 'simpati.petugas.index', 'label' => 'Kelola Petugas'],
-                    ['route' => 'simpati.jadwal.index',  'label' => 'Kelola Jadwal'],
-                ];
-                if ($canManageSimpatiAdmins) {
-                    $simpatiSub[] = ['route' => 'simpati.admins.index', 'label' => 'Kelola Admin'];
+                $canManageSimpatiAdmins = \App\Support\SimpatiRoles::canManageAdmins($u);
+
+                $simpatiSub = [];
+
+                if ($isAdminPst && !$isSuperAdmin) {
+                    // Admin PST murni: Akses Petugas Layanan, Jadwal, dan Rekap
+                    $simpatiSub[] = [
+                        'route' => 'simpati.petugas.index',
+                        'params' => ['tab' => 'pst'],
+                        'label' => 'Petugas Layanan',
+                    ];
+                    $simpatiSub[] = [
+                        'route' => 'simpati.jadwal.index',
+                        'params' => ['grup' => 'pst'],
+                        'label' => 'Jadwal Layanan PST',
+                        'force_active' => true,
+                    ];
+                    $simpatiSub[] = [
+                        'route' => 'simpati.jadwal.rekap',
+                        'params' => ['grup' => 'pst'],
+                        'label' => 'Rekap Kehadiran PST',
+                    ];
+                } else {
+                    // Super Admin & Admin SIMPATI (SDM, Satpam, CS, PPID, dll)
+                    $simpatiSub[] = ['route' => 'simpati.dashboard', 'params' => [], 'label' => 'Dashboard'];
+                    $simpatiSub[] = ['route' => 'simpati.petugas.index', 'params' => ['tab' => 'pst'], 'label' => 'Petugas Layanan'];
+                    $simpatiSub[] = ['route' => 'simpati.jadwal.index', 'params' => ['grup' => 'pst'], 'label' => 'Jadwal Layanan PST'];
+                    $simpatiSub[] = ['route' => 'simpati.upacara.index', 'params' => [], 'label' => 'Petugas Upacara'];
+                    $simpatiSub[] = ['route' => 'simpati.jadwal.index', 'params' => [], 'label' => 'Kelola Jadwal'];
+                    $simpatiSub[] = ['route' => 'simpati.jadwal.rekap', 'params' => [], 'label' => 'Rekap Kehadiran'];
+
+                    if ($canManageSimpatiAdmins) {
+                        $simpatiSub[] = ['route' => 'simpati.admins.index', 'params' => [], 'label' => 'Kelola Admin'];
+                    }
+                    $simpatiSub[] = ['route' => 'simpati.index', 'params' => [], 'label' => 'Integrasi SIMPATI'];
                 }
-                $simpatiSub[] = ['route' => 'simpati.index', 'label' => 'Integrasi SIMPATI'];
             @endphp
             <p class="sidebar-heading px-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 mt-4 whitespace-nowrap">Sistem & Integrasi</p>
             <div class="sidebar-divider my-1.5 border-t border-slate-800/80"></div>
 
-            <div x-data="{ simpatiOpen: {{ $simpatiOpen ? 'true' : 'false' }} }">
+            <div x-data="{ simpatiOpen: {{ $simpatiOpen || ($isAdminPst && !$isSuperAdmin) ? 'true' : 'false' }} }">
                 <button type="button"
                         @click="if (sidebarCollapsed) { toggleSidebar(); simpatiOpen = true; } else { simpatiOpen = !simpatiOpen; }"
                         :title="sidebarCollapsed ? 'SIMPATI' : ''"
@@ -432,10 +463,20 @@
                 </button>
                 <div x-show="simpatiOpen && !sidebarCollapsed" x-cloak class="sidebar-subnav mt-1 ml-3 space-y-0.5 border-l border-slate-800 pl-2.5">
                     @foreach($simpatiSub as $sub)
-                        @php $isSubActive = $activeRouteName === $sub['route']; @endphp
-                        <a href="{{ route($sub['route']) }}"
-                           class="flex items-center px-2.5 py-1.5 rounded-lg text-xs {{ $isSubActive ? 'bg-blue-500/20 text-blue-300 font-bold' : 'text-slate-400 hover:bg-slate-800 hover:text-white font-medium' }}">
-                            <span class="w-1.5 h-1.5 rounded-full mr-2.5 shrink-0 {{ $isSubActive ? 'bg-blue-400' : 'bg-slate-600' }}"></span>
+                        @php
+                            $isSubActive = ($activeRouteName === $sub['route']);
+                            if (isset($sub['params']['grup'])) {
+                                $isSubActive = $isSubActive && ($currentGrup === $sub['params']['grup']);
+                            } elseif ($sub['route'] === 'simpati.jadwal.index' && $currentGrup === 'pst') {
+                                $isSubActive = false;
+                            }
+                            if (!empty($sub['force_active']) && $isAdminPst && !$isSuperAdmin) {
+                                $isSubActive = true;
+                            }
+                        @endphp
+                        <a href="{{ route($sub['route'], $sub['params'] ?? []) }}"
+                           class="flex items-center px-2.5 py-1.5 rounded-lg text-xs {{ $isSubActive ? 'bg-blue-600 text-white font-semibold' : 'text-slate-400 hover:bg-slate-800 hover:text-white font-medium' }}">
+                            <span class="w-1.5 h-1.5 rounded-full mr-2.5 shrink-0 {{ $isSubActive ? 'bg-white shadow-sm' : 'bg-slate-600' }}"></span>
                             <span class="whitespace-nowrap">{{ $sub['label'] }}</span>
                         </a>
                     @endforeach
@@ -445,15 +486,15 @@
 
         </div>
 
-        <!-- Sidebar Footer: Copyright -->
+        <!-- Sidebar Footer: Copyright (Konsisten dengan Identitas Resmi BPS Sultra) -->
         <div class="sidebar-footer shrink-0 py-3 px-3 border-t border-slate-800/80 bg-slate-950/60 select-none">
             <div class="sidebar-footer-full text-center">
-                <p class="text-[11px] font-semibold text-slate-400 tracking-tight leading-snug">
-                    &copy; {{ date('Y') }} BPS Sultra
+                <p class="text-[11px] font-semibold text-slate-300 tracking-tight leading-snug">
+                    &copy; {{ date('Y') }} SIKEREN
                 </p>
-                <p class="text-[10px] text-slate-500 font-medium">SIKEREN App</p>
+                <p class="text-[10px] text-slate-400 font-medium">BPS Provinsi Sulawesi Tenggara</p>
             </div>
-            <div class="sidebar-footer-mini hidden text-center" title="&copy; {{ date('Y') }} BPS Sultra">
+            <div class="sidebar-footer-mini hidden text-center" title="&copy; {{ date('Y') }} SIKEREN • BPS Provinsi Sulawesi Tenggara">
                 <span class="text-xs font-bold text-slate-500">&copy;</span>
             </div>
         </div>
@@ -488,25 +529,114 @@
                 </div>
             </div>
 
-            <!-- Center Context Badge (Visible on lg+) -->
-            <div class="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200/70 text-slate-600 text-xs font-medium shrink-0">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span class="font-semibold text-slate-700">BPS Provinsi Sulawesi Tenggara</span>
-            </div>
-            
             <!-- Right Utility Controls (shrink-0 to prevent layout wrap) -->
             <div class="flex items-center gap-3 sm:gap-4 shrink-0">
                 
-                <!-- Live Date Indicator (xl screens) -->
-                <div class="hidden xl:flex items-center gap-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 rounded-xl font-medium shrink-0">
-                    <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                    <span>{{ \Carbon\Carbon::now()->translatedFormat('l, d M Y') }}</span>
+                <!-- Live Date Indicator (xl screens - Default Bahasa Indonesia) -->
+                <div class="hidden xl:flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200/80 px-3 py-1.5 rounded-xl font-semibold shrink-0 shadow-2xs">
+                    <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <span>{{ \Carbon\Carbon::now()->locale('id')->translatedFormat('l, d F Y') }}</span>
                 </div>
+
+                @php
+                    $roleTesterUser = \App\Support\SsoAuth::user();
+                    $canSwitchTestRole = \App\Support\SimpatiRoles::isTesterAccount($roleTesterUser);
+                    $activeTestRoleKey = \App\Support\SimpatiRoles::activeTestRole($roleTesterUser);
+                    $activeTestRoleLabel = $activeTestRoleKey ? (\App\Support\SimpatiRoles::TEST_ROLES[$activeTestRoleKey] ?? $activeTestRoleKey) : 'Mode Asli';
+                @endphp
+                @if($canSwitchTestRole)
+                <!-- =====================================================
+                    MODE UJI ROLE (KHUSUS AKUN TESTER / SUPER ADMIN)
+                ====================================================== -->
+                <div class="relative shrink-0" x-data="{ roleOpen: false }">
+                    <button @click="roleOpen = !roleOpen"
+                            type="button"
+                            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition focus:outline-none cursor-pointer"
+                            style="{{ $activeTestRoleKey ? 'background:#fef3c7;border:1px solid #f59e0b;color:#92400e;' : 'background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;' }}"
+                            title="Ganti Role untuk Uji Coba Hak Akses">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+                        <span class="inline max-w-[140px] truncate">{{ $activeTestRoleKey ? $activeTestRoleLabel : 'Uji Role' }}</span>
+                        <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+
+                    <div x-show="roleOpen"
+                         @click.away="roleOpen = false"
+                         x-cloak
+                         class="absolute right-0 mt-2.5 w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 z-50">
+                        <div class="px-3 py-2 border-b border-slate-100 mb-1">
+                            <p class="text-xs font-extrabold text-slate-800">Mode Uji Role (Tester)</p>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Uji semua role admin &amp; agenda langsung dari akun Anda.</p>
+                        </div>
+                        <div class="max-h-72 overflow-y-auto space-y-0.5 py-1">
+                            @foreach(\App\Support\SimpatiRoles::TEST_ROLES as $rKey => $rLabel)
+                                <form action="{{ route('sso.switch_role') }}" method="POST">
+                                    @csrf
+                                    <input type="hidden" name="role" value="{{ $rKey }}">
+                                    <button type="submit"
+                                            class="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition cursor-pointer"
+                                            style="{{ $activeTestRoleKey === $rKey ? 'background:#eff6ff;color:#1d4ed8;font-weight:700;' : 'color:#334155;font-weight:500;' }}">
+                                        <span class="truncate">{{ $rLabel }}</span>
+                                        @if($activeTestRoleKey === $rKey)
+                                            <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded" style="background:#dbeafe;color:#1e40af;">Aktif</span>
+                                        @endif
+                                    </button>
+                                </form>
+                            @endforeach
+                        </div>
+                        @if($activeTestRoleKey)
+                            <div class="pt-1.5 mt-1 border-t border-slate-100">
+                                <form action="{{ route('sso.switch_role') }}" method="POST">
+                                    @csrf
+                                    <input type="hidden" name="role" value="reset">
+                                    <button type="submit"
+                                            class="w-full text-center py-2 px-3 rounded-xl text-xs font-bold cursor-pointer transition"
+                                            style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;">
+                                        Reset ke Mode Asli
+                                    </button>
+                                </form>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+                @endif
 
                 <!-- =====================================================
                     NOTIFICATIONS DROPDOWN (Professional Container)
                 ====================================================== -->
-                <div class="relative shrink-0" x-data="{ notifOpen: false }">
+                <div class="relative shrink-0" x-data="{
+                    notifOpen: false,
+                    unreadCount: {{ (int)($jumlah_notif ?? 0) }},
+                    markingAll: false,
+                    cleared: false,
+                    async markAllRead() {
+                        if (this.markingAll) return;
+                        this.markingAll = true;
+                        try {
+                            const token = document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || '{{ csrf_token() }}';
+                            const res = await fetch('{{ route('notification.markAllRead', [], false) }}', {
+                                method: 'POST',
+                                headers: {
+                                    'X-CSRF-TOKEN': token,
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'Accept': 'application/json'
+                                },
+                                credentials: 'same-origin'
+                            });
+                            if (res.ok) {
+                                this.unreadCount = 0;
+                                this.cleared = true;
+                            } else if (this.$refs.markAllForm) {
+                                this.$refs.markAllForm.submit();
+                            }
+                        } catch (e) {
+                            if (this.$refs.markAllForm) {
+                                this.$refs.markAllForm.submit();
+                            }
+                        } finally {
+                            this.markingAll = false;
+                        }
+                    }
+                }">
 
                     {{-- Tombol Lonceng dengan Container Modern --}}
                     <button @click="notifOpen = !notifOpen"
@@ -521,14 +651,13 @@
                         </svg>
 
                         {{-- Badge Notifikasi --}}
-                        @if(isset($jumlah_notif) && $jumlah_notif > 0)
-                            <span class="absolute -top-1 -right-1 flex h-4 w-4">
-                                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                                <span class="relative inline-flex rounded-full h-4 w-4 bg-rose-500 text-[9px] text-white font-extrabold items-center justify-center shadow-xs">
-                                    {{ $jumlah_notif > 9 ? '9+' : $jumlah_notif }}
-                                </span>
+                        <span x-show="unreadCount > 0" x-cloak class="absolute -top-1 -right-1 flex h-4 w-4">
+                            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                            <span class="relative inline-flex rounded-full h-4 w-4 bg-rose-500 text-[9px] text-white font-extrabold items-center justify-center shadow-xs"
+                                  x-text="unreadCount > 9 ? '9+' : unreadCount">
+                                {{ ($jumlah_notif ?? 0) > 9 ? '9+' : ($jumlah_notif ?? 0) }}
                             </span>
-                        @endif
+                        </span>
 
                     </button>
 
@@ -548,67 +677,137 @@
                         <div class="flex items-center justify-between pb-3 border-b border-slate-100 px-1">
                             <div>
                                 <h4 class="font-bold text-slate-800 text-sm">Notifikasi Masuk</h4>
-                                <span class="text-[11px] font-semibold text-blue-600">
+                                <span class="text-[11px] font-semibold text-blue-600" x-text="unreadCount + ' Belum Dibaca'">
                                     {{ $jumlah_notif ?? 0 }} Belum Dibaca
                                 </span>
                             </div>
-                            @if(isset($jumlah_notif) && $jumlah_notif > 0)
-                                <form action="{{ route('notification.markAllRead') }}" method="POST" class="inline">
-                                    @csrf
-                                    <button type="submit" class="text-[11px] font-bold text-slate-500 hover:text-blue-600 transition">
-                                        Tandai Semua Dibaca
-                                    </button>
-                                </form>
-                            @endif
+                            <form x-ref="markAllForm" x-show="unreadCount > 0" action="{{ route('notification.markAllRead', [], false) }}" method="POST" class="inline" @submit.prevent="markAllRead()">
+                                @csrf
+                                <button type="submit" :disabled="markingAll" class="text-[11px] font-bold text-slate-500 hover:text-blue-600 transition cursor-pointer disabled:opacity-50">
+                                    <span x-text="markingAll ? 'Memproses...' : 'Tandai Semua Dibaca'">Tandai Semua Dibaca</span>
+                                </button>
+                            </form>
                         </div>
 
                         {{-- Isi Notifikasi --}}
                         <div class="mt-2 space-y-1.5 max-h-80 overflow-y-auto">
 
-                            @forelse($notifications ?? [] as $notif)
-                                @php
-                                    $nData = is_array($notif->data) ? $notif->data : (json_decode($notif->data ?? '{}', true) ?: []);
-                                    $nJudul = $nData['judul'] ?? ($notif->judul ?? 'Pemberitahuan');
-                                    $nPesan = $nData['pesan'] ?? ($notif->pesan ?? '-');
-                                    $nUrl   = route('notification.read', $notif->id);
-                                    $isUnread = is_null($notif->read_at);
-                                @endphp
+                            <div x-show="!cleared">
+                                @forelse($notifications ?? [] as $notif)
+                                    @php
+                                        $nData = is_array($notif->data) ? $notif->data : (json_decode($notif->data ?? '{}', true) ?: []);
+                                        $nJudul = $nData['judul'] ?? ($notif->judul ?? 'Pemberitahuan');
+                                        $nPesan = $nData['pesan'] ?? ($notif->pesan ?? '-');
+                                        $nUrl   = route('notification.read', $notif->id);
+                                        $isUnread = is_null($notif->read_at);
+                                    @endphp
 
-                                <a href="{{ $nUrl }}"
-                                   class="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-50 transition-colors {{ $isUnread ? 'bg-blue-50/50' : '' }}">
-                                    
-                                    <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                                        </svg>
-                                    </div>
+                                    @php
+                                        $isPakaianNotif = ($notif->type === 'App\Notifications\InformasiPakaianNotification')
+                                            || stripos($nJudul, 'pakaian') !== false
+                                            || stripos($nJudul, 'seragam') !== false
+                                            || stripos($nJudul, 'korpri') !== false
+                                            || stripos($nJudul, 'batik') !== false;
+                                        $isPstClaimNotif = ($notif->type === 'App\Notifications\PstPenggantiRequestNotification')
+                                            || (($nData['action_type'] ?? '') === 'claim_pst_pengganti');
+                                        $isPstReplaceInfoNotif = in_array($notif->type, [
+                                            'App\Notifications\PstPenggantiAssignedNotification',
+                                            'App\Notifications\PstPenggantiConfirmedNotification',
+                                            'App\Notifications\PstPenggantiInfoNotification',
+                                        ], true) || stripos($nJudul, 'pengganti') !== false || stripos($nJudul, 'pergantian') !== false;
+                                        $claimJadwalId = $nData['jadwal_id'] ?? null;
+                                    @endphp
 
-                                    <div class="flex-1 min-w-0">
-                                        <p class="text-xs font-bold text-slate-900 truncate">{{ $nJudul }}</p>
-                                        <p class="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-relaxed">{{ $nPesan }}</p>
-                                        <span class="text-[10px] text-slate-400 mt-1 block font-medium">
-                                            {{ \Carbon\Carbon::parse($notif->created_at)->diffForHumans() }}
-                                        </span>
-                                    </div>
+                                    @if($isPstClaimNotif && $claimJadwalId)
+                                        <button type="button"
+                                                @click="notifOpen = false; window.openPstClaimPopup({{ (int)$claimJadwalId }}, '{{ $notif->id }}')"
+                                                class="w-full text-left flex items-start gap-3 p-2.5 rounded-xl hover:bg-purple-50 transition-colors {{ $isUnread ? 'bg-purple-50/70 border border-purple-200/70' : '' }} cursor-pointer">
+                                            <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 shadow-2xs" style="background-color: #7c3aed; color: #ffffff;" title="Permintaan Pengganti PST">
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+                                                </svg>
+                                            </div>
+                                            <div class="flex-1 min-w-0">
+                                                <div class="flex items-center gap-1.5">
+                                                    <p class="text-xs font-bold text-slate-900 truncate">{{ $nJudul }}</p>
+                                                </div>
+                                                <p class="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-relaxed">{{ $nPesan }}</p>
+                                                <div class="flex items-center justify-between gap-2 mt-1.5">
+                                                    <span class="text-[10px] text-slate-400 font-medium">
+                                                        {{ \Carbon\Carbon::parse($notif->created_at)->diffForHumans() }}
+                                                    </span>
+                                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold" style="background-color: #ede9fe; color: #6d28d9;">
+                                                        Konfirmasi Gantikan &rarr;
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            @if($isUnread)
+                                                <span class="w-2 h-2 rounded-full bg-purple-600 mt-2 shrink-0" title="Belum dibaca"></span>
+                                            @endif
+                                        </button>
+                                    @else
+                                    <a href="{{ $nUrl }}"
+                                       class="flex items-start gap-3 p-2.5 rounded-xl hover:bg-slate-50 transition-colors {{ $isUnread ? ($isPakaianNotif ? 'bg-amber-50/60' : ($isPstReplaceInfoNotif ? 'bg-purple-50/60' : 'bg-blue-50/50')) : '' }}">
+                                        
+                                        @if($isPakaianNotif)
+                                            <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-amber-500 to-yellow-400 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-2xs" title="Pemberitahuan Pakaian Dinas">
+                                                {{-- Ikon Khusus Pakaian Dinas / Seragam BPS --}}
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4.5v2.25M15 4.5v2.25M3.75 8.25L7.5 4.5h9l3.75 3.75-2.25 3.75-2.25-1.5v9.75H8.25v-9.75l-2.25 1.5L3.75 8.25z"/>
+                                                </svg>
+                                            </div>
+                                        @elseif($isPstReplaceInfoNotif)
+                                            <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 shadow-2xs" style="background-color: #7c3aed; color: #ffffff;" title="Pergantian Petugas PST">
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+                                                </svg>
+                                            </div>
+                                        @else
+                                            <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                                </svg>
+                                            </div>
+                                        @endif
 
-                                    @if($isUnread)
-                                        <span class="w-2 h-2 rounded-full bg-blue-500 mt-2 shrink-0" title="Belum dibaca"></span>
+                                        <div class="flex-1 min-w-0">
+                                            <p class="text-xs font-bold text-slate-900 truncate">{{ $nJudul }}</p>
+                                            <p class="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-relaxed">{{ $nPesan }}</p>
+                                            <span class="text-[10px] text-slate-400 mt-1 block font-medium">
+                                                {{ \Carbon\Carbon::parse($notif->created_at)->diffForHumans() }}
+                                            </span>
+                                        </div>
+
+                                        @if($isUnread)
+                                            <span class="w-2 h-2 rounded-full bg-blue-500 mt-2 shrink-0" title="Belum dibaca"></span>
+                                        @endif
+
+                                    </a>
                                     @endif
 
-                                </a>
+                                @empty
 
-                            @empty
-
-                                <div class="py-8 text-center text-slate-400">
-                                    <div class="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center mx-auto mb-2 text-slate-300">
-                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/>
-                                        </svg>
+                                    <div class="py-8 text-center text-slate-400">
+                                        <div class="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center mx-auto mb-2 text-slate-300">
+                                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/>
+                                            </svg>
+                                        </div>
+                                        <p class="text-xs font-medium">Tidak ada notifikasi baru</p>
                                     </div>
-                                    <p class="text-xs font-medium">Tidak ada notifikasi baru</p>
-                                </div>
 
-                            @endforelse
+                                @endforelse
+                            </div>
+
+                            <div x-show="cleared" x-cloak class="py-8 text-center text-slate-400">
+                                <div class="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center mx-auto mb-2 text-emerald-500">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 13l4 4L19 7"/>
+                                    </svg>
+                                </div>
+                                <p class="text-xs font-semibold text-slate-600">Semua notifikasi telah dibaca</p>
+                                <p class="text-[11px] text-slate-400 mt-0.5">Tidak ada notifikasi baru</p>
+                            </div>
 
                         </div>
 
@@ -627,18 +826,27 @@
                             type="button"
                             class="flex items-center gap-2.5 p-1 sm:p-1.5 sm:pr-2.5 rounded-xl hover:bg-slate-100/90 transition-all border border-transparent hover:border-slate-200 focus:outline-none group shrink-0">
                         
-                        <!-- Avatar Inisial User (Jelas, Terbaca, Kontras BPS) -->
-                        <div class="navbar-avatar-box w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-sm shrink-0">
-                            {{ strtoupper(substr(Auth::user()->nama_lengkap ?? (Auth::user()->username ?? 'U'), 0, 1)) }}
-                        </div>
+                        <!-- Foto Profil (Kustom unggahan sendiri -> SSO BPS -> Avatar default bersih) -->
+                        @php
+                            $navSsoFoto = \App\Support\SsoAuth::avatarUrl();
+                            $navDisplayName = session('sso_user.nama') ?: (\App\Support\SsoAuth::user()->nama_lengkap ?? 'User');
+                            $navDisplayRole = session('sso_user.jabatan') ?: (\App\Support\SsoAuth::user()->role_label ?: 'Pegawai BPS');
+                            $navFallbackFoto = \App\Support\SsoAuth::defaultAvatarDataUri();
+                        @endphp
+                        <img src="{{ $navSsoFoto }}"
+                             alt="{{ $navDisplayName }}"
+                             referrerpolicy="no-referrer"
+                             onerror="if(this.src !== '{{ $navFallbackFoto }}'){ this.src = '{{ $navFallbackFoto }}'; }"
+                             class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover border border-slate-200 shadow-2xs shrink-0"
+                             style="width: 36px; height: 36px; object-fit: cover; border-radius: 0.75rem;">
 
-                        <!-- Info Pegawai: Nama & Jabatan -->
+                        <!-- Info Pegawai: Nama & Jabatan (dari Session SSO / Auth) -->
                         <div class="hidden sm:flex flex-col text-left leading-tight shrink-0">
                             <span class="text-xs font-bold text-slate-800 group-hover:text-blue-600 transition truncate max-w-[150px]">
-                                {{ Auth::user()->nama_lengkap ?? 'User' }}
+                                {{ $navDisplayName }}
                             </span>
                             <span class="text-[10px] font-medium text-slate-500 mt-0.5 truncate max-w-[150px]">
-                                {{ Auth::user()->role_label ?: 'Pegawai BPS' }}
+                                {{ $navDisplayRole }}
                             </span>
                         </div>
 
@@ -664,18 +872,21 @@
                         
                         <!-- Header Detail Akun -->
                         <div class="p-3 border-b border-slate-100 bg-slate-50/70 rounded-xl mb-1 flex items-center gap-3">
-                            <div class="navbar-avatar-box w-10 h-10 rounded-xl text-base shrink-0">
-                                {{ strtoupper(substr(Auth::user()->nama_lengkap ?? (Auth::user()->username ?? 'U'), 0, 1)) }}
-                            </div>
+                            <img src="{{ $navSsoFoto }}"
+                                 alt="{{ $navDisplayName }}"
+                                 referrerpolicy="no-referrer"
+                                 onerror="if(this.src !== '{{ $navFallbackFoto }}'){ this.src = '{{ $navFallbackFoto }}'; }"
+                                 class="w-10 h-10 rounded-xl object-cover border border-slate-200 shadow-2xs shrink-0"
+                                 style="width: 40px; height: 40px; object-fit: cover; border-radius: 0.75rem;">
                             <div class="min-w-0 flex-1">
-                                <p class="text-xs font-bold text-slate-800 truncate">{{ Auth::user()->nama_lengkap }}</p>
-                                <p class="text-[11px] text-slate-500 truncate mt-0.5">{{ Auth::user()->email ?: (Auth::user()->username . '@bps.go.id') }}</p>
+                                <p class="text-xs font-bold text-slate-800 truncate">{{ \App\Support\SsoAuth::user()->nama_lengkap }}</p>
+                                <p class="text-[11px] text-slate-500 truncate mt-0.5">{{ \App\Support\SsoAuth::user()->email ?: (\App\Support\SsoAuth::user()->username . '@bps.go.id') }}</p>
                                 <div class="flex items-center gap-1.5 mt-1.5 pt-1 border-t border-slate-200/60 text-[10px] text-slate-500 flex-wrap">
                                     <span class="px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-bold border border-blue-100">
-                                        {{ Auth::user()->role_label ?: 'Pegawai BPS' }}
+                                        {{ \App\Support\SsoAuth::user()->role_label ?: 'Pegawai BPS' }}
                                     </span>
-                                    @if(Auth::user()->niplama)
-                                        <span class="font-mono text-slate-400">NIP: {{ Auth::user()->niplama }}</span>
+                                    @if(\App\Support\SsoAuth::user()->niplama)
+                                        <span class="font-mono text-slate-400">NIP: {{ \App\Support\SsoAuth::user()->niplama }}</span>
                                     @endif
                                 </div>
                             </div>
@@ -683,6 +894,10 @@
 
                         <!-- Menu Pintasan Cepat -->
                         <div class="py-1 space-y-0.5">
+                            <a href="{{ route('sso.account') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-blue-700 hover:bg-blue-50 transition">
+                                <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                                <span>Profil, Foto &amp; Token SSO</span>
+                            </a>
                             <a href="/tugas-saya" class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition">
                                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                                 <span>Tugas & Profil Saya</span>
@@ -691,7 +906,7 @@
                                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                                 <span>Riwayat Presensi</span>
                             </a>
-                            @if(Auth::check() && Auth::user()->canAccessSimpati())
+                            @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
                             <a href="{{ route('simpati.dashboard') }}" class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition">
                                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                                 <span>Dashboard SIMPATI</span>
@@ -717,11 +932,200 @@
         <!-- Main Content (Padding responsif dan luas) -->
         <main id="main-content" class="flex-1 overflow-x-hidden overflow-y-auto bg-slate-50 p-4 sm:p-6">
             <div class="max-w-7xl mx-auto">
+                @if(!empty($canSwitchTestRole) && !empty($activeTestRoleKey))
+                    <div class="mb-4 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+                         style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;">
+                        <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold">
+                            <svg class="w-4 h-4 shrink-0" style="color:#d97706;" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/></svg>
+                            <span>Mode Uji Role Aktif: <strong>{{ $activeTestRoleLabel }}</strong> — hak akses &amp; menu sedang disimulasikan sesuai role ini.</span>
+                        </div>
+                        <form action="{{ route('sso.switch_role') }}" method="POST" class="inline">
+                            @csrf
+                            <input type="hidden" name="role" value="reset">
+                            <button type="submit" class="px-3 py-1 rounded-lg text-xs font-bold cursor-pointer" style="background:#ffffff;border:1px solid #f59e0b;color:#92400e;">
+                                Reset ke Mode Asli
+                            </button>
+                        </form>
+                    </div>
+                @endif
                 @yield('content')
             </div>
         </main>
     </div>
 
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script>
+        window.confirmAction = function(options) {
+            var title = options.title || 'Konfirmasi';
+            var text = options.text || 'Apakah anda yakin ingin menghapus data ini?';
+            var icon = options.icon || 'warning';
+            var confirmButtonText = options.confirmButtonText || 'Ya, Hapus';
+            var cancelButtonText = options.cancelButtonText || 'Batal';
+            var formId = options.formId || null;
+            var onConfirm = options.onConfirm || null;
+
+            if (window.Swal) {
+                Swal.fire({
+                    title: title,
+                    text: text,
+                    icon: icon,
+                    showCancelButton: true,
+                    confirmButtonColor: '#e11d48',
+                    cancelButtonColor: '#64748b',
+                    confirmButtonText: confirmButtonText,
+                    cancelButtonText: cancelButtonText,
+                    reverseButtons: true,
+                    focusCancel: true,
+                    customClass: {
+                        popup: 'rounded-2xl shadow-xl',
+                        confirmButton: 'rounded-xl text-xs font-bold px-4 py-2.5',
+                        cancelButton: 'rounded-xl text-xs font-semibold px-4 py-2.5'
+                    }
+                }).then(function(result) {
+                    if (result.isConfirmed) {
+                        if (formId) {
+                            var formEl = document.getElementById(formId);
+                            if (formEl) formEl.submit();
+                        } else if (typeof onConfirm === 'function') {
+                            onConfirm();
+                        }
+                    }
+                });
+            } else {
+                if (confirm(text)) {
+                    if (formId) {
+                        var formEl = document.getElementById(formId);
+                        if (formEl) formEl.submit();
+                    } else if (typeof onConfirm === 'function') {
+                        onConfirm();
+                    }
+                }
+            }
+        };
+
+        // Pop-up Konfirmasi Klaim Pengganti Petugas PST (Siapa Cepat Dia Dapat)
+        window.openPstClaimPopup = async function(jadwalId, notifId) {
+            if (!jadwalId) return;
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+
+            if (window.Swal) {
+                Swal.fire({
+                    title: 'Memeriksa Ketersediaan Slot...',
+                    allowOutsideClick: false,
+                    didOpen: () => Swal.showLoading()
+                });
+            }
+
+            try {
+                const res = await fetch('/api/simpati/jadwal/' + jadwalId + '/claim-status', {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin'
+                });
+                const data = await res.json();
+
+                if (!res.ok || !data.success) {
+                    return Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal Memuat Data',
+                        text: data.message || 'Jadwal tidak ditemukan.'
+                    });
+                }
+
+                if (!data.available) {
+                    return Swal.fire({
+                        icon: 'info',
+                        title: 'Slot Pengganti Sudah Diisi',
+                        html: '<div class="text-left text-sm space-y-1.5 bg-amber-50 border border-amber-200 rounded-xl p-3">'
+                            + '<p><strong>Petugas Berhalangan:</strong> ' + (data.nama_asal || '-') + '</p>'
+                            + '<p><strong>Tanggal / Sesi:</strong> ' + (data.tanggal || '-') + ' • ' + (data.sesi || '-') + '</p>'
+                            + '<p class="text-amber-800 font-bold pt-1">Sudah digantikan oleh: ' + (data.pengganti_nama || 'Petugas lain') + '</p>'
+                            + '</div><p class="text-xs text-slate-500 mt-3">Slot ini sudah terisi lebih dulu sehingga tidak dapat diambil lagi.</p>',
+                        confirmButtonText: 'Tutup',
+                        confirmButtonColor: '#2563eb'
+                    });
+                }
+
+                if (!data.can_claim) {
+                    return Swal.fire({
+                        icon: 'warning',
+                        title: 'Tidak Dapat Mengambil Slot',
+                        text: data.reason_blocked || 'Anda tidak memenuhi syarat menggantikan jadwal ini.',
+                        confirmButtonText: 'Mengerti',
+                        confirmButtonColor: '#64748b'
+                    });
+                }
+
+                const badgeColor = data.is_frontliner ? '#7c3aed' : '#2563eb';
+                const confirmRes = await Swal.fire({
+                    title: 'Bersedia Menggantikan Tugas PST?',
+                    html: '<div class="text-left text-xs space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5">'
+                        + '<div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">'
+                        + '<span class="font-bold text-slate-500 uppercase">Kategori</span>'
+                        + '<span class="px-2 py-0.5 rounded-md font-extrabold text-white" style="background:' + badgeColor + '">' + (data.kategori || 'Petugas PST') + '</span>'
+                        + '</div>'
+                        + '<p><strong>Petugas Berhalangan:</strong> ' + (data.nama_asal || '-') + '</p>'
+                        + '<p><strong>Tanggal:</strong> ' + (data.tanggal || '-') + '</p>'
+                        + '<p><strong>Sesi:</strong> ' + (data.sesi || '-') + '</p>'
+                        + '<p><strong>Keterangan:</strong> ' + (data.alasan || 'Berhalangan hadir') + '</p>'
+                        + '</div>'
+                        + '<p class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-3 font-semibold">'
+                        + 'Sistem Siapa Cepat Dia Dapat: Jika Anda menekan Ya, nama Anda akan langsung tampil di Dashboard Pelayanan PST hari ini.'
+                        + '</p>',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'Ya, Saya Bersedia Menggantikan',
+                    cancelButtonText: 'Tidak Bisa',
+                    confirmButtonColor: '#059669',
+                    cancelButtonColor: '#64748b',
+                    reverseButtons: true
+                });
+
+                if (confirmRes.isConfirmed) {
+                    Swal.fire({ title: 'Memproses Penggantian...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    const claimRes = await fetch('/api/simpati/jadwal/' + jadwalId + '/claim', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': csrf,
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json'
+                        },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ notification_id: notifId || null })
+                    });
+                    const claimData = await claimRes.json();
+                    if (claimRes.ok && claimData.success) {
+                        await Swal.fire({
+                            icon: 'success',
+                            title: 'Berhasil Menggantikan!',
+                            text: claimData.message,
+                            confirmButtonColor: '#059669'
+                        });
+                        window.location.href = '/dashboard';
+                    } else {
+                        Swal.fire({
+                            icon: claimData.already_filled ? 'info' : 'error',
+                            title: claimData.already_filled ? 'Sudah Diisi Rekan Lain' : 'Gagal Menggantikan',
+                            text: claimData.message || 'Tidak dapat memproses klaim pengganti.',
+                            confirmButtonColor: '#2563eb'
+                        });
+                    }
+                }
+            } catch (err) {
+                if (window.Swal) {
+                    Swal.fire({ icon: 'error', title: 'Terjadi Kesalahan', text: 'Gagal menghubungi server.' });
+                }
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const params = new URLSearchParams(window.location.search);
+            const claimId = params.get('claim_pst');
+            if (claimId) {
+                window.openPstClaimPopup(claimId, null);
+            }
+        });
+    </script>
     @stack('scripts')
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </body>

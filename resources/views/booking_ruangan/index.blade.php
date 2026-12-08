@@ -16,7 +16,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
          tipePertemuan: '{{ $selectedRapat ? ($selectedRapat->tempat && str_contains(strtolower($selectedRapat->tempat), 'zoom') ? 'hybrid' : 'offline') : 'offline' }}',
          zoomAccount: 'zoom_1',
          namaAcara: '{{ addslashes($selectedRapat->text ?? '') }}',
-         penyelenggara: '{{ addslashes(($selectedRapat ? ($selectedRapat->penanggung_jawab ?? $selectedRapat->pemimpin) : null) ?? Auth::user()->nama_lengkap ?? '') }}',
+         penyelenggara: '{{ addslashes(($selectedRapat ? ($selectedRapat->penanggung_jawab ?? $selectedRapat->pemimpin) : null) ?? \App\Support\SsoAuth::user()->nama_lengkap ?? '') }}',
          jumlahPeserta: '{{ $selectedRapat ? (is_array($selectedRapat->owners) ? count($selectedRapat->owners) : ($selectedRapat->owners ? count(explode(',', $selectedRapat->owners)) : 25)) : 25 }}',
          bookingDate: '{{ $selectedRapat->start_date ?? $selectedDate }}',
          startTime: '{{ ($selectedRapat && $selectedRapat->start_jam) ? substr($selectedRapat->start_jam, 0, 5) : '09:00' }}',
@@ -185,10 +185,178 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
              this.selectedBooking = booking;
              this.detailModalOpen = true;
          },
+         copyWhatsAppInvite(b) {
+             if (!b) b = this.selectedBooking;
+             if (!b) return;
+
+             let venueText = b.nama_ruangan || (b.venue ? b.venue.name : 'Ruang Rapat BPS');
+             if (b.tipe_pertemuan === 'online') {
+                 venueText = 'Online via Zoom Meeting';
+             }
+
+             let zoomInfoText = '';
+             if (b.zoom_link) {
+                 zoomInfoText += `\n🔗 *Link Zoom*: ${b.zoom_link}`;
+             }
+             if (b.zoom_meeting_id) {
+                 zoomInfoText += `\n🆔 *Meeting ID*: ${b.zoom_meeting_id}`;
+             }
+             if (b.zoom_passcode) {
+                 zoomInfoText += `\n🔑 *Passcode*: ${b.zoom_passcode}`;
+             }
+
+             let jamMulai = b.start_time ? b.start_time.substring(0, 5) : '09:00';
+             let jamSelesai = b.end_time ? b.end_time.substring(0, 5) : '11:00';
+
+             let text = `*UNDANGAN RAPAT / RESERVASI BPS PROV SULTRA*\n` +
+                 `📌 *Acara*: ${b.nama_acara}\n` +
+                 `👥 *Penyelenggara*: ${b.penyelenggara || 'BPS Provinsi Sulawesi Tenggara'}\n` +
+                 `📅 *Tanggal*: ${b.booking_date}\n` +
+                 `⏰ *Waktu*: ${jamMulai} - ${jamSelesai} WITA\n` +
+                 `📍 *Tempat*: ${venueText}\n` +
+                 `💻 *Tipe*: ${(b.tipe_pertemuan || 'OFFLINE').toUpperCase()}${zoomInfoText}\n` +
+                 `📝 *Keterangan*: ${b.keterangan || '-'}\n\n` +
+                 `_Disampaikan melalui SIKEREN BPS Provinsi Sulawesi Tenggara_`;
+
+             if (navigator.clipboard && navigator.clipboard.writeText) {
+                 navigator.clipboard.writeText(text).then(() => {
+                     alert('Teks undangan WhatsApp berhasil disalin ke clipboard!');
+                 }).catch(() => {
+                     const ta = document.createElement('textarea');
+                     ta.value = text;
+                     document.body.appendChild(ta);
+                     ta.select();
+                     document.execCommand('copy');
+                     document.body.removeChild(ta);
+                     alert('Teks undangan WhatsApp berhasil disalin ke clipboard!');
+                 });
+             } else {
+                 const ta = document.createElement('textarea');
+                 ta.value = text;
+                 document.body.appendChild(ta);
+                 ta.select();
+                 document.execCommand('copy');
+                 document.body.removeChild(ta);
+                 alert('Teks undangan WhatsApp berhasil disalin ke clipboard!');
+             }
+         },
          copyToClipboard(text, label) {
              navigator.clipboard.writeText(text).then(() => {
                  alert('Link ' + label + ' berhasil disalin!');
              });
+         },
+         isSubmitting: false,
+         bookingErrorMsg: '',
+         async submitBooking(event) {
+             this.bookingErrorMsg = '';
+             this.isSubmitting = true;
+
+             try {
+                 const form = event.target;
+                 const formData = new FormData(form);
+                 const actionUrl = form.getAttribute('action') || '/booking-ruangan';
+
+                 const res = await fetch(actionUrl, {
+                     method: 'POST',
+                     body: formData,
+                     headers: {
+                         'X-Requested-With': 'XMLHttpRequest',
+                         'Accept': 'application/json, text/plain, */*'
+                     }
+                 });
+
+                 if (res.redirected && res.url) {
+                     window.location.replace(res.url);
+                     return;
+                 }
+
+                 const data = await res.json().catch(() => null);
+
+                 if (res.ok && data && data.success) {
+                     window.location.replace(data.redirect || ('/booking-ruangan?date=' + encodeURIComponent(this.bookingDate)));
+                     return;
+                  }
+
+                 if (res.ok) {
+                     window.location.replace('/booking-ruangan?date=' + encodeURIComponent(this.bookingDate));
+                     return;
+                 }
+
+                 const errorText = (data && data.error) ? data.error : 'Gagal menyimpan reservasi. Pastikan data lengkap dan tidak ada jadwal yang bentrok.';
+                 this.bookingErrorMsg = errorText;
+                 this.isSubmitting = false;
+
+                 const scrollContainer = form.querySelector('.overflow-y-auto');
+                 if (scrollContainer) scrollContainer.scrollTop = 0;
+             } catch (err) {
+                 console.warn('Fetch fallback to traditional submit:', err);
+                 event.target.submit();
+             }
+         },
+
+         isDeleting: false,
+         async deleteBooking(event, bookingId) {
+             const targetId = bookingId || (this.selectedBooking ? this.selectedBooking.id : null);
+             if (!targetId) {
+                 alert('ID reservasi tidak valid atau belum dipilih.');
+                 return;
+             }
+             const form = event.target;
+             const self = this;
+
+             if (typeof window.confirmAction === 'function') {
+                 window.confirmAction({
+                     title: 'Hapus Jadwal Ruangan',
+                     text: 'apakah anda ingin menghapus jadwal pada ruangan ini?',
+                     confirmButtonText: 'Ya, Hapus',
+                     onConfirm: async () => {
+                         await self.executeDeleteBooking(form, targetId);
+                     }
+                 });
+             } else {
+                 if (confirm('apakah anda ingin menghapus jadwal pada ruangan ini?')) {
+                     await this.executeDeleteBooking(form, targetId);
+                 }
+             }
+         },
+         async executeDeleteBooking(form, targetId) {
+             this.isDeleting = true;
+             try {
+                 const formData = new FormData(form);
+                 const actionUrl = '/booking-ruangan/' + targetId;
+
+                 const res = await fetch(actionUrl, {
+                     method: 'POST',
+                     body: formData,
+                     headers: {
+                         'X-Requested-With': 'XMLHttpRequest',
+                         'Accept': 'application/json, text/plain, */*'
+                     }
+                 });
+
+                 if (res.redirected && res.url) {
+                     window.location.replace(res.url);
+                     return;
+                 }
+
+                 const data = await res.json().catch(() => null);
+
+                 if (res.ok && data && data.success) {
+                     window.location.replace(data.redirect || '/booking-ruangan');
+                     return;
+                 }
+
+                 if (data && data.message) {
+                     alert(data.message);
+                 } else if (!res.ok) {
+                     alert('Gagal membatalkan reservasi (Kode HTTP ' + res.status + '). Silakan coba lagi.');
+                 }
+
+                 window.location.replace('/booking-ruangan');
+             } catch (err) {
+                 console.warn('Fallback delete submission:', err);
+                 window.location.replace('/booking-ruangan');
+             }
          }
      }">
 
@@ -304,7 +472,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                             </svg>
                         </a>
 
-                        <form action="{{ route('booking-ruangan.index') }}" method="GET"
+                        <form action="{{ route('booking-ruangan.index', [], false) }}" method="GET"
                             class="flex items-center gap-2">
                             <input type="hidden" name="view" value="{{ $viewMode }}">
                             <input type="date" name="date" value="{{ $selectedDate }}" onchange="this.form.submit()"
@@ -1031,7 +1199,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
             x-transition:enter-end="opacity-100 scale-100" x-transition:leave="transition ease-in duration-150"
             x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-95">
 
-            <form action="{{ route('booking-ruangan.store') }}" method="POST" class="flex flex-col h-full max-h-[90vh]">
+            <form action="{{ route('booking-ruangan.store', [], false) }}" method="POST" @submit.prevent="submitBooking($event)" class="flex flex-col h-full max-h-[90vh]">
                 @csrf
                 <input type="hidden" name="task_id" :value="taskId">
                 <input type="hidden" name="sofa_config" :value="sofaDepan === 'dengan' ? 'dengan_sofa' : 'tanpa_sofa'">
@@ -1053,6 +1221,15 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
 
                 {{-- Scrollable Form Body --}}
                 <div class="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1 overscroll-contain">
+
+                {{-- Alert Error jika Validasi atau Bentrok Terdeteksi --}}
+                <div x-show="bookingErrorMsg" x-cloak class="p-4 mb-3 bg-red-50 border-l-4 border-red-500 text-red-700 text-xs rounded-r-2xl font-medium flex items-start gap-3 shadow-2xs">
+                    <svg class="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <div class="flex-1">
+                        <p class="font-bold text-red-800 text-sm">Gagal Mengonfirmasi Reservasi!</p>
+                        <p class="mt-1 leading-relaxed" x-text="bookingErrorMsg"></p>
+                    </div>
+                </div>
 
                 {{-- Pilih Rapat Terkait (Opsional jika bukan dari buat rapat) --}}
                 <div>
@@ -1971,9 +2148,13 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                         class="px-4 py-2.5 bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl transition">
                         Batal
                     </button>
-                    <button type="submit"
-                        class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5">
-                        <span>Konfirmasi Reservasi</span> &rarr;
+                    <button type="submit" :disabled="isSubmitting"
+                        class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-75 disabled:cursor-wait text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5">
+                        <span x-show="!isSubmitting">Konfirmasi Reservasi &rarr;</span>
+                        <span x-show="isSubmitting" class="inline-flex items-center gap-2" style="display:none;">
+                            <svg class="animate-spin h-3.5 w-3.5 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                            <span>Menyimpan Reservasi...</span>
+                        </span>
                     </button>
                 </div>
             </form>
@@ -2172,17 +2353,29 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                                 <span>Ubah Jadwal</span>
                             </button>
 
+                            {{-- Tombol Salin Undangan WhatsApp --}}
+                            <button type="button"
+                                    @click="copyWhatsAppInvite(selectedBooking)"
+                                    class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                                    title="Salin Teks Undangan Rapat untuk WhatsApp">
+                                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                                    <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
+                                </svg>
+                                <span>Salin Undangan WA</span>
+                            </button>
+
                             {{-- Tombol Hapus dengan Icon --}}
-                            <form :action="'{{ url('/booking-ruangan') }}/' + selectedBooking.id" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin membatalkan dan menghapus reservasi ruangan ini?')" class="inline">
+                            <form :action="'{{ url('/booking-ruangan', [], false) }}/' + selectedBooking.id" method="POST" @submit.prevent="deleteBooking($event, selectedBooking.id)" class="inline">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit"
-                                        class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                                        :disabled="isDeleting"
+                                        class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
                                         title="Batalkan / Hapus Booking">
                                     <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                                     </svg>
-                                    <span>Hapus Reservasi</span>
+                                    <span x-text="isDeleting ? 'Membatalkan...' : 'Hapus Reservasi'"></span>
                                 </button>
                             </form>
                         </div>

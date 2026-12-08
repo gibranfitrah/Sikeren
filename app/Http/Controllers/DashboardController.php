@@ -21,7 +21,7 @@ class DashboardController extends Controller
         Carbon::setWeekEndsAt(Carbon::SATURDAY);
 
         $today = Carbon::now()->format('Y-m-d');
-        $user  = Auth::user();
+        $user  = \App\Support\SsoAuth::user();
         $nip   = $user->niplama ?? '';
         $nama  = $user->nama_lengkap ?? '';
         $username = $user->username ?? '';
@@ -37,7 +37,7 @@ class DashboardController extends Controller
 
         // 2. Base query for all user's activities
         $userTaskQuery = function() use ($nip, $nama, $username, $taskIdsFromPenugasan) {
-            return Task::with('subKegiatans')->where(function ($q) use ($nip, $nama, $username, $taskIdsFromPenugasan) {
+            return Task::where(function ($q) use ($nip, $nama, $username, $taskIdsFromPenugasan) {
                 $q->where('owners', 'LIKE', '%' . $nip . '%')
                   ->orWhere('owners', 'LIKE', '%' . $nama . '%')
                   ->orWhere('pemimpin', 'LIKE', '%' . $nama . '%')
@@ -55,11 +55,34 @@ class DashboardController extends Controller
         // Sinkronisasi status kegiatan yang sudah lewat tanggal menjadi Selesai
         Task::updateExpiredKegiatanStatus();
 
-        // All activities (Rapat + Kegiatan)
-        $allTasks = Task::with('subKegiatans')->orderBy('start_date', 'desc')->get();
-        $kegiatansSaya = $userTaskQuery()->orderBy('start_date', 'desc')->get();
+        // All activities (Rapat + Kegiatan) - dibatasi pada tahun berjalan agar dashboard cepat (< 0.2 detik)
+        $currentYear = Carbon::now()->year;
+        $hasJadwalPimpinanCol = \Illuminate\Support\Facades\Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
+        $agendaRole = $user->getAgendaAccessLevel();
+        $agendaRoleLabel = $user->getAgendaAccessLabel();
+        $canViewKepalaBpsTab = in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya'], true);
 
-        // Sub kegiatans involving user
+        $allTasksQuery = Task::with('creator')->where(function($q) use ($currentYear) {
+                $q->whereYear('start_date', $currentYear)
+                  ->orWhereYear('date_akhir', $currentYear)
+                  ->orWhereNull('start_date');
+            });
+
+        // Hanya Super Admin, Kepala BPS, dan Pegawai Madya yang melihat Agenda/Jadwal Kepala BPS
+        if (!$canViewKepalaBpsTab) {
+            $allTasksQuery->where(function($q) use ($hasJadwalPimpinanCol) {
+                $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
+                if ($hasJadwalPimpinanCol) {
+                    $q->where(function($sub) {
+                        $sub->whereNull('is_jadwal_pimpinan')->orWhere('is_jadwal_pimpinan', 0);
+                    });
+                }
+            });
+        }
+
+        $rawAllTasks = $allTasksQuery->orderBy('start_date', 'desc')->get();
+
+        // Sub kegiatans involving user (baik sebagai PJ maupun Anggota)
         $subKegiatansSaya = SubKegiatan::with('task')->where(function($q) use ($nama, $username, $nip) {
             $q->where('pj', 'LIKE', '%' . $nama . '%')
               ->orWhere('pj', $username)
@@ -68,47 +91,183 @@ class DashboardController extends Controller
               ->orWhere('anggota', 'LIKE', '%' . $nip . '%');
         })->orderBy('end_date', 'asc')->get();
 
+        // Peta PJ penunjuk per task_id untuk Anggota (berdasarkan sub_kegiatans tempat user ditunjuk sebagai anggota)
+        $subPjByTaskId = [];
+        $subTaskIdsSaya = [];
+        $pjMemberNames = [];
+        foreach ($subKegiatansSaya as $sk) {
+            if (!empty($sk->task_id)) {
+                $subTaskIdsSaya[] = (int)$sk->task_id;
+                if (!empty($sk->pj) && empty($subPjByTaskId[(int)$sk->task_id])) {
+                    $subPjByTaskId[(int)$sk->task_id] = trim((string)$sk->pj);
+                }
+            }
+            // Jika user adalah PJ pada sub kegiatan ini, kumpulkan nama anggota di bawah tanggung jawabnya
+            if ($agendaRole === 'pj' && !empty($sk->pj) && $nama !== '' && stripos($sk->pj, $nama) !== false && !empty($sk->anggota)) {
+                foreach (preg_split('/[,;\n]+/', (string)$sk->anggota) as $mName) {
+                    $mClean = trim($mName);
+                    if (strlen($mClean) >= 3) {
+                        $pjMemberNames[] = strtolower($mClean);
+                    }
+                }
+            }
+        }
+        $subTaskIdsSaya = array_values(array_unique($subTaskIdsSaya));
+        $pjMemberNames  = array_values(array_unique($pjMemberNames));
+
+        // Daftar tim/grup yang diampu PJ (untuk hak akses PJ melihat jadwal anggota timnya)
+        $pjTeams = [];
+        if ($agendaRole === 'pj' && !empty($nip)) {
+            $pjTeams = DB::table('groups')->where('niplama', $nip)->pluck('grup')
+                ->filter()
+                ->map(fn($g) => strtolower(trim((string)$g)))
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        $kegiatansSaya = $userTaskQuery()
+            ->where(function($q) use ($hasJadwalPimpinanCol, $canViewKepalaBpsTab) {
+                if (!$canViewKepalaBpsTab) {
+                    $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
+                    if ($hasJadwalPimpinanCol) {
+                        $q->where(function($sub) {
+                            $sub->whereNull('is_jadwal_pimpinan')->orWhere('is_jadwal_pimpinan', 0);
+                        });
+                    }
+                }
+            })
+            ->orderBy('start_date', 'desc')->get();
+
+        $myDirectTaskIds = $kegiatansSaya->pluck('id')->map(fn($id) => (int)$id)->merge($subTaskIdsSaya)->unique()->all();
+
+        // Helper: deteksi apakah sebuah agenda termasuk Agenda Kepala BPS (baik Rapat maupun Kegiatan)
+        $isKepalaBpsTask = function ($task) use ($hasJadwalPimpinanCol) {
+            if (strtolower(trim((string)($task->jenis ?? ''))) === 'jadwal pimpinan') {
+                return true;
+            }
+            if ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan)) {
+                return true;
+            }
+            $haystack = strtolower(
+                ($task->tim ?? '') . ' ' .
+                ($task->penanggung_jawab ?? '') . ' ' .
+                ($task->pemimpin ?? '') . ' ' .
+                ($task->owners ?? '') . ' ' .
+                ($task->text ?? '') . ' ' .
+                ($task->agenda ?? '')
+            );
+            return str_contains($haystack, 'kepala bps')
+                || str_contains($haystack, '340013332')
+                || str_contains($haystack, '340012043')
+                || str_contains($haystack, 'hadi susanto')
+                || str_contains($haystack, 'pak hadi')
+                || str_contains($haystack, 'pimpinan');
+        };
+
+        // Filter Agenda BPS sesuai Hak Akses Role:
+        // - super_admin / kepala_bps (Pak Hadi) / madya: melihat seluruh agenda (Kepala BPS, Madya, PJ, Anggota)
+        // - pj: melihat jadwal dirinya + jadwal anggota/tim yang berada di bawah tanggung jawabnya
+        // - anggota: HANYA melihat jadwalnya sendiri beserta info PJ yang menunjuknya
+        $allTasks = $rawAllTasks->filter(function ($task) use ($agendaRole, $myDirectTaskIds, $pjTeams, $pjMemberNames, $user, $nama) {
+            if (in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya'], true)) {
+                return true;
+            }
+            if (in_array((int)$task->id, $myDirectTaskIds, true)) {
+                return true;
+            }
+            if ($agendaRole === 'pj') {
+                if (!empty($task->id_user) && (int)$task->id_user === (int)$user->id) {
+                    return true;
+                }
+                if (!empty($task->dibuat_oleh) && $nama !== '' && stripos($task->dibuat_oleh, $nama) !== false) {
+                    return true;
+                }
+                $taskTim = strtolower(trim((string)($task->tim ?? '')));
+                if ($taskTim !== '' && !empty($pjTeams)) {
+                    foreach ($pjTeams as $pt) {
+                        if ($pt !== '' && (str_contains($taskTim, $pt) || str_contains($pt, $taskTim))) {
+                            return true;
+                        }
+                    }
+                }
+                if (!empty($pjMemberNames)) {
+                    $taskPeople = strtolower(($task->owners ?? '') . ' ' . ($task->penanggung_jawab ?? '') . ' ' . ($task->pemimpin ?? '') . ' ' . ($task->notulis ?? ''));
+                    foreach ($pjMemberNames as $mLow) {
+                        if (str_contains($taskPeople, $mLow)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            // Anggota: hanya jadwalnya sendiri
+            return false;
+        })->values();
+
         // Kegiatan Belum & Selesai
-        // Jika akun Administrator: tampilkan statistik akumulasi seluruh kegiatan di kantor BPS
-        // Jika akun Pegawai biasa: tampilkan statistik penugasan personal pegawai tersebut
+        // Sinkronisasi logika status selesai agar angka konsisten antara Dashboard dan Kelola Kegiatan
+        $todayStr = Carbon::now('Asia/Makassar')->format('Y-m-d');
+
+        // Sinkronisasi otomatis (anti-duplikat) notifikasi pergantian/berhalangan PST aktif
+        try {
+            if (class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::syncReplacementNotificationsForActiveSchedules();
+            }
+        } catch (\Throwable $e) {}
+
         if ($user->isAdmin()) {
-            $kegiatan_belum = Task::where(function($q) {
-                    $q->where('status', '!=', 'Selesai')
-                      ->orWhereNull('status');
-                })
-                ->where(function($q) {
-                    $q->where('notulen_selesai', '!=', 1)
-                      ->orWhereNull('notulen_selesai');
+            $kegiatan_selesai = Task::where(function($q) use ($todayStr) {
+                    $q->whereRaw('LOWER(status) = ?', ['selesai'])
+                      ->orWhere('notulen_selesai', 1)
+                      ->orWhere('progress', '>=', 100)
+                      ->orWhere(function($sub) use ($todayStr) {
+                          $sub->whereNotNull('date_akhir')->where('date_akhir', '<', $todayStr);
+                      })
+                      ->orWhere(function($sub) use ($todayStr) {
+                          $sub->whereNull('date_akhir')->whereNotNull('start_date')->where('start_date', '<', $todayStr);
+                      });
                 })
                 ->orderBy('start_date', 'ASC')
+                ->limit(30)
                 ->get();
 
-            $kegiatan_selesai = Task::where(function($q) {
-                    $q->where('status', 'Selesai')
-                      ->orWhere('notulen_selesai', 1);
+            $kegiatan_belum = Task::where(function($q) use ($todayStr) {
+                    $q->where(function($sub) {
+                        $sub->whereNull('status')->orWhereRaw('LOWER(status) != ?', ['selesai']);
+                    })
+                    ->where(function($sub) {
+                        $sub->whereNull('notulen_selesai')->orWhere('notulen_selesai', '!=', 1);
+                    })
+                    ->where(function($sub) {
+                        $sub->whereNull('progress')->orWhere('progress', '<', 100);
+                    })
+                    ->where(function($sub) use ($todayStr) {
+                        $sub->whereNull('date_akhir')->orWhere('date_akhir', '>=', $todayStr);
+                    })
+                    ->where(function($sub) use ($todayStr) {
+                        $sub->whereNull('start_date')->orWhere('start_date', '>=', $todayStr);
+                    });
                 })
                 ->orderBy('start_date', 'ASC')
+                ->limit(30)
                 ->get();
         } else {
-            $kegiatan_belum = $userTaskQuery()
-                ->where(function($q) {
-                    $q->where('status', '!=', 'Selesai')
-                      ->orWhereNull('status');
-                })
-                ->where(function($q) {
-                    $q->where('notulen_selesai', '!=', 1)
-                      ->orWhereNull('notulen_selesai');
-                })
-                ->orderBy('start_date', 'ASC')
-                ->get();
+            $kegiatan_selesai = $kegiatansSaya->filter(function($t) use ($todayStr) {
+                return strtolower($t->status ?? '') === 'selesai'
+                    || $t->notulen_selesai == 1
+                    || ($t->progress ?? 0) >= 100
+                    || (!empty($t->date_akhir) && $t->date_akhir < $todayStr)
+                    || (empty($t->date_akhir) && !empty($t->start_date) && $t->start_date < $todayStr);
+            })->values();
 
-            $kegiatan_selesai = $userTaskQuery()
-                ->where(function($q) {
-                    $q->where('status', 'Selesai')
-                      ->orWhere('notulen_selesai', 1);
-                })
-                ->orderBy('start_date', 'ASC')
-                ->get();
+            $kegiatan_belum = $kegiatansSaya->reject(function($t) use ($todayStr) {
+                return strtolower($t->status ?? '') === 'selesai'
+                    || $t->notulen_selesai == 1
+                    || ($t->progress ?? 0) >= 100
+                    || (!empty($t->date_akhir) && $t->date_akhir < $todayStr)
+                    || (empty($t->date_akhir) && !empty($t->start_date) && $t->start_date < $todayStr);
+            })->values();
         }
 
         $startOfWeek = Carbon::now()->startOfWeek()->format('Y-m-d');
@@ -122,14 +281,17 @@ class DashboardController extends Controller
             ->orderBy('start_date', 'ASC')
             ->get();
 
-        $jumlah_kegiatan         = count($allTasks);
+        $jumlah_kegiatan         = Task::count();
+        $jumlah_kegiatan_tim     = Task::where('jenis', 'Kegiatan')->count();
+        $jumlah_rapat            = Task::where('jenis', 'Rapat')->count();
         $jumlah_kegiatan_saya    = count($kegiatansSaya);
         $jumlah_kegiatan_belum   = count($kegiatan_belum);
         $jumlah_kegiatan_selesai = count($kegiatan_selesai);
         $jumlah_sub_kegiatan     = SubKegiatan::count();
 
-        // Monthly chart data
+        // Monthly chart data (hanya tahun berjalan agar cepat)
         $users = Task::select('id', 'start_date')
+            ->whereYear('start_date', $currentYear)
             ->get()
             ->groupBy(function($date) {
                 return Carbon::parse($date->start_date)->format('m');
@@ -149,37 +311,74 @@ class DashboardController extends Controller
         // Generate JSON Events for Dashboard Interactive Calendar
         $calendarEvents = [];
         foreach ($allTasks as $task) {
-            $sDate = $task->start_date ?: $today;
-            $eDate = $task->date_akhir ? Carbon::parse($task->date_akhir)->addDay()->format('Y-m-d') : $sDate;
+            $sDate = $task->start_date ? Carbon::parse($task->start_date)->format('Y-m-d') : $today;
+            $rawEndDate = $task->date_akhir ? Carbon::parse($task->date_akhir)->format('Y-m-d') : $sDate;
+            if ($rawEndDate < $sDate) {
+                $rawEndDate = $sDate;
+            }
             $isRapat = ($task->jenis === 'Rapat');
 
+            $sCarbon   = Carbon::parse($sDate);
+            $eCarbon   = Carbon::parse($rawEndDate);
+            $startYm   = $sCarbon->format('Y-m');
+            $endYm     = $eCarbon->format('Y-m');
+
             $diffDays = 1;
-            if ($task->start_date && $task->date_akhir) {
-                try {
-                    $diffDays = Carbon::parse($task->start_date)->diffInDays(Carbon::parse($task->date_akhir)) + 1;
-                } catch (\Exception $e) {}
+            try {
+                $diffDays = $sCarbon->diffInDays($eCarbon) + 1;
+            } catch (\Exception $e) {}
+            $isTahunan = (!$isRapat && ($diffDays > 25 || $startYm !== $endYm));
+
+            // Perbaikan rentang tanggal FullCalendar:
+            // Jika event 1 hari (misal tgl 1 s.d. tgl 1) dengan jam, JANGAN tambah +1 hari ke tgl 2!
+            $hasTime = !empty($task->start_jam);
+            $startJamStr = $hasTime ? substr((string)$task->start_jam, 0, 5) : null;
+            $endJamStr   = !empty($task->end_jam) ? substr((string)$task->end_jam, 0, 5) : ($hasTime ? '16:00' : null);
+
+            if ($hasTime && $diffDays === 1) {
+                $fcStart  = $sDate . 'T' . $startJamStr . ':00';
+                $fcEnd    = $rawEndDate . 'T' . $endJamStr . ':00';
+                $fcAllDay = false;
+            } else {
+                // Multi-hari atau tanpa jam spesifik: gunakan allDay dengan end eksklusif (+1 hari)
+                $fcStart  = $sDate;
+                $fcEnd    = Carbon::parse($rawEndDate)->addDay()->format('Y-m-d');
+                $fcAllDay = true;
             }
-            $isTahunan = (!$isRapat && $diffDays > 35);
+
+            $dibuatOleh = !empty($task->dibuat_oleh)
+                ? $task->dibuat_oleh
+                : ($task->creator ? $task->creator->nama_lengkap : ($task->penanggung_jawab ?? $task->pemimpin ?? '-'));
+
+            $isKepalaAgenda = $isKepalaBpsTask($task);
+            $ditunjukOleh = $subPjByTaskId[(int)$task->id]
+                ?? (!empty($task->penanggung_jawab) ? $task->penanggung_jawab : (!empty($task->pemimpin) ? $task->pemimpin : $dibuatOleh));
 
             $calendarEvents[] = [
-                'id'    => 'task_' . $task->id,
-                'title' => ($isRapat ? '[Rapat] ' : '[Kegiatan] ') . $task->text,
-                'start' => $sDate . ($task->start_jam ? 'T' . $task->start_jam : ''),
-                'end'   => $eDate . ($task->end_jam ? 'T' . $task->end_jam : ''),
-                'url'   => url('/daftarkegiatan/' . $task->id),
-                'backgroundColor' => $isRapat ? '#6366f1' : ($isTahunan ? '#38bdf8' : '#0284c7'),
-                'borderColor'     => $isRapat ? '#4f46e5' : ($isTahunan ? '#0284c7' : '#0369a1'),
+                'id'     => 'task_' . $task->id,
+                'title'  => ($isKepalaAgenda ? '[Kepala BPS] ' : ($isRapat ? '[Rapat] ' : '[Kegiatan] ')) . $task->text,
+                'start'  => $fcStart,
+                'end'    => $fcEnd,
+                'allDay' => $fcAllDay,
+                'url'    => url('/daftarkegiatan/' . $task->id),
+                'backgroundColor' => $isKepalaAgenda ? '#b45309' : ($isRapat ? '#6366f1' : ($isTahunan ? '#38bdf8' : '#0284c7')),
+                'borderColor'     => $isKepalaAgenda ? '#92400e' : ($isRapat ? '#4f46e5' : ($isTahunan ? '#0284c7' : '#0369a1')),
                 'textColor'       => '#ffffff',
                 'extendedProps'   => [
                     'raw_title'       => $task->text,
-                    'jenis'           => $isRapat ? 'Rapat' : 'Kegiatan',
+                    'jenis'           => $isRapat ? 'Rapat' : ($task->jenis === 'Jadwal Pimpinan' ? 'Agenda Kepala BPS' : 'Kegiatan'),
                     'is_tahunan'      => $isTahunan,
+                    'is_kepala_bps'   => $isKepalaAgenda,
+                    'start_ym'        => $startYm,
+                    'end_ym'          => $endYm,
                     'agenda'          => $task->agenda ?? $task->perihal ?? $task->text,
-                    'start_formatted' => $task->start_date ? Carbon::parse($task->start_date)->translatedFormat('d M Y') : '-',
-                    'end_formatted'   => $task->date_akhir ? Carbon::parse($task->date_akhir)->translatedFormat('d M Y') : '-',
-                    'jam'             => ($task->start_jam ? substr($task->start_jam, 0, 5) : '08:00') . ' - ' . ($task->end_jam ? substr($task->end_jam, 0, 5) : 'Selesai'),
+                    'start_formatted' => Carbon::parse($sDate)->translatedFormat('d M Y'),
+                    'end_formatted'   => Carbon::parse($rawEndDate)->translatedFormat('d M Y'),
+                    'jam'             => ($startJamStr ?: '08:00') . ' - ' . ($endJamStr ?: 'Selesai'),
                     'tim'             => $task->tim ?? '-',
                     'pj'              => $task->penanggung_jawab ?? $task->pemimpin ?? '-',
+                    'ditunjuk_oleh'   => $ditunjukOleh ?: '-',
+                    'dibuat_oleh'     => $dibuatOleh,
                     'tempat'          => $task->tempat ?? '-',
                     'status'          => $task->status ?? 'Terjadwal'
                 ]
@@ -225,17 +424,18 @@ class DashboardController extends Controller
                 $isTahunan = (!$isRapat && $diffDays > 35);
 
                 $item = [
-                    'id'        => $t->id,
-                    'text'      => $t->text,
-                    'jenis'     => $t->jenis,
-                    'is_rapat'  => $isRapat,
-                    'start_jam' => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:30',
-                    'end_jam'   => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
-                    'tim'       => $t->tim ?? '-',
-                    'pj'        => $t->penanggung_jawab ?? $t->pemimpin ?? '-',
-                    'tempat'    => $t->tempat ?? '-',
-                    'status'    => $t->status ?? 'Terjadwal',
-                    'url'       => url('/daftarkegiatan/' . $t->id)
+                    'id'          => $t->id,
+                    'text'        => $t->text,
+                    'jenis'       => $t->jenis,
+                    'is_rapat'    => $isRapat,
+                    'start_jam'   => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:30',
+                    'end_jam'     => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
+                    'tim'         => $t->tim ?? '-',
+                    'pj'          => $t->penanggung_jawab ?? $t->pemimpin ?? '-',
+                    'dibuat_oleh' => !empty($t->dibuat_oleh) ? $t->dibuat_oleh : ($t->creator ? $t->creator->nama_lengkap : ($t->penanggung_jawab ?? '-')),
+                    'tempat'      => $t->tempat ?? '-',
+                    'status'      => $t->status ?? 'Terjadwal',
+                    'url'         => url('/daftarkegiatan/' . $t->id)
                 ];
 
                 if ($isRapat) {
@@ -417,17 +617,19 @@ class DashboardController extends Controller
             $gIdx++;
         }
 
-        $notifications = Auth::user()->notifications()
+        $notifications = \App\Support\SsoAuth::user()->notifications()
+            ->orderByRaw('read_at IS NULL DESC')
             ->latest()
-            ->take(5)
+            ->take(15)
             ->get()
             ->map(function ($notif) {
                 $notif->time_ago = Carbon::parse($notif->created_at)->diffForHumans();
                 return $notif;
             });
 
-        $jumlah_notif = Auth::user()->unreadNotifications()->count();
-        $pegawais = User::orderBy('nama_lengkap', 'asc')->get();
+        $jumlah_notif = \App\Support\SsoAuth::user()->unreadNotifications()->count();
+        // Optimasi: Variable $pegawais tidak dipakai di dashboard view sehingga tidak perlu query berat ke users
+        $pegawais = collect();
 
         // 10. Real-time Status Ketersediaan 3 Ruangan & 2 Akun Zoom Hari Ini
         $currentTime = Carbon::now()->format('H:i:s');
@@ -486,109 +688,242 @@ class DashboardController extends Controller
         $petugasHariIni = [
             'pst'            => collect(),
             'ppid'           => collect(),
+            'satpam'         => collect(),
+            'cs'             => collect(),
             'satpam_cs'      => collect(),
             'penjaga_kantor' => collect(),
         ];
 
         // Sumber 1: jadwal_layanans (SIMPATI Layanan)
         if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
-            $jlRows = \App\JadwalLayanan::with('user')->where('tanggal', $today)->get();
+            // Otomatis sinkronkan 8 Petugas PST yang bertugas hari ini (Rotasi Otomatis Harian Sesi 1 & 2 dari 53 Petugas)
+            if (class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::syncDate($today);
+            }
+            $jlRows = \App\JadwalLayanan::with(['user', 'pengganti'])->where('tanggal', $today)->get();
 
-            // Jika jadwal PST hari ini belum 8 orang (4 Sesi 1 dan 4 Sesi 2) di database lokal perangkat lain, sinkronkan otomatis
-            $pstSesi1Count = $jlRows->where('grup', 'pst')->where('sesi', 1)->count();
-            $pstSesi2Count = $jlRows->where('grup', 'pst')->where('sesi', 2)->count();
+            // Pastikan PPID, Satpam (2 Shift x 12 Jam), dan CS (5 Area: Lantai 1-4 & Halaman) tersedia pada hari ini
+            if (class_exists(\App\PetugasLayanan::class) && class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::ensureDatabaseSeeded();
+                $todayCarbon = Carbon::parse($today);
+                $hasAreaCol = \Illuminate\Support\Facades\Schema::hasColumn('jadwal_layanans', 'area_tugas');
 
-            if ($pstSesi1Count < 4 || $pstSesi2Count < 4) {
-                if (file_exists(database_path('seeders/KegiatanPenugasanLengkapSeeder.php'))) {
-                    require_once database_path('seeders/KegiatanPenugasanLengkapSeeder.php');
-                    $seeder = new \Database\Seeders\KegiatanPenugasanLengkapSeeder();
-                    $seeder->run();
-                    $jlRows = \App\JadwalLayanan::with('user')->where('tanggal', $today)->get();
-                    $pstSesi1Count = $jlRows->where('grup', 'pst')->where('sesi', 1)->count();
-                    $pstSesi2Count = $jlRows->where('grup', 'pst')->where('sesi', 2)->count();
-                } elseif (file_exists(database_path('seeds/KegiatanPenugasanLengkapSeeder.php'))) {
-                    require_once database_path('seeds/KegiatanPenugasanLengkapSeeder.php');
-                    $seeder = new \KegiatanPenugasanLengkapSeeder();
-                    $seeder->run();
-                    $jlRows = \App\JadwalLayanan::with('user')->where('tanggal', $today)->get();
-                    $pstSesi1Count = $jlRows->where('grup', 'pst')->where('sesi', 1)->count();
-                    $pstSesi2Count = $jlRows->where('grup', 'pst')->where('sesi', 2)->count();
-                }
-
-                // Jika masih kurang dari 4 per sesi (misal tanggal di luar seeder), lengkapi dari PetugasLayanan
-                if (($pstSesi1Count < 4 || $pstSesi2Count < 4) && class_exists(\App\PetugasLayanan::class)) {
-                    $availablePst = \App\PetugasLayanan::where('grup', 'pst')->where('is_aktif', 1)->get();
-                    if ($availablePst->isNotEmpty()) {
-                        $existingUsers = $jlRows->where('grup', 'pst')->pluck('user_id')->filter()->toArray();
-                        $candidateOfficers = $availablePst->whereNotIn('user_id', $existingUsers)->values();
-                        $cIdx = 0;
-
-                        // Lengkapi Sesi 1 sampai 4 orang
-                        for ($s = $pstSesi1Count; $s < 4; $s++) {
-                            if (isset($candidateOfficers[$cIdx])) {
-                                $cOff = $candidateOfficers[$cIdx++];
-                                \App\JadwalLayanan::create([
-                                    'grup'        => 'pst',
-                                    'tanggal'     => $today,
-                                    'sesi'        => 1,
-                                    'jam_mulai'   => '08:00:00',
-                                    'jam_selesai' => '12:00:00',
-                                    'user_id'     => $cOff->user_id,
-                                    'niplama'     => $cOff->niplama,
-                                    'nama'        => $cOff->nama,
-                                    'status'      => 'Bertugas',
-                                    'sumber'      => 'sistem',
-                                    'keterangan'  => 'Jadwal PST Sesi 1 (Pagi)',
-                                ]);
-                            }
-                        }
-
-                        // Lengkapi Sesi 2 sampai 4 orang
-                        for ($s = $pstSesi2Count; $s < 4; $s++) {
-                            if (isset($candidateOfficers[$cIdx])) {
-                                $cOff = $candidateOfficers[$cIdx++];
-                                \App\JadwalLayanan::create([
-                                    'grup'        => 'pst',
-                                    'tanggal'     => $today,
-                                    'sesi'        => 2,
-                                    'jam_mulai'   => '13:00:00',
-                                    'jam_selesai' => '16:00:00',
-                                    'user_id'     => $cOff->user_id,
-                                    'niplama'     => $cOff->niplama,
-                                    'nama'        => $cOff->nama,
-                                    'status'      => 'Bertugas',
-                                    'sumber'      => 'sistem',
-                                    'keterangan'  => 'Jadwal PST Sesi 2 (Siang)',
-                                ]);
-                            }
-                        }
-                        $jlRows = \App\JadwalLayanan::with('user')->where('tanggal', $today)->get();
+                // 1. Resepsionis PPID (1 Orang)
+                if ($jlRows->where('grup', 'ppid')->isEmpty()) {
+                    $ppidOfficer = \App\PetugasLayanan::where('grup', 'ppid')->where('is_aktif', 1)->first();
+                    if ($ppidOfficer) {
+                        \App\JadwalLayanan::create([
+                            'grup'        => 'ppid',
+                            'tanggal'     => $today,
+                            'sesi'        => 1,
+                            'jam_mulai'   => '08:00:00',
+                            'jam_selesai' => '16:00:00',
+                            'user_id'     => $ppidOfficer->user_id,
+                            'niplama'     => $ppidOfficer->niplama,
+                            'nama'        => $ppidOfficer->nama,
+                            'status'      => 'Bertugas',
+                            'sumber'      => 'sistem',
+                            'keterangan'  => 'Resepsionis / Layanan PPID BPS',
+                        ]);
                     }
                 }
+
+                // 2. Petugas Satpam: 2 Shift x 12 Jam (Shift 1: 08:00-20:00, Shift 2: 20:00-08:00)
+                $existingSatpamToday = $jlRows->where('grup', 'satpam');
+                $officialSatpamNames = array_map(fn($x) => strtolower($x['nama']), \App\Support\PstRotationHelper::OFFICIAL_SATPAM);
+                $satpamNeedsSync = ($existingSatpamToday->where('sesi', 1)->count() < 2)
+                    || ($existingSatpamToday->where('sesi', 2)->count() < 2)
+                    || $existingSatpamToday->contains(fn($r) => $r->sumber === 'sistem' && !in_array(strtolower(trim($r->nama)), $officialSatpamNames, true));
+
+                if ($satpamNeedsSync) {
+                    // Hapus baris sistem lama hari ini jika belum diabsen/diubah manual agar sinkron 2 shift resmi
+                    \App\JadwalLayanan::where('tanggal', $today)
+                        ->where('grup', 'satpam')
+                        ->where('sumber', 'sistem')
+                        ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                        ->delete();
+
+                    $satpamRoster = \App\Support\PstRotationHelper::getSatpamShiftRosterForDate($todayCarbon);
+                    $existingNow = \App\JadwalLayanan::where('tanggal', $today)->where('grup', 'satpam')->get();
+
+                    foreach ([1 => ['list' => $satpamRoster['shift_1'], 'mulai' => '08:00:00', 'selesai' => '20:00:00', 'ket' => 'Shift 1 (08:00 - 20:00 WITA)'],
+                              2 => ['list' => $satpamRoster['shift_2'], 'mulai' => '20:00:00', 'selesai' => '08:00:00', 'ket' => 'Shift 2 (20:00 - 08:00 WITA)']] as $shiftNum => $sData) {
+                        foreach ($sData['list'] as $sOff) {
+                            if ($existingNow->where('sesi', $shiftNum)->where('nama', $sOff->nama)->isEmpty() && $existingNow->where('sesi', $shiftNum)->count() < 2) {
+                                $created = \App\JadwalLayanan::create([
+                                    'grup'        => 'satpam',
+                                    'tanggal'     => $today,
+                                    'sesi'        => $shiftNum,
+                                    'jam_mulai'   => $sData['mulai'],
+                                    'jam_selesai' => $sData['selesai'],
+                                    'user_id'     => $sOff->user_id ?? null,
+                                    'niplama'     => $sOff->niplama ?? null,
+                                    'nama'        => $sOff->nama,
+                                    'status'      => 'Bertugas',
+                                    'sumber'      => 'sistem',
+                                    'keterangan'  => $sData['ket'],
+                                ]);
+                                $existingNow->push($created);
+                            }
+                        }
+                    }
+                }
+
+                // 3. Petugas Cleaning Service (CS): 6 Area Penempatan Tetap (Lantai 1, 2, 3, 2 & 3, 4, & Halaman & Taman)
+                $existingCsToday = $jlRows->where('grup', 'cs');
+                $fixedCsMap = \App\Support\PstRotationHelper::CS_FIXED_ASSIGNMENTS;
+                $expectedCsCount = count($fixedCsMap);
+                $csHasMismatchedSystemRow = $existingCsToday->contains(function ($r) use ($fixedCsMap, $hasAreaCol) {
+                    if ($r->sumber !== 'sistem' || !empty($r->pengganti_nama) || !in_array($r->status, ['Bertugas', 'Terjadwal'], true)) {
+                        return false;
+                    }
+                    $area = $hasAreaCol ? trim((string)($r->area_tugas ?? '')) : '';
+                    if ($area === '' || !isset($fixedCsMap[$area])) {
+                        return true;
+                    }
+                    return strcasecmp(trim((string)$r->nama), trim($fixedCsMap[$area])) !== 0;
+                });
+                $csNeedsSync = ($existingCsToday->count() < $expectedCsCount)
+                    || ($hasAreaCol && $existingCsToday->filter(fn($r) => !empty($r->area_tugas))->count() < $expectedCsCount)
+                    || $csHasMismatchedSystemRow;
+
+                if ($csNeedsSync) {
+                    \App\JadwalLayanan::where('tanggal', $today)
+                        ->where('grup', 'cs')
+                        ->where('sumber', 'sistem')
+                        ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                        ->where(function ($q) {
+                            $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
+                        })
+                        ->delete();
+
+                    $csRoster = \App\Support\PstRotationHelper::getCsFloorRosterForDate($todayCarbon);
+                    $existingCsNow = \App\JadwalLayanan::where('tanggal', $today)->where('grup', 'cs')->get();
+
+                    foreach ($csRoster['assignments'] as $asgn) {
+                        $area = $asgn->area;
+                        $csOff = $asgn->officer;
+                        $existsForArea = $hasAreaCol
+                            ? $existingCsNow->where('area_tugas', $area)->isNotEmpty()
+                            : $existingCsNow->where('nama', $csOff->nama)->isNotEmpty();
+
+                        if (!$existsForArea) {
+                            $rowPayload = [
+                                'grup'        => 'cs',
+                                'tanggal'     => $today,
+                                'sesi'        => 1,
+                                'jam_mulai'   => '06:30:00',
+                                'jam_selesai' => '16:30:00',
+                                'user_id'     => $csOff->user_id ?? null,
+                                'niplama'     => $csOff->niplama ?? null,
+                                'nama'        => $csOff->nama,
+                                'status'      => 'Bertugas',
+                                'sumber'      => 'sistem',
+                                'keterangan'  => 'Standby ' . $area,
+                            ];
+                            if ($hasAreaCol) {
+                                $rowPayload['area_tugas'] = $area;
+                            }
+                            $created = \App\JadwalLayanan::create($rowPayload);
+                            $existingCsNow->push($created);
+                        }
+                    }
+                }
+
+                $jlRows = \App\JadwalLayanan::with(['user', 'pengganti'])->where('tanggal', $today)->get();
             }
+
+            // Ambil master petugas layanan untuk info WhatsApp & kontak (lookup by grup+nama)
+            $petugasMaster = class_exists(\App\PetugasLayanan::class)
+                ? \App\PetugasLayanan::all()->keyBy(function($p) { return strtolower(trim($p->nama)); })
+                : collect();
+
+            $csAreaIndex = 0;
+            $csAreasList = class_exists(\App\Support\PstRotationHelper::class)
+                ? \App\Support\PstRotationHelper::CS_AREAS
+                : ['Lantai 1', 'Lantai 2', 'Lantai 3', 'Lantai 2 & 3', 'Lantai 4', 'Halaman & Taman'];
 
             foreach ($jlRows as $jl) {
                 $code = $jl->grup;
-                if ($code === 'satpam' || $code === 'cs') {
-                    $code = 'satpam_cs';
+                $userJl = $jl->user;
+
+                // Cari data kontak WhatsApp petugas (utama & pengganti) dari master
+                $m = $petugasMaster->get(strtolower(trim($jl->nama)));
+                $rawWa = $m ? ($m->no_wa ?? null) : null;
+                $waLink = class_exists(\App\Support\PstRotationHelper::class)
+                    ? \App\Support\PstRotationHelper::buildWaLink($rawWa, $jl->nama, strtoupper($jl->grup))
+                    : null;
+
+                $penggantiNama = $jl->pengganti_nama ?? ($jl->pengganti->nama_lengkap ?? null);
+                if (empty($penggantiNama) && !empty($jl->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $jl->keterangan, $mPeng)) {
+                    $penggantiNama = trim($mPeng[1]);
+                }
+                $penggantiObj = $jl->pengganti ?: ($penggantiNama ? (object)['nama_lengkap' => $penggantiNama] : null);
+                $penggantiWa = null;
+                $penggantiWaLink = null;
+                if ($penggantiNama) {
+                    $mPengRow = $petugasMaster->get(strtolower(trim($penggantiNama)));
+                    $penggantiWa = $mPengRow ? ($mPengRow->no_wa ?? null) : null;
+                    $penggantiWaLink = class_exists(\App\Support\PstRotationHelper::class)
+                        ? \App\Support\PstRotationHelper::buildWaLink($penggantiWa, $penggantiNama, strtoupper($jl->grup))
+                        : null;
                 }
 
-                if (isset($petugasHariIni[$code])) {
-                    $userJl = $jl->user;
-                    $petugasHariIni[$code]->push((object) [
-                        'id'                  => $jl->id,
-                        'user'                => $userJl,
-                        'petugas_bertugas'    => $userJl ?: (object)['nama_lengkap' => $jl->nama, 'role_label' => class_exists(\App\Support\SimpatiRoles::class) ? \App\Support\SimpatiRoles::grupLabel($jl->grup) : ucfirst($jl->grup)],
-                        'sesi'                => $jl->sesi,
-                        'sesi_label'          => $jl->sesi ? 'Sesi ' . $jl->sesi . ' (' . ($jl->sesi === 1 ? '08:00 - 12:00 WITA' : '13:00 - 16:00 WITA') . ')' : 'Jadwal Harian',
-                        'jam_mulai'           => $jl->jam_mulai,
-                        'jam_selesai'         => $jl->jam_selesai,
-                        'tipe_tugas'          => ($jl->status === 'Standby' ? 'standby' : 'bertugas'),
-                        'status_ketersediaan' => $jl->status,
-                        'status_color'        => 'emerald',
-                        'pengganti'           => null,
-                    ]);
+                $areaTugas = $jl->area_tugas ?? null;
+                if ($code === 'cs' && empty($areaTugas)) {
+                    if (!empty($jl->keterangan) && preg_match('/Standby\s+(.+)/i', $jl->keterangan, $am)) {
+                        $areaTugas = trim($am[1]);
+                    } else {
+                        $areaTugas = $csAreasList[$csAreaIndex % count($csAreasList)];
+                        $csAreaIndex++;
+                    }
                 }
+
+                $obj = (object) [
+                    'id'                  => $jl->id,
+                    'user'                => $userJl,
+                    'user_id'             => $jl->user_id,
+                    'nama'                => $jl->nama,
+                    'niplama'             => $jl->niplama,
+                    'grup'                => $jl->grup,
+                    'petugas_bertugas'    => $userJl ?: (object)['nama_lengkap' => $jl->nama, 'role_label' => class_exists(\App\Support\SimpatiRoles::class) ? \App\Support\SimpatiRoles::grupLabel($jl->grup) : ucfirst($jl->grup)],
+                    'sesi'                => $jl->sesi ?: 1,
+                    'sesi_label'          => $code === 'satpam'
+                        ? (($jl->sesi == 2) ? 'Shift 2 (20:00 - 08:00 WITA)' : 'Shift 1 (08:00 - 20:00 WITA)')
+                        : ($jl->sesi ? 'Sesi ' . $jl->sesi . ' (' . ($jl->sesi === 1 ? '08:00 - 11:30 WITA' : '13:00 - 15:30 WITA') . ')' : 'Jadwal Harian'),
+                    'jam_mulai'           => $jl->jam_mulai,
+                    'jam_selesai'         => $jl->jam_selesai,
+                    'area_tugas'          => $areaTugas,
+                    'absen_masuk_at'      => $jl->absen_masuk_at ?? null,
+                    'absen_pulang_at'     => $jl->absen_pulang_at ?? null,
+                    'absen_catatan'       => $jl->absen_catatan ?? null,
+                    'klaim_dibuka'        => (bool)($jl->klaim_dibuka ?? false),
+                    'tipe_tugas'          => ($jl->status === 'Standby' ? 'standby' : 'bertugas'),
+                    'status_ketersediaan' => $jl->status,
+                    'status'              => $jl->status,
+                    'status_color'        => 'emerald',
+                    'pengganti'           => $penggantiObj,
+                    'pengganti_user_id'   => $jl->pengganti_user_id ?? null,
+                    'pengganti_nama'      => $penggantiNama,
+                    'pengganti_wa'        => $penggantiWa,
+                    'pengganti_wa_link'   => $penggantiWaLink,
+                    'keterangan'          => $jl->keterangan ?? null,
+                    'no_wa'               => $rawWa ?: '-',
+                    'wa_link'             => $waLink,
+                ];
+
+                if (isset($petugasHariIni[$code])) {
+                    $petugasHariIni[$code]->push($obj);
+                }
+
+                if ($code === 'satpam' || $code === 'cs') {
+                    $petugasHariIni['satpam_cs']->push($obj);
+                }
+            }
+
+            // Batasi PPID tepat 1 orang resepsionis
+            if ($petugasHariIni['ppid']->count() > 1) {
+                $petugasHariIni['ppid'] = $petugasHariIni['ppid']->take(1);
             }
         }
 
@@ -644,12 +979,121 @@ class DashboardController extends Controller
 
         $dressCode = \App\Support\DressCodeHelper::getTodayDressCode($today);
 
+        $csPoolList = class_exists(\App\PetugasLayanan::class) && \Illuminate\Support\Facades\Schema::hasTable('petugas_layanans')
+            ? \App\PetugasLayanan::where('grup', 'cs')->where('is_aktif', 1)->orderBy('urutan')->orderBy('nama')->get(['id', 'nama', 'no_wa'])
+            : collect(\App\Support\PstRotationHelper::OFFICIAL_CS)->map(fn($x) => (object)$x);
+
+        $canManageSatpam = $user && ($user->isAdmin() || (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::canManageGrup($user, 'satpam')));
+        $canManageCs     = $user && ($user->isAdmin() || (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::canManageGrup($user, 'cs')));
+        $canManagePst    = $user && ($user->isAdmin() || (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::canManageGrup($user, 'pst')));
+
+        // 11. Penugasan Pengganti PST Langsung (untuk tampil langsung di Dashboard orang yang dipilih & petugas asal)
+        $myPstReplacementAssignments = collect();
+        $myPstReplacedSchedules      = collect();
+        if ($user && \Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
+            $normalizeOfficerName = function (?string $raw): string {
+                $s = trim((string) $raw);
+                $s = trim(explode(',', $s)[0]);
+                $s = (string) preg_replace('/\b(S\.?Tr\.?Stat\.?|S\.?Stat\.?|S\.?ST\.?|SST|S\.?Si\.?|M\.?Si\.?|S\.?E\.?|M\.?E\.?|M\.?A\.?|S\.?Kom\.?|S\.?P\.?|A\.?Md\.?|M\.?M\.?|S\.?Sos\.?|S\.?H\.?|Ph\.?D\.?)\b\.?/i', '', $s);
+                $s = (string) preg_replace('/[^a-z0-9\s]/i', ' ', $s);
+                return strtolower(trim((string) preg_replace('/\s+/', ' ', $s)));
+            };
+
+            $authUid = (int) ($user->id ?? 0);
+            $authNip = trim((string) ($user->niplama ?? session('sso_user.nip', '')));
+            $authNormName = $normalizeOfficerName($user->nama_lengkap ?? session('sso_user.nama', ''));
+
+            $matchesLoggedInUser = function ($candUid, ?string $candNip, ?string $candNama) use ($authUid, $authNip, $authNormName, $normalizeOfficerName): bool {
+                if ($authUid > 0 && !empty($candUid) && (int)$candUid === $authUid) {
+                    return true;
+                }
+                $cNip = trim((string) ($candNip ?? ''));
+                if ($authNip !== '' && $cNip !== '' && $authNip === $cNip) {
+                    return true;
+                }
+                $cNorm = $normalizeOfficerName($candNama);
+                if ($authNormName !== '' && $cNorm !== '') {
+                    if ($authNormName === $cNorm || str_contains($authNormName, $cNorm) || str_contains($cNorm, $authNormName)) {
+                        return true;
+                    }
+                }
+                if ($authNip !== '' && $cNorm !== '' && class_exists(\App\Support\PstRotationHelper::class)) {
+                    foreach (\App\Support\PstRotationHelper::PST_MASTER as $m) {
+                        if (trim((string)($m['niplama'] ?? '')) !== $authNip) {
+                            continue;
+                        }
+                        $mNorm = $normalizeOfficerName($m['nama'] ?? '');
+                        $mCall = strtolower(trim((string)($m['panggilan'] ?? '')));
+                        if (($mNorm !== '' && ($mNorm === $cNorm || str_contains($cNorm, $mNorm) || str_contains($mNorm, $cNorm)))
+                            || ($mCall !== '' && strlen($mCall) >= 4 && ($cNorm === $mCall || str_contains($cNorm, $mCall)))) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+
+            $replacedRows = \App\JadwalLayanan::with(['user', 'pengganti'])
+                ->where('grup', 'pst')
+                ->where('tanggal', '>=', $today)
+                ->where(function ($q) {
+                    $q->where(function ($sub) {
+                        $sub->whereNotNull('pengganti_nama')->where('pengganti_nama', '!=', '');
+                    })->orWhereIn('status', ['Diganti', 'Digantikan']);
+                })
+                ->orderBy('tanggal', 'asc')
+                ->orderBy('sesi', 'asc')
+                ->get();
+
+            foreach ($replacedRows as $rr) {
+                $pName = trim((string)($rr->pengganti_nama ?? ($rr->pengganti->nama_lengkap ?? '')));
+                if ($pName === '' && !empty($rr->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $rr->keterangan, $mPeng)) {
+                    $pName = trim($mPeng[1]);
+                }
+                if ($pName === '') {
+                    continue;
+                }
+
+                $pNip = $rr->pengganti ? trim((string)($rr->pengganti->niplama ?? '')) : '';
+                $tglStr = $rr->tanggal instanceof \Carbon\Carbon ? $rr->tanggal->format('Y-m-d') : Carbon::parse($rr->tanggal)->format('Y-m-d');
+                $tglLabel = Carbon::parse($tglStr)->locale('id')->translatedFormat('l, d F Y');
+                $isFlRow = class_exists(\App\Support\PstRotationHelper::class)
+                    ? \App\Support\PstRotationHelper::isOfficialFrontliner($rr->niplama, $rr->nama)
+                    : false;
+                $jamLabel = ($rr->sesi == 2)
+                    ? '13:00 - 15:30 WITA'
+                    : (Carbon::parse($tglStr)->isFriday() ? '08:00 - 11:30 WITA' : '08:00 - 12:00 WITA');
+
+                $entry = (object) [
+                    'id'              => $rr->id,
+                    'tanggal'         => $tglStr,
+                    'tanggal_label'   => $tglLabel,
+                    'is_today'        => ($tglStr === $today),
+                    'sesi'            => (int)($rr->sesi ?: 1),
+                    'jam_label'       => $jamLabel,
+                    'kategori'        => $isFlRow ? 'Frontliner PST' : 'Petugas Layanan PST',
+                    'is_frontliner'   => $isFlRow,
+                    'nama_asal'       => $rr->nama,
+                    'pengganti_nama'  => $pName,
+                    'keterangan'      => $rr->keterangan,
+                ];
+
+                if ($matchesLoggedInUser($rr->pengganti_user_id, $pNip, $pName)) {
+                    $myPstReplacementAssignments->push($entry);
+                } elseif ($matchesLoggedInUser($rr->user_id, $rr->niplama, $rr->nama)) {
+                    $myPstReplacedSchedules->push($entry);
+                }
+            }
+        }
+
         return view('dashboard', compact(
             'userArr',
             'allTasks',
             'kegiatansSaya',
             'subKegiatansSaya',
             'jumlah_kegiatan',
+            'jumlah_kegiatan_tim',
+            'jumlah_rapat',
             'jumlah_kegiatan_saya',
             'jumlah_kegiatan_belum',
             'jumlah_kegiatan_selesai',
@@ -667,7 +1111,16 @@ class DashboardController extends Controller
             'todayGanttIndex',
             'petugasHariIni',
             'todayPstOfficers',
-            'dressCode'
+            'dressCode',
+            'csPoolList',
+            'canManageSatpam',
+            'canManageCs',
+            'canManagePst',
+            'myPstReplacementAssignments',
+            'myPstReplacedSchedules',
+            'agendaRole',
+            'agendaRoleLabel',
+            'canViewKepalaBpsTab'
         ));
     }   
 }

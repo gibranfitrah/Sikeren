@@ -131,7 +131,7 @@ class SimpatiAdminController extends Controller
 
     protected function authorizeManageAdmins()
     {
-        $user = Auth::user();
+        $user = \App\Support\SsoAuth::user();
         abort_unless($user && $user->canAccessSimpati(), 403, 'Akses terbatas!');
         abort_unless(SimpatiRoles::canManageAdmins($user), 403, 'Pengelolaan role admin hanya untuk Super Admin / Administrator sistem.');
 

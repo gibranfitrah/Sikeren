@@ -2,6 +2,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\KegiatanController;
 use App\Http\Controllers\LoginController;
+use App\Http\Controllers\SsoController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LihatKegiatanController;
 use App\Http\Controllers\BMNController;
@@ -40,46 +41,35 @@ Route::get('/', function () {
 });
 */
 
-Route::get('gantt', function () {
-
-    $id = task::latest()->first()->id;
-    $peserta = User::all();
-    $groups = group::join('users', 'users.niplama', 'groups.niplama')->get();
-    $master_groups = master_group::all();
-    
-
-    return view('gantt',compact('id','peserta','groups','master_groups'));
-});
-
-
 Route::get('/absen-kantor', [PresensiController::class, 'showForm'])->name('absen.form');
-Route::post('/absen-kantor/submit', [PresensiController::class, 'submitPresensi'])->name('absen.submit');
-
 Route::get('/check-new-qr', [PresensiController::class, 'checkForNewQRCode'])->name('qr.check');
-
-Route::post('/update-jam/{id}', [PresensiController::class, 'updateJam'])->name('update.jam');
-
-Route::get('rekap', [PresensiController::class, 'index_rekap'])->name('rekap');
-
-Route::get('qr', [PresensiController::class, 'index'])->name('qr');
-Route::get('report', [PresensiController::class, 'index_report'])->name('report');
-Route::post('/scan/submit', [PresensiController::class, 'submitScan'])->name('submit.scan');
-Route::post('/presensi/import', [PresensiController::class, 'import'])->name('presensi.import');
-
-Route::post('/store_surat', [TaskController::class, 'store_surat']);
-
-Route::post('/setuju_rapat', [LihatKegiatanController::class, 'setuju_rapat']);
 
 Route::get('/', [LoginController::class, 'login']);
 Route::get('/login', [LoginController::class, 'login'])->name('login');
 Route::match(['get', 'post'], '/actionlogin', [LoginController::class, 'actionlogin'])->name('/actionlogin')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+
+// Autentikasi SSO BPS & Return Session Laravel (redirect_uri: https://sikeren.web.bps.go.id/sso.php)
+Route::get('/sso', [SsoController::class, 'login_sso'])->name('sso.index');
+Route::get('/sso/login', [SsoController::class, 'login_sso'])->name('sso.login');
+Route::get('/login-sso', [SsoController::class, 'login_sso'])->name('login.sso');
+Route::get('/sso/callback', [SsoController::class, 'login_sso_callback'])->name('sso.callback');
+Route::get('/login-sso-callback', [SsoController::class, 'login_sso_callback'])->name('login.sso.callback');
+Route::get('/sso/handoff', [SsoController::class, 'handoff'])->name('sso.handoff');
+Route::get('/sso/status', [SsoController::class, 'status'])->name('sso.status');
+Route::get('/sso/internal', [SsoController::class, 'showLogin'])->name('sso.internal');
+Route::post('/sso/login', [SsoController::class, 'authenticate'])->name('sso.authenticate')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+Route::post('/sso/internal', [SsoController::class, 'authenticate'])->name('sso.internal.post')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+Route::get('/sso/authorize', [SsoController::class, 'authorizeClient'])->name('sso.authorize');
+Route::post('/sso/token', [SsoController::class, 'token'])->name('sso.token')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+Route::post('/sso/verify', [SsoController::class, 'verifyToken'])->name('sso.verify')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+Route::post('/sso/store', [SsoController::class, 'storeFromSso'])->name('sso.store')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
+Route::get('/sso/me', [SsoController::class, 'me'])->name('sso.me');
+Route::get('/sso/userinfo', [SsoController::class, 'me'])->name('sso.userinfo');
+Route::get('/sso/avatar/{filename}', [SsoController::class, 'serveAvatar'])->name('sso.avatar');
+Route::match(['get', 'post'], '/sso/logout', [SsoController::class, 'logout'])->name('sso.logout');
 Route::get('actionlogout', [LoginController::class, 'actionlogout'])->name('actionlogout');
 Route::match(['get', 'post'], 'logout', [LoginController::class, 'actionlogout'])->name('logout');
 Route::get('/scan-qr/{id}', [KegiatanController::class, 'scanQr'])->where('id','(.*)')->name('rapat.scanQr');
-
-Route::get('/color6/{id}/edit6/',  [BMNController::class, 'update6'])->name('color.update6');
-Route::post('/color6/{id}/',  [BMNController::class, 'edit6'])->name('color.edit6');
-
 
 Route::get('/api/presensi-rapat/{id}', [KegiatanController::class, 'apiStatusPresensi'])->name('api.presensi.status');
 
@@ -91,6 +81,36 @@ Route::post('/kegiatan/konfirmasi-kehadiran-pst', [KegiatanController::class, 'k
 Route::group(['middleware' => 'auth'], function () {
     
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    Route::get('gantt', function () {
+        $latestTask = task::latest()->first();
+        $id = $latestTask ? $latestTask->id : 0;
+        $peserta = User::all();
+        $groups = group::join('users', 'users.niplama', 'groups.niplama')->get();
+        $master_groups = master_group::all();
+
+        return view('gantt', compact('id', 'peserta', 'groups', 'master_groups'));
+    });
+
+    Route::post('/absen-kantor/submit', [PresensiController::class, 'submitPresensi'])->name('absen.submit');
+    Route::post('/update-jam/{id}', [PresensiController::class, 'updateJam'])->name('update.jam');
+    Route::get('rekap', [PresensiController::class, 'index_rekap'])->name('rekap');
+    Route::get('qr', [PresensiController::class, 'index'])->name('qr');
+    Route::get('report', [PresensiController::class, 'index_report'])->name('report');
+    Route::post('/scan/submit', [PresensiController::class, 'submitScan'])->name('submit.scan');
+    Route::post('/presensi/import', [PresensiController::class, 'import'])->name('presensi.import');
+    Route::post('/store_surat', [TaskController::class, 'store_surat']);
+    Route::post('/setuju_rapat', [LihatKegiatanController::class, 'setuju_rapat']);
+    Route::get('/color6/{id}/edit6/', [BMNController::class, 'update6'])->name('color.update6');
+    Route::post('/color6/{id}/', [BMNController::class, 'edit6'])->name('color.edit6');
+
+    // Portal Akun & Token SSO Pegawai
+    Route::get('/sso/account', [SsoController::class, 'account'])->name('sso.account');
+    Route::post('/sso/token/refresh', [SsoController::class, 'refreshToken'])->name('sso.token.refresh');
+    Route::post('/sso/password', [SsoController::class, 'updatePassword'])->name('sso.password.update');
+    Route::post('/sso/avatar', [SsoController::class, 'uploadAvatar'])->name('sso.avatar.upload');
+    Route::post('/sso/avatar/reset', [SsoController::class, 'resetAvatar'])->name('sso.avatar.reset');
+    Route::post('/sso/switch-role', [SsoController::class, 'switchTestRole'])->name('sso.switch_role');
 
 Route::get('/notification/{id}', [NotificationController::class, 'read'])
     ->name('notification.read');
@@ -140,7 +160,8 @@ Route::get('/api/time-schedule/events', [TimeScheduleController::class, 'events'
 // Booking & Jadwal Ruangan Rapat
 Route::get('/booking-ruangan', [BookingRuanganController::class, 'index'])->name('booking-ruangan.index');
 Route::post('/booking-ruangan', [BookingRuanganController::class, 'store'])->name('booking-ruangan.store');
-Route::delete('/booking-ruangan/{id}', [BookingRuanganController::class, 'destroy'])->name('booking-ruangan.destroy');
+Route::match(['DELETE', 'POST'], '/booking-ruangan/{id}', [BookingRuanganController::class, 'destroy'])->name('booking-ruangan.destroy');
+Route::post('/booking-ruangan/{id}/delete', [BookingRuanganController::class, 'destroy'])->name('booking-ruangan.destroy.post');
 Route::get('/api/booking-ruangan/schedule', [BookingRuanganController::class, 'apiSchedule'])->name('booking-ruangan.apiSchedule');
 Route::get('/api/room-capacity', [BookingRuanganController::class, 'apiCapacity'])->name('booking-ruangan.apiCapacity');
 
@@ -175,12 +196,13 @@ Route::get('fullcalender', [LihatKegiatanController::class, 'index']);
 Route::post('fullcalenderAjax', [LihatKegiatanController::class, 'ajax']);
 
 
-Route::get('getPegawai',[KegiatanController::class, 'getPegawai'])->name('getPegawai');
 Route::get('qrcode/{id}', [KegiatanController::class, 'generate'])->name('generate');
 
 Route::get('rapat', [RapatController::class, 'index'])->name('rapat');
-Route::get('getPegawai',[RapatController::class, 'getPegawai'])->name('getPegawai');
+Route::get('getPegawai', [RapatController::class, 'getPegawai'])->name('getPegawai');
 Route::post('rapat.store', [RapatController::class, 'store_rapat'])->name('rapat.store');
+Route::delete('/rapat/{id}', [RapatController::class, 'destroy'])->name('rapat.destroy');
+Route::post('/rapat/{id}/delete', [RapatController::class, 'destroy'])->name('rapat.destroy.post');
 
 Route::get('/surat-masuk', [\App\Http\Controllers\SuratMasukController::class, 'index'])->name('surat-masuk.index');
 Route::get('/surat-masuk/create', [\App\Http\Controllers\SuratMasukController::class, 'create'])->name('surat-masuk.create');
@@ -234,6 +256,7 @@ Route::post('/kegiatan/{id}/status', [\App\Http\Controllers\KegiatanController::
     Route::get('/admin/simpati/petugas', [\App\Http\Controllers\SimpatiPetugasController::class, 'index'])->name('simpati.petugas.index');
     Route::get('/admin/simpati/petugas/cari', [\App\Http\Controllers\SimpatiPetugasController::class, 'cariPegawai'])->name('simpati.petugas.cari');
     Route::post('/admin/simpati/petugas', [\App\Http\Controllers\SimpatiPetugasController::class, 'store'])->name('simpati.petugas.store');
+    Route::post('/admin/simpati/petugas/bulk-destroy', [\App\Http\Controllers\SimpatiPetugasController::class, 'bulkDestroy'])->name('simpati.petugas.bulk_destroy');
     Route::post('/admin/simpati/petugas/{id}/update', [\App\Http\Controllers\SimpatiPetugasController::class, 'update'])->name('simpati.petugas.update');
     Route::delete('/admin/simpati/petugas/{id}', [\App\Http\Controllers\SimpatiPetugasController::class, 'destroy'])->name('simpati.petugas.destroy');
 
@@ -244,9 +267,45 @@ Route::post('/kegiatan/{id}/status', [\App\Http\Controllers\KegiatanController::
     Route::post('/admin/simpati/jadwal', [\App\Http\Controllers\SimpatiJadwalController::class, 'store'])->name('simpati.jadwal.store');
     Route::post('/admin/simpati/jadwal/upload', [\App\Http\Controllers\SimpatiJadwalController::class, 'upload'])->name('simpati.jadwal.upload');
     Route::post('/admin/simpati/jadwal/{id}/status', [\App\Http\Controllers\SimpatiJadwalController::class, 'updateStatus'])->name('simpati.jadwal.status');
+    Route::post('/admin/simpati/jadwal/{id}/update', [\App\Http\Controllers\SimpatiJadwalController::class, 'update'])->name('simpati.jadwal.update');
     Route::delete('/admin/simpati/jadwal/{id}', [\App\Http\Controllers\SimpatiJadwalController::class, 'destroy'])->name('simpati.jadwal.destroy');
 
     Route::get('/admin/simpati/admins', [\App\Http\Controllers\SimpatiAdminController::class, 'index'])->name('simpati.admins.index');
     Route::post('/admin/simpati/admins', [\App\Http\Controllers\SimpatiAdminController::class, 'store'])->name('simpati.admins.store');
     Route::delete('/admin/simpati/admins/{id}', [\App\Http\Controllers\SimpatiAdminController::class, 'destroy'])->name('simpati.admins.destroy');
+
+    // Pengelolaan Pakaian Dinas & Hari Besar
+    Route::get('/admin/pakaian-dinas', [\App\Http\Controllers\PakaianDinasController::class, 'index'])->name('admin.pakaian.index');
+    Route::post('/admin/pakaian-dinas/store', [\App\Http\Controllers\PakaianDinasController::class, 'storePakaian'])->name('admin.pakaian.store');
+    Route::match(['POST', 'PUT', 'PATCH'], '/admin/pakaian-dinas/update/{id}', [\App\Http\Controllers\PakaianDinasController::class, 'updatePakaian'])->name('admin.pakaian.update');
+    Route::match(['POST', 'DELETE'], '/admin/pakaian-dinas/destroy/{id}', [\App\Http\Controllers\PakaianDinasController::class, 'destroyPakaian'])->name('admin.pakaian.destroy');
+    Route::post('/admin/hari-besar/store', [\App\Http\Controllers\PakaianDinasController::class, 'storeHariBesar'])->name('admin.hari_besar.store');
+    Route::match(['POST', 'PUT', 'PATCH'], '/admin/hari-besar/update/{id}', [\App\Http\Controllers\PakaianDinasController::class, 'updateHariBesar'])->name('admin.hari_besar.update');
+    Route::match(['POST', 'DELETE'], '/admin/hari-besar/destroy/{id}', [\App\Http\Controllers\PakaianDinasController::class, 'destroyHariBesar'])->name('admin.hari_besar.destroy');
+    // Aliases to support both naming styles
+    Route::post('/admin/haribesar/store', [\App\Http\Controllers\PakaianDinasController::class, 'storeHariBesar'])->name('admin.haribesar.store');
+    Route::post('/admin/haribesar/update/{id}', [\App\Http\Controllers\PakaianDinasController::class, 'updateHariBesar'])->name('admin.haribesar.update');
+    Route::delete('/admin/haribesar/destroy/{id}', [\App\Http\Controllers\PakaianDinasController::class, 'destroyHariBesar'])->name('admin.haribesar.destroy');
+
+    // API Pencarian Petugas Pengganti PST (Filter Jadwal Bebas / Tidak Bentrok)
+    Route::get('/api/simpati/petugas-pengganti', [\App\Http\Controllers\SimpatiJadwalController::class, 'getEligiblePengganti'])->name('simpati.jadwal.pengganti');
+
+    // Klaim Pengganti PST (Siapa Cepat Dia Dapat), Absensi & Evaluasi Satpam, Ganti CS Per Lantai
+    Route::post('/api/simpati/jadwal/{id}/lapor-berhalangan', [\App\Http\Controllers\SimpatiJadwalController::class, 'laporBerhalangan'])->name('simpati.jadwal.lapor_berhalangan');
+    Route::get('/api/simpati/jadwal/{id}/claim-status', [\App\Http\Controllers\SimpatiJadwalController::class, 'claimStatus'])->name('simpati.jadwal.claim_status');
+    Route::post('/api/simpati/jadwal/{id}/claim', [\App\Http\Controllers\SimpatiJadwalController::class, 'claimReplacement'])->name('simpati.jadwal.claim');
+    Route::post('/api/simpati/satpam/absen', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamAbsen'])->name('simpati.satpam.absen');
+    Route::get('/api/simpati/satpam/evaluasi', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamEvaluasiIndex'])->name('simpati.satpam.evaluasi.index');
+    Route::post('/api/simpati/satpam/evaluasi', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamEvaluasiStore'])->name('simpati.satpam.evaluasi.store');
+    Route::post('/api/simpati/cs/ganti', [\App\Http\Controllers\SimpatiJadwalController::class, 'csGanti'])->name('simpati.cs.ganti');
+
+    // Jadwal Pimpinan khusus Time Schedule (Hanya terlihat oleh Super Admin)
+    Route::post('/api/time-schedule/jadwal-pimpinan', [TimeScheduleController::class, 'storeJadwalPimpinan'])->name('time-schedule.pimpinan.store');
+
+    // Pengelolaan Petugas Upacara & Rekapitulasi Rotasi Berimbang (Bulanan & Tahunan)
+    Route::get('/admin/simpati/upacara', [\App\Http\Controllers\SimpatiUpacaraController::class, 'index'])->name('simpati.upacara.index');
+    Route::post('/admin/simpati/upacara', [\App\Http\Controllers\SimpatiUpacaraController::class, 'store'])->name('simpati.upacara.store');
+    Route::post('/admin/simpati/upacara/generate', [\App\Http\Controllers\SimpatiUpacaraController::class, 'generateOtomatis'])->name('simpati.upacara.generate');
+    Route::get('/admin/simpati/upacara/rekap', [\App\Http\Controllers\SimpatiUpacaraController::class, 'rekap'])->name('simpati.upacara.rekap');
+    Route::delete('/admin/simpati/upacara/{id}', [\App\Http\Controllers\SimpatiUpacaraController::class, 'destroy'])->name('simpati.upacara.destroy');
 });

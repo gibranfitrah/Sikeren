@@ -5,7 +5,7 @@
 
 @section('content')
 
-<div class="space-y-6 pb-12 max-w-7xl mx-auto" x-data="{ modalTambahTugasSaya: false }">
+<div class="space-y-6 pb-12 max-w-7xl mx-auto" x-data="{ modalTambahTugasSaya: false, statusFilter: 'all' }">
 
     {{-- HEADER --}}
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-gray-200/80 shadow-xs">
@@ -15,7 +15,7 @@
                     Personal Dashboard
                 </span>
                 <span class="text-xs text-gray-400">•</span>
-                <span class="text-xs text-gray-500 font-medium">{{ Auth::user()->nama_lengkap }}</span>
+                <span class="text-xs text-gray-500 font-medium">{{ \App\Support\SsoAuth::user()->nama_lengkap }}</span>
             </div>
             <h2 class="text-xl font-bold text-gray-900 mt-1">Tugas Saya</h2>
             <p class="text-xs text-gray-500 mt-0.5">Pantau seluruh penugasan kegiatan, rapat, dan sub kegiatan yang melibatkan Anda.</p>
@@ -33,7 +33,7 @@
             <a href="{{ route('sub-kegiatan.index') }}" class="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition">
                 Lihat Sub Kegiatan
             </a>
-            <a href="{{ route('time-schedule.index', ['person' => Auth::user()->nama_lengkap]) }}" class="px-3.5 py-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5">
+            <a href="{{ route('time-schedule.index', ['person' => \App\Support\SsoAuth::user()->nama_lengkap]) }}" class="px-3.5 py-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5">
                 <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                 </svg>
@@ -102,6 +102,37 @@
         </div>
     </div>
 
+    {{-- TABS FILTER STATUS TUGAS (INTERAKTIF & CEPAT) --}}
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-gray-200 shadow-xs">
+        <div class="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl">
+            <button type="button" 
+                    @click="statusFilter = 'all'"
+                    :class="statusFilter === 'all' ? 'bg-white text-blue-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                    class="px-3.5 py-1.5 rounded-lg text-xs transition cursor-pointer flex items-center gap-1.5">
+                <span>Semua Tugas</span>
+                <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-200 text-slate-700 font-bold">{{ $totalKegiatanAll }}</span>
+            </button>
+            <button type="button" 
+                    @click="statusFilter = 'berjalan'"
+                    :class="statusFilter === 'berjalan' ? 'bg-white text-indigo-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                    class="px-3.5 py-1.5 rounded-lg text-xs transition cursor-pointer flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                <span>Sedang Berjalan</span>
+            </button>
+            <button type="button" 
+                    @click="statusFilter = 'selesai'"
+                    :class="statusFilter === 'selesai' ? 'bg-white text-emerald-700 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                    class="px-3.5 py-1.5 rounded-lg text-xs transition cursor-pointer flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                <span>Selesai</span>
+            </button>
+        </div>
+
+        <div class="text-xs text-slate-400 font-medium hidden sm:block">
+            Menampilkan data penugasan berdasarkan filter status aktif
+        </div>
+    </div>
+
     {{-- SECTION 1: KEGIATAN & RAPAT UTAMA SAYA --}}
     <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
         <div class="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
@@ -136,7 +167,7 @@
                         $isApproved = ($task->setuju_rapat == 1 || $st === 'disetujui' || $st === 'sedang berjalan' || $isDone || $isDelayed || $isInactive);
                         $isRejected = ($task->setuju_rapat == 3 || $st === 'ditolak');
                     @endphp
-                    <tr class="hover:bg-slate-50/60 transition-colors">
+                    <tr class="hover:bg-slate-50/60 transition-colors" x-show="statusFilter === 'all' || (statusFilter === 'selesai' && {{ $isDone ? 'true' : 'false' }}) || (statusFilter === 'berjalan' && {{ !$isDone ? 'true' : 'false' }})">
                         <td class="px-6 py-4">
                             <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $task->jenis === 'Rapat' ? 'bg-indigo-50 text-indigo-700' : 'bg-sky-50 text-sky-700' }} border inline-block mb-1">
                                 {{ $task->jenis }}
@@ -146,17 +177,17 @@
                             </a>
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
-                            @if($task->penanggung_jawab == Auth::user()->nama_lengkap)
+                            @if($task->penanggung_jawab == \App\Support\SsoAuth::user()->nama_lengkap)
                                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 shadow-sm">
                                     <span class="w-1.5 h-1.5 rounded-full bg-purple-500"></span>
                                     <span>Penanggung Jawab</span>
                                 </span>
-                            @elseif($task->pemimpin == Auth::user()->nama_lengkap)
+                            @elseif($task->pemimpin == \App\Support\SsoAuth::user()->nama_lengkap)
                                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shadow-sm">
                                     <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
                                     <span>Pemimpin Rapat</span>
                                 </span>
-                            @elseif($task->notulis == Auth::user()->nama_lengkap)
+                            @elseif($task->notulis == \App\Support\SsoAuth::user()->nama_lengkap)
                                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm">
                                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                     <span>Notulis</span>
@@ -228,14 +259,34 @@
                             @endif
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-right">
-                            <a href="{{ url('/daftarkegiatan/' . $task->id) }}" class="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl border border-blue-200 text-xs transition">
-                                Buka Detail
-                            </a>
+                            <div class="flex items-center justify-end gap-1.5">
+                                <a href="{{ url('/daftarkegiatan/' . $task->id) }}" class="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl border border-blue-200 text-xs transition">
+                                    Buka Detail
+                                </a>
+                                <form id="form-delete-task-{{ $task->id }}" action="{{ route('ketua-tim.destroy', $task->id, false) }}" method="POST" class="inline">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="button" 
+                                            onclick="confirmAction({
+                                                title: 'Hapus Tugas Kegiatan',
+                                                text: 'Apakah anda ingin menghapus tugas kegiatan ini?',
+                                                confirmButtonText: 'Ya, Hapus',
+                                                formId: 'form-delete-task-{{ $task->id }}'
+                                            })"
+                                            class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                                            title="Hapus Tugas Kegiatan">
+                                        <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                        </svg>
+                                        <span>Hapus</span>
+                                    </button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="5" class="px-6 py-8 text-center text-gray-400 text-xs">
+                        <td colspan="6" class="px-6 py-8 text-center text-gray-400 text-xs">
                             Belum ada kegiatan atau rapat utama yang terdaftar untuk Anda.
                         </td>
                     </tr>
@@ -271,7 +322,7 @@
                 <tbody class="bg-white divide-y divide-gray-100">
                     @forelse($mySubKegiatans as $sub)
                     @php $dl = $sub->deadline_status; @endphp
-                    <tr class="hover:bg-slate-50/60 transition-colors">
+                    <tr class="hover:bg-slate-50/60 transition-colors" x-show="statusFilter === 'all' || (statusFilter === 'selesai' && {{ ($sub->status === 'Selesai' || ($sub->progress ?? 0) >= 100) ? 'true' : 'false' }}) || (statusFilter === 'berjalan' && {{ ($sub->status !== 'Selesai' && ($sub->progress ?? 0) < 100) ? 'true' : 'false' }})">
                         <td class="px-6 py-4">
                             <span class="font-bold text-gray-900 text-sm block">{{ $sub->nama_sub }}</span>
                             <span class="text-[11px] text-gray-400">PJ: {{ $sub->pj ?: '-' }}</span>
@@ -294,16 +345,36 @@
                             </div>
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-right">
-                            <form action="{{ route('sub-kegiatan.progress', $sub->id) }}" method="POST" class="inline-flex items-center gap-1">
-                                @csrf
-                                <select name="progress" onchange="this.form.submit()" class="text-xs py-1 px-2 rounded-lg border border-gray-200 bg-white text-gray-700">
-                                    <option value="0" {{ $sub->progress == 0 ? 'selected' : '' }}>0%</option>
-                                    <option value="25" {{ $sub->progress == 25 ? 'selected' : '' }}>25%</option>
-                                    <option value="50" {{ $sub->progress == 50 ? 'selected' : '' }}>50%</option>
-                                    <option value="75" {{ $sub->progress == 75 ? 'selected' : '' }}>75%</option>
-                                    <option value="100" {{ $sub->progress == 100 ? 'selected' : '' }}>100% Selesai</option>
-                                </select>
-                            </form>
+                            <div class="flex items-center justify-end gap-1.5">
+                                <form action="{{ route('sub-kegiatan.progress', $sub->id) }}" method="POST" class="inline-flex items-center gap-1">
+                                    @csrf
+                                    <select name="progress" onchange="this.form.submit()" class="text-xs py-1 px-2 rounded-lg border border-gray-200 bg-white text-gray-700">
+                                        <option value="0" {{ $sub->progress == 0 ? 'selected' : '' }}>0%</option>
+                                        <option value="25" {{ $sub->progress == 25 ? 'selected' : '' }}>25%</option>
+                                        <option value="50" {{ $sub->progress == 50 ? 'selected' : '' }}>50%</option>
+                                        <option value="75" {{ $sub->progress == 75 ? 'selected' : '' }}>75%</option>
+                                        <option value="100" {{ $sub->progress == 100 ? 'selected' : '' }}>100% Selesai</option>
+                                    </select>
+                                </form>
+                                <form id="form-delete-sub-{{ $sub->id }}" action="{{ route('sub-kegiatan.destroy', $sub->id, false) }}" method="POST" class="inline">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="button" 
+                                            onclick="confirmAction({
+                                                title: 'Hapus Sub Kegiatan',
+                                                text: 'Apakah anda ingin menghapus sub kegiatan ini?',
+                                                confirmButtonText: 'Ya, Hapus',
+                                                formId: 'form-delete-sub-{{ $sub->id }}'
+                                            })"
+                                            class="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                                            title="Hapus Sub Kegiatan">
+                                        <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                        </svg>
+                                        <span class="hidden sm:inline">Hapus</span>
+                                    </button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                     @empty
@@ -386,11 +457,17 @@
                                     <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                                     <span class="hidden sm:inline">Lihat</span>
                                 </a>
-                                <form action="{{ route('booking-ruangan.destroy', $booking->id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin membatalkan booking ruangan {{ addslashes($booking->nama_acara) }}?')" class="inline">
+                                <form id="form-delete-booking-{{ $booking->id }}" action="{{ route('booking-ruangan.destroy', $booking->id, false) }}" method="POST" class="inline">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" 
-                                            class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1.5 shadow-2xs"
+                                    <button type="button" 
+                                            onclick="confirmAction({
+                                                title: 'Hapus Jadwal Ruangan',
+                                                text: 'apakah anda ingin menghapus jadwal pada ruangan ini?',
+                                                confirmButtonText: 'Ya, Hapus',
+                                                formId: 'form-delete-booking-{{ $booking->id }}'
+                                            })"
+                                            class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
                                             title="Batalkan / Hapus Booking">
                                         <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
@@ -459,8 +536,8 @@
             {{-- Form Body --}}
             <form action="{{ route('sub-kegiatan.store') }}" method="POST">
                 @csrf
-                <input type="hidden" name="tim" value="{{ Auth::user()->tim ?? 'Umum' }}">
-                <input type="hidden" name="anggota[]" value="{{ Auth::user()->nama_lengkap }}">
+                <input type="hidden" name="tim" value="{{ \App\Support\SsoAuth::user()->tim ?? 'Umum' }}">
+                <input type="hidden" name="anggota[]" value="{{ \App\Support\SsoAuth::user()->nama_lengkap }}">
 
                 <div class="p-5 space-y-4 text-xs">
                     {{-- Judul / Nama Tugas --}}

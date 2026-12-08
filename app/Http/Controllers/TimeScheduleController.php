@@ -8,20 +8,53 @@ use App\SubKegiatan;
 use App\User;
 use App\master_group;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Carbon\Carbon;
 
 class TimeScheduleController extends Controller
 {
+    protected function isSuperAdminUser(?User $user): bool
+    {
+        if (!$user) return false;
+        if ($user->isAdmin()) return true;
+        if (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::hasRole($user, 'super_admin')) {
+            return true;
+        }
+        return false;
+    }
+
+    protected function canInputJadwalPimpinan(?User $user): bool
+    {
+        if (!$user) return false;
+        if ($this->isSuperAdminUser($user)) return true;
+        if ($user->isPimpinan()) return true;
+        $role = strtolower((string)($user->role_label ?? ''));
+        $nama = strtolower((string)($user->nama_lengkap ?? ''));
+        $uname = strtolower((string)($user->username ?? ''));
+        return str_contains($role, 'sekretaris')
+            || str_contains($role, 'tata usaha')
+            || str_contains($role, 'kepala bagian umum')
+            || str_contains($nama, 'sekretaris')
+            || str_contains($uname, 'sekretaris');
+    }
+
     public function index(Request $request)
     {
-        $pegawais = User::orderBy('nama_lengkap', 'asc')->get();
+        $user = \App\Support\SsoAuth::user();
+        $pegawais = User::bpsStaff()->orderBy('nama_lengkap', 'asc')->get();
         $masterGroups = master_group::all();
         $selectedPerson = $request->input('person', '');
         $selectedTeam = $request->input('team', '');
         $defaultView = $request->input('view', 'month');
 
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif = Auth::user()->unreadNotifications()->count();
+        $isSuperAdmin = $this->isSuperAdminUser($user);
+        $canInputPimpinan = $this->canInputJadwalPimpinan($user);
+        $defaultPengisi = $user
+            ? trim(($user->role_label ? ($user->role_label . ' — ') : '') . ($user->nama_lengkap ?: $user->username))
+            : 'Sekretaris';
+
+        $notifications = $user->unreadNotifications()->latest()->take(15)->get();
+        $jumlah_notif = $user->unreadNotifications()->count();
 
         return view('time_schedule.index', compact(
             'pegawais',
@@ -29,20 +62,106 @@ class TimeScheduleController extends Controller
             'selectedPerson',
             'selectedTeam',
             'defaultView',
+            'isSuperAdmin',
+            'canInputPimpinan',
+            'defaultPengisi',
             'notifications',
             'jumlah_notif'
         ));
     }
 
+    /**
+     * Simpan Jadwal Pimpinan khusus Time Schedule (bisa diisi oleh Sekretaris / Pimpinan / Super Admin,
+     * namun HANYA terlihat oleh Super Admin di Time Schedule beserta info siapa yang mengisi).
+     */
+    public function storeJadwalPimpinan(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user && $this->canInputJadwalPimpinan($user), 403, 'Anda tidak memiliki akses untuk mengisi Jadwal Pimpinan.');
+
+        $request->validate([
+            'agenda'      => 'required|string|max:255',
+            'start_date'  => 'required|date',
+            'date_akhir'  => 'nullable|date|after_or_equal:start_date',
+            'start_jam'   => 'nullable|string|max:10',
+            'end_jam'     => 'nullable|string|max:10',
+            'tempat'      => 'nullable|string|max:255',
+            'diisi_oleh'  => 'nullable|string|max:200',
+            'keterangan'  => 'nullable|string|max:500',
+        ]);
+
+        $startDate = $request->input('start_date');
+        $endDate   = $request->input('date_akhir') ?: $startDate;
+        $startJam  = $request->input('start_jam') ?: '08:00';
+        $endJam    = $request->input('end_jam') ?: '12:00';
+        $duration  = Carbon::parse($startDate)->diffInDays(Carbon::parse($endDate)) + 1;
+
+        $pengisi = trim((string)$request->input('diisi_oleh', ''));
+        if ($pengisi === '') {
+            $roleLbl = trim((string)($user->role_label ?? ''));
+            $pengisi = ($roleLbl ? $roleLbl . ' — ' : '') . ($user->nama_lengkap ?: $user->username);
+        }
+
+        $payload = [
+            'text'             => trim($request->input('agenda')),
+            'agenda'           => trim((string)$request->input('keterangan', '')) ?: trim($request->input('agenda')),
+            'tempat'           => trim((string)$request->input('tempat', '')) ?: 'Ruang Pimpinan',
+            'tim'              => 'Pimpinan / Kepala BPS',
+            'start_date'       => $startDate,
+            'date_akhir'       => $endDate,
+            'start_jam'        => $startJam,
+            'end_jam'          => $endJam,
+            'duration'         => $duration,
+            'penanggung_jawab' => 'Kepala BPS',
+            'pemimpin'         => 'Kepala BPS',
+            'jenis'            => 'Jadwal Pimpinan',
+            'status'           => 'Terjadwal',
+            'setuju_rapat'     => 1,
+        ];
+
+        if (Schema::hasColumn('tasks', 'created_by')) {
+            $payload['created_by'] = $user->id;
+        }
+        if (Schema::hasColumn('tasks', 'dibuat_oleh')) {
+            $payload['dibuat_oleh'] = $pengisi;
+        }
+        if (Schema::hasColumn('tasks', 'is_jadwal_pimpinan')) {
+            $payload['is_jadwal_pimpinan'] = 1;
+        }
+
+        $task = Task::create($payload);
+
+        return response()->json([
+            'success' => true,
+            'data'    => $task,
+            'message' => 'Jadwal Pimpinan berhasil ditambahkan (Diisi oleh: ' . $pengisi . '). Jadwal ini hanya terlihat oleh Super Admin di Time Schedule.',
+        ]);
+    }
+
     public function events(Request $request)
     {
+        $user = \App\Support\SsoAuth::user();
+        $isSuperAdmin = $this->isSuperAdminUser($user);
         $person = $request->input('person');
         $team = $request->input('team');
 
         $events = [];
 
-        // 1. Fetch Tasks (Rapat & Kegiatan)
-        $tasksQuery = Task::query();
+        // 1. Fetch Tasks (Rapat, Kegiatan, dan Jadwal Pimpinan khusus Super Admin)
+        $hasJadwalPimpinanCol = Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
+        $tasksQuery = Task::with('creator');
+
+        // Jadwal Pimpinan HANYA terlihat oleh Super Admin (admin)
+        if (!$isSuperAdmin) {
+            $tasksQuery->where(function ($q) use ($hasJadwalPimpinanCol) {
+                $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
+                if ($hasJadwalPimpinanCol) {
+                    $q->where(function ($sub) {
+                        $sub->whereNull('is_jadwal_pimpinan')->orWhere('is_jadwal_pimpinan', 0);
+                    });
+                }
+            });
+        }
 
         if (!empty($team)) {
             $tasksQuery->where('tim', $team);
@@ -61,27 +180,73 @@ class TimeScheduleController extends Controller
         $tasks = $tasksQuery->get();
 
         foreach ($tasks as $task) {
-            $startDate = $task->start_date ? $task->start_date : Carbon::today()->format('Y-m-d');
-            $endDate = $task->date_akhir ? Carbon::parse($task->date_akhir)->addDay()->format('Y-m-d') : $startDate;
+            $startDate = $task->start_date ? Carbon::parse($task->start_date)->format('Y-m-d') : Carbon::today()->format('Y-m-d');
+            $rawEndDate = $task->date_akhir ? Carbon::parse($task->date_akhir)->format('Y-m-d') : $startDate;
+            if ($rawEndDate < $startDate) {
+                $rawEndDate = $startDate;
+            }
+            $diffDays = 1;
+            try {
+                $diffDays = Carbon::parse($startDate)->diffInDays(Carbon::parse($rawEndDate)) + 1;
+            } catch (\Exception $e) {}
 
+            // Perbaikan rentang tanggal: kegiatan tanggal 1 hanya muncul di tanggal 1 (tidak memanjang ke tanggal 2)
+            $hasTime = !empty($task->start_jam);
+            $startJamStr = $hasTime ? substr((string)$task->start_jam, 0, 5) : null;
+            $endJamStr   = !empty($task->end_jam) ? substr((string)$task->end_jam, 0, 5) : ($hasTime ? '16:00' : null);
+
+            if ($hasTime && $diffDays === 1) {
+                $fcStart  = $startDate . 'T' . $startJamStr . ':00';
+                $fcEnd    = $rawEndDate . 'T' . $endJamStr . ':00';
+                $fcAllDay = false;
+            } else {
+                $fcStart  = $startDate;
+                $fcEnd    = Carbon::parse($rawEndDate)->addDay()->format('Y-m-d');
+                $fcAllDay = true;
+            }
+
+            $isJadwalPimpinan = ($task->jenis === 'Jadwal Pimpinan') || ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan));
             $isRapat = ($task->jenis === 'Rapat');
-            $bgColor = $isRapat ? '#6366f1' : '#0284c7';
+
+            if ($isJadwalPimpinan) {
+                $bgColor = '#7c3aed';
+                $prefix = '[Jadwal Pimpinan] ';
+            } elseif ($isRapat) {
+                $bgColor = '#6366f1';
+                $prefix = '[Rapat] ';
+            } else {
+                $bgColor = '#0284c7';
+                $prefix = '[Kegiatan] ';
+            }
+
+            $dibuatOleh = !empty($task->dibuat_oleh)
+                ? $task->dibuat_oleh
+                : ($task->creator ? $task->creator->nama_lengkap : ($task->penanggung_jawab ?? $task->pemimpin ?? '-'));
 
             $events[] = [
-                'id'          => 'task_' . $task->id,
-                'title'       => ($isRapat ? '[Rapat] ' : '[Kegiatan] ') . $task->text,
-                'start'       => $startDate . ($task->start_jam ? 'T' . $task->start_jam : ''),
-                'end'         => $endDate . ($task->end_jam ? 'T' . $task->end_jam : ''),
-                'url'         => url('/daftarkegiatan/' . $task->id),
+                'id'              => 'task_' . $task->id,
+                'title'           => $prefix . $task->text,
+                'start'           => $fcStart,
+                'end'             => $fcEnd,
+                'allDay'          => $fcAllDay,
+                'url'             => $isJadwalPimpinan ? '' : url('/daftarkegiatan/' . $task->id),
                 'backgroundColor' => $bgColor,
-                'borderColor' => $bgColor,
-                'textColor'   => '#ffffff',
-                'extendedProps' => [
-                    'type'   => $task->jenis,
-                    'pj'     => $task->penanggung_jawab ?? $task->pemimpin ?? '-',
-                    'tim'    => $task->tim ?? '-',
-                    'tempat' => $task->tempat ?? '-',
-                    'status' => $task->status ?? 'Terjadwal'
+                'borderColor'     => $bgColor,
+                'textColor'       => '#ffffff',
+                'extendedProps'   => [
+                    'raw_title'          => $task->text,
+                    'agenda'             => $task->agenda ?: $task->text,
+                    'type'               => $isJadwalPimpinan ? 'Jadwal Pimpinan' : ($task->jenis ?: 'Kegiatan'),
+                    'is_jadwal_pimpinan' => $isJadwalPimpinan,
+                    'pj'                 => $task->penanggung_jawab ?? $task->pemimpin ?? '-',
+                    'dibuat_oleh'        => $dibuatOleh,
+                    'tim'                => $task->tim ?? '-',
+                    'tempat'             => $task->tempat ?? '-',
+                    'tanggal_label'      => $startDate === $rawEndDate
+                        ? Carbon::parse($startDate)->translatedFormat('d M Y')
+                        : (Carbon::parse($startDate)->translatedFormat('d M Y') . ' s.d. ' . Carbon::parse($rawEndDate)->translatedFormat('d M Y')),
+                    'jam'                => ($startJamStr ?: '08:00') . ' - ' . ($endJamStr ?: 'Selesai') . ' WITA',
+                    'status'             => $task->status ?? 'Terjadwal'
                 ]
             ];
         }
@@ -103,26 +268,38 @@ class TimeScheduleController extends Controller
         $subs = $subQuery->get();
 
         foreach ($subs as $sub) {
-            $startDate = $sub->start_date ? $sub->start_date : Carbon::today()->format('Y-m-d');
-            $endDate = $sub->end_date ? Carbon::parse($sub->end_date)->addDay()->format('Y-m-d') : $startDate;
+            $startDate = $sub->start_date ? Carbon::parse($sub->start_date)->format('Y-m-d') : Carbon::today()->format('Y-m-d');
+            $rawEnd = $sub->end_date ? Carbon::parse($sub->end_date)->format('Y-m-d') : $startDate;
+            if ($rawEnd < $startDate) {
+                $rawEnd = $startDate;
+            }
+            $endDate = Carbon::parse($rawEnd)->addDay()->format('Y-m-d');
 
             $bgColor = ($sub->status === 'Selesai') ? '#10b981' : '#f59e0b';
 
             $events[] = [
-                'id'          => 'sub_' . $sub->id,
-                'title'       => '[Sub] ' . $sub->nama_sub,
-                'start'       => $startDate,
-                'end'         => $endDate,
-                'url'         => url('/sub-kegiatan?task_id=' . $sub->task_id),
+                'id'              => 'sub_' . $sub->id,
+                'title'           => '[Sub] ' . $sub->nama_sub,
+                'start'           => $startDate,
+                'end'             => $endDate,
+                'allDay'          => true,
+                'url'             => url('/sub-kegiatan?task_id=' . $sub->task_id),
                 'backgroundColor' => $bgColor,
-                'borderColor' => $bgColor,
-                'textColor'   => '#ffffff',
-                'extendedProps' => [
-                    'type'   => 'Sub Kegiatan',
-                    'pj'     => $sub->pj ?? '-',
-                    'tim'    => $sub->tim ?? '-',
-                    'status' => $sub->status,
-                    'parent' => $sub->task ? $sub->task->text : '-'
+                'borderColor'     => $bgColor,
+                'textColor'       => '#ffffff',
+                'extendedProps'   => [
+                    'raw_title'   => $sub->nama_sub,
+                    'type'        => 'Sub Kegiatan',
+                    'pj'          => $sub->pj ?? '-',
+                    'dibuat_oleh' => $sub->pj ?? '-',
+                    'tim'         => $sub->tim ?? '-',
+                    'tempat'      => $sub->task ? ($sub->task->tempat ?? '-') : '-',
+                    'tanggal_label' => $startDate === $rawEnd
+                        ? Carbon::parse($startDate)->translatedFormat('d M Y')
+                        : (Carbon::parse($startDate)->translatedFormat('d M Y') . ' s.d. ' . Carbon::parse($rawEnd)->translatedFormat('d M Y')),
+                    'jam'         => 'Sepanjang Hari',
+                    'status'      => $sub->status,
+                    'parent'      => $sub->task ? $sub->task->text : '-'
                 ]
             ];
         }

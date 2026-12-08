@@ -1,15 +1,49 @@
 @php
-    $simpatiNav = [
-        ['route' => 'simpati.dashboard', 'label' => 'Dashboard'],
-        ['route' => 'simpati.petugas.index', 'label' => 'Kelola Petugas'],
-        ['route' => 'simpati.jadwal.index', 'label' => 'Kelola Jadwal'],
-        ['route' => 'simpati.jadwal.rekap', 'label' => 'Rekap Kehadiran'],
-    ];
-    if (Auth::check() && \App\Support\SimpatiRoles::canManageAdmins(Auth::user())) {
-        $simpatiNav[] = ['route' => 'simpati.admins.index', 'label' => 'Kelola Admin'];
+    $user = \App\Support\SsoAuth::user();
+    $isSuper = $user ? \App\Support\SimpatiRoles::isSuperAdmin($user) : false;
+    $canManageAdmins = $user && \App\Support\SimpatiRoles::canManageAdmins($user);
+    $canManageSdm = $user && \App\Support\SimpatiRoles::canManageSdm($user);
+    $canManageRuangan = $user && \App\Support\SimpatiRoles::canManageRuangan($user);
+    $canManageZoom = $user && \App\Support\SimpatiRoles::canManageZoom($user);
+    $manageableGrups = $user ? \App\Support\SimpatiRoles::manageableGrups($user) : [];
+
+    $simpatiNav = [];
+
+    if ($isSuper) {
+        // Super Admin: akses penuh seluruh modul
+        $simpatiNav[] = ['route' => 'simpati.dashboard', 'params' => [], 'label' => 'Dashboard'];
+        $simpatiNav[] = ['route' => 'simpati.petugas.index', 'params' => ['tab' => 'pst'], 'label' => 'Petugas Layanan'];
+        $simpatiNav[] = ['route' => 'simpati.jadwal.index', 'params' => ['grup' => 'pst'], 'label' => 'Jadwal Layanan PST'];
+        $simpatiNav[] = ['route' => 'simpati.upacara.index', 'params' => [], 'label' => 'Petugas Upacara'];
+        $simpatiNav[] = ['route' => 'simpati.jadwal.index', 'params' => [], 'label' => 'Kelola Jadwal'];
+        $simpatiNav[] = ['route' => 'simpati.jadwal.rekap', 'params' => [], 'label' => 'Rekap Kehadiran'];
+        $simpatiNav[] = ['route' => 'simpati.admins.index', 'params' => [], 'label' => 'Kelola Admin'];
+        $simpatiNav[] = ['route' => 'simpati.index', 'params' => [], 'label' => 'Integrasi & Sinkronisasi'];
+    } else {
+        // Admin per bidang (strict sesuai role yang dipegang)
+        if (!empty($manageableGrups)) {
+            $firstGrup = $manageableGrups[0];
+            foreach ($manageableGrups as $gKey) {
+                $gLabel = \App\Support\SimpatiRoles::grupLabel($gKey);
+                $simpatiNav[] = ['route' => 'simpati.petugas.index', 'params' => ['tab' => $gKey], 'label' => 'Petugas ' . strtoupper($gKey)];
+                $simpatiNav[] = ['route' => 'simpati.jadwal.index', 'params' => ['grup' => $gKey], 'label' => 'Jadwal ' . strtoupper($gKey)];
+                $simpatiNav[] = ['route' => 'simpati.jadwal.rekap', 'params' => ['grup' => $gKey], 'label' => 'Rekap ' . strtoupper($gKey)];
+            }
+        }
+        if ($canManageSdm) {
+            $simpatiNav[] = ['route' => 'simpati.upacara.index', 'params' => [], 'label' => 'Petugas Upacara'];
+            $simpatiNav[] = ['route' => 'admin.pakaian.index', 'params' => [], 'label' => 'Pakaian Dinas & Hari Besar'];
+        }
+        if ($canManageRuangan || $canManageZoom) {
+            $simpatiNav[] = ['route' => 'booking-ruangan.index', 'params' => [], 'label' => $canManageRuangan && $canManageZoom ? 'Ruangan & Zoom' : ($canManageRuangan ? 'Kelola Ruangan' : 'Kelola Zoom')];
+        }
+        if (empty($simpatiNav)) {
+            $simpatiNav[] = ['route' => 'simpati.dashboard', 'params' => [], 'label' => 'Dashboard'];
+        }
     }
-    $simpatiNav[] = ['route' => 'simpati.index', 'label' => 'Integrasi & Sinkronisasi'];
+
     $activeName = request()->route() ? request()->route()->getName() : '';
+    $currentGrup = request('grup') ?: request('tab');
     $skippedRows = session('skipped_rows');
 @endphp
 
@@ -35,9 +69,16 @@
 
 <nav class="flex flex-wrap items-center gap-2 mb-6">
     @foreach($simpatiNav as $item)
-        @php $isActive = $activeName === $item['route']; @endphp
-        <a href="{{ route($item['route']) }}"
-           class="px-4 py-2 rounded-xl text-xs font-bold transition-all duration-150 {{ $isActive ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/30' : 'bg-white text-gray-500 border border-gray-200 hover:border-blue-300 hover:text-blue-600' }}">
+        @php
+            $isActive = ($activeName === $item['route']);
+            if (isset($item['params']['grup'])) {
+                $isActive = $isActive && ($currentGrup === $item['params']['grup']);
+            } elseif ($item['route'] === 'simpati.jadwal.index' && $currentGrup === 'pst') {
+                $isActive = false;
+            }
+        @endphp
+        <a href="{{ route($item['route'], $item['params'] ?? []) }}"
+           class="px-4 py-2 rounded-xl text-xs font-bold transition-all duration-150 {{ $isActive ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/30 ring-2 ring-blue-300' : 'bg-white text-gray-500 border border-gray-200 hover:border-blue-300 hover:text-blue-600' }}">
             {{ $item['label'] }}
         </a>
     @endforeach

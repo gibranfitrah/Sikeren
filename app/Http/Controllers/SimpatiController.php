@@ -26,7 +26,7 @@ class SimpatiController extends Controller
      */
     protected function authorizeAccess()
     {
-        $user = Auth::user();
+        $user = \App\Support\SsoAuth::user();
         if (!$user || !$user->canAccessSimpati()) {
             abort(403, 'Akses terbatas! Menu Integrasi SIMPATI hanya dapat diakses oleh Administrator dan Ketua Tim / PJ yang ditunjuk.');
         }

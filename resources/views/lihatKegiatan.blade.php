@@ -23,13 +23,13 @@
     $rapatSuratLink = $firstItem->surat ?? ($task->surat ?? null);
     $rapatId = $firstItem->id ?? ($task->id ?? $id);
 
-    $currentUserNama = trim(Auth::user()->nama_lengkap ?? (Auth::user()->name ?? ''));
-    $currentUserNip = trim(Auth::user()->niplama ?? '');
-    $currentUserNipBaru = trim(Auth::user()->nipbaru ?? '');
-    $isAdmin = Auth::check() && (Auth::user()->isAdmin() || (isset(Auth::user()->level) && strtolower(Auth::user()->level) === 'admin'));
+    $currentUserNama = trim(\App\Support\SsoAuth::user()->nama_lengkap ?? (\App\Support\SsoAuth::user()->name ?? ''));
+    $currentUserNip = trim(\App\Support\SsoAuth::user()->niplama ?? '');
+    $currentUserNipBaru = trim(\App\Support\SsoAuth::user()->nipbaru ?? '');
+    $isAdmin = \App\Support\SsoAuth::check() && (\App\Support\SsoAuth::user()->isAdmin() || (isset(\App\Support\SsoAuth::user()->level) && strtolower(\App\Support\SsoAuth::user()->level) === 'admin'));
     $rapatPj = $firstItem->penanggung_jawab ?? ($task->penanggung_jawab ?? '');
 
-    $isPjRapat = Auth::check() && (
+    $isPjRapat = \App\Support\SsoAuth::check() && (
         (!empty($rapatPj) && (
             strcasecmp($currentUserNama, trim($rapatPj)) === 0 ||
             $currentUserNip === trim($rapatPj) ||
@@ -45,12 +45,12 @@
                (!empty($currentUserNama) && strcasecmp($p->abc ?? '', $currentUserNama) === 0);
     });
 
-    $isPemimpin = Auth::check() && (
+    $isPemimpin = \App\Support\SsoAuth::check() && (
         strcasecmp($currentUserNama, trim($rapatPemimpin ?? '')) === 0 ||
         $currentUserNip === trim($rapatPemimpin ?? '') ||
         $isAdmin
     );
-    $isNotulis = Auth::check() && (
+    $isNotulis = \App\Support\SsoAuth::check() && (
         strcasecmp($currentUserNama, trim($rapatNotulis ?? '')) === 0 ||
         strcasecmp($currentUserNama, trim($rapatDokumentasi ?? '')) === 0 ||
         strcasecmp($currentUserNama, trim($rapatPj ?? '')) === 0 ||
@@ -572,9 +572,9 @@
                                 {{-- CARD 2: KODE QR RUANGAN (OPSI ALTERNATIF) --}}
                                 <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
                                     <div class="flex flex-col sm:flex-row items-center sm:items-start gap-4">
-                                        <div class="p-2 bg-white rounded-xl border border-slate-200 shadow-2xs flex-shrink-0 flex flex-col items-center">
-                                            {!! QrCode::size(80)->generate($qrUrlHadir ?? url('/daftarhadir/' . $rapatId)) !!}
-                                            <span class="text-[9px] text-slate-400 font-mono mt-1 font-bold">QR RUANGAN</span>
+                                        <div class="p-2.5 bg-white rounded-xl border border-slate-200 shadow-2xs flex-shrink-0 flex flex-col items-center">
+                                            {!! QrCode::size(140)->margin(2)->errorCorrection('M')->generate($qrUrlHadir ?? \App\Http\Controllers\KegiatanController::getQrUrl('scan-qr/' . $rapatId)) !!}
+                                            <span class="text-[9px] text-slate-400 font-mono mt-1.5 font-bold">QR RUANGAN</span>
                                         </div>
                                         <div class="space-y-1.5 flex-1 w-full text-left">
                                             <div class="flex items-center gap-1.5">
@@ -593,7 +593,7 @@
                                                     <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
                                                     <span>Layar Penuh</span>
                                                 </a>
-                                                <button type="button" onclick="navigator.clipboard.writeText('{{ $qrUrlHadir ?? url('/daftarhadir/' . $rapatId) }}'); alert('Tautan lembar presensi ruangan disalin!');" class="text-[11px] font-bold text-slate-600 hover:text-slate-800 bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg transition shadow-2xs">
+                                                <button type="button" onclick="navigator.clipboard.writeText('{{ $qrUrlHadir ?? \App\Http\Controllers\KegiatanController::getQrUrl('scan-qr/' . $rapatId) }}'); alert('Tautan lembar presensi ruangan disalin!');" class="text-[11px] font-bold text-slate-600 hover:text-slate-800 bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg transition shadow-2xs">
                                                     Salin Link
                                                 </button>
                                             </div>

@@ -14,7 +14,7 @@ class TugasSayaController extends Controller
 {
     public function index(Request $request)
     {
-        $user = Auth::user();
+        $user = \App\Support\SsoAuth::user();
         $nip = $user->niplama;
         $nama = $user->nama_lengkap;
         $username = $user->username;
@@ -101,8 +101,8 @@ class TugasSayaController extends Controller
             ->orderBy('start_time', 'desc')
             ->get();
 
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         $availableTasks = Task::orderBy('start_date', 'desc')->take(60)->get();
 

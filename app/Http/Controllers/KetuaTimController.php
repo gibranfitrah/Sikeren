@@ -19,14 +19,36 @@ class KetuaTimController extends Controller
     /**
      * Menampilkan daftar kegiatan (Kelola Kegiatan)
      */
-    public function index()
+    public function index(Request $request)
     {
         Task::updateExpiredKegiatanStatus();
 
-        $allKegiatans = Task::with(['subKegiatans', 'penugasans'])
-            ->where('tasks.jenis', 'Kegiatan')
-            ->orderBy('tasks.id', 'desc')
-            ->get();
+        $currentUser = \App\Support\SsoAuth::user();
+        $isAdmin = $currentUser && ($currentUser->username === 'admin' || (method_exists($currentUser, 'isAdmin') && $currentUser->isAdmin()) || $currentUser->canAccessSimpati());
+        $userTeams = \App\group::where('niplama', $currentUser->niplama ?? '')->pluck('grup')->all();
+        $timFilter = $request->query('tim', '');
+
+        $query = Task::with(['subKegiatans', 'penugasans'])
+            ->where('tasks.jenis', 'Kegiatan');
+
+        if (!$isAdmin) {
+            $query->where(function($q) use ($userTeams, $currentUser) {
+                if (!empty($userTeams)) {
+                    $q->whereIn('tasks.tim', $userTeams);
+                }
+                if ($currentUser) {
+                    $q->orWhere('tasks.penanggung_jawab', 'LIKE', '%' . ($currentUser->nama_lengkap ?? '') . '%')
+                      ->orWhereHas('penugasans', function($sub) use ($currentUser) {
+                          $sub->where('niplama', $currentUser->niplama ?? '')
+                              ->orWhere('peserta', 'LIKE', '%' . ($currentUser->nama_lengkap ?? '') . '%');
+                      });
+                }
+            });
+        } elseif ($timFilter !== '' && $timFilter !== 'semua') {
+            $query->where('tasks.tim', $timFilter);
+        }
+
+        $allKegiatans = $query->orderBy('tasks.id', 'desc')->get();
 
         $pstTasks = $allKegiatans->filter(function($k) {
             return $k->is_pst;
@@ -35,52 +57,6 @@ class KetuaTimController extends Controller
         $nonPstTasks = $allKegiatans->reject(function($k) {
             return $k->is_pst;
         })->values();
-
-        // Auto-seed PST tasks & penugasans jika belum ada di database lokal
-        if ($pstTasks->isEmpty() && file_exists(database_path('seeds/PstKegiatanSeeder.php'))) {
-            require_once database_path('seeds/PstKegiatanSeeder.php');
-            $seeder = new \PstKegiatanSeeder();
-            $seeder->run();
-
-            $allKegiatans = Task::with(['subKegiatans', 'penugasans'])
-                ->where('tasks.jenis', 'Kegiatan')
-                ->orderBy('tasks.id', 'desc')
-                ->get();
-
-            $pstTasks = $allKegiatans->filter(function($k) {
-                return $k->is_pst;
-            })->values();
-
-            $nonPstTasks = $allKegiatans->reject(function($k) {
-                return $k->is_pst;
-            })->values();
-        }
-
-        // Auto-seed Semua Kegiatan & Penugasan Lengkap jika belum ada di database lokal
-        if ($allKegiatans->count() < 80) {
-            if (file_exists(database_path('seeders/KegiatanPenugasanLengkapSeeder.php'))) {
-                require_once database_path('seeders/KegiatanPenugasanLengkapSeeder.php');
-                $seeder = new \Database\Seeders\KegiatanPenugasanLengkapSeeder();
-                $seeder->run();
-            } elseif (file_exists(database_path('seeds/KegiatanPenugasanLengkapSeeder.php'))) {
-                require_once database_path('seeds/KegiatanPenugasanLengkapSeeder.php');
-                $seeder = new \KegiatanPenugasanLengkapSeeder();
-                $seeder->run();
-            }
-
-            $allKegiatans = Task::with(['subKegiatans', 'penugasans'])
-                ->where('tasks.jenis', 'Kegiatan')
-                ->orderBy('tasks.id', 'desc')
-                ->get();
-
-            $pstTasks = $allKegiatans->filter(function($k) {
-                return $k->is_pst;
-            })->values();
-
-            $nonPstTasks = $allKegiatans->reject(function($k) {
-                return $k->is_pst;
-            })->values();
-        }
 
         $totalKegiatan = $allKegiatans->count();
         $berjalan = 0;
@@ -98,9 +74,25 @@ class KetuaTimController extends Controller
             }
         }
 
-        $currentUser = Auth::user();
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = Auth::user()->unreadNotifications()->count();
+        $currentUser = \App\Support\SsoAuth::user();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
+
+        // Ambil data resmi jadwal & petugas PST (SIMPATI / Rotasi Harian 8 Petugas)
+        $pstData = class_exists(\App\Support\PstRotationHelper::class)
+            ? \App\Support\PstRotationHelper::getPstDutyDataForKegiatan()
+            : [
+                'pstHariIni'       => collect(),
+                'pstSesi1'         => collect(),
+                'pstSesi2'         => collect(),
+                'pstJadwalHistory' => collect(),
+                'totalPetugas'     => 0
+            ];
+
+        $pstHariIni       = $pstData['pstHariIni'];
+        $pstSesi1         = $pstData['pstSesi1'];
+        $pstSesi2         = $pstData['pstSesi2'];
+        $pstJadwalHistory = $pstData['pstJadwalHistory'];
 
         // Kompatibilitas dengan variabel view
         $kegiatans2 = $nonPstTasks;
@@ -118,6 +110,10 @@ class KetuaTimController extends Controller
             'agendaTerjadwal',
             'agendaSelesai',
             'pstTasks',
+            'pstHariIni',
+            'pstSesi1',
+            'pstSesi2',
+            'pstJadwalHistory',
             'nonPstTasks',
             'kegiatans2',
             'kegiatans',
@@ -144,8 +140,8 @@ class KetuaTimController extends Controller
             ->get()
             ->groupBy('grup');
 
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         // Master Proyek SIMPATI (80 Proyek & Penugasan SDM)
         // Defensif: fallback kosong agar form tetap bisa dibuka walau tabel belum ada
@@ -180,6 +176,7 @@ class KetuaTimController extends Controller
     {
         $request->validate([
             'agenda'       => 'required|string|max:255',
+            'tempat'       => 'nullable|string|max:255',
             'start_date'   => 'required|date',
             'date_akhir'   => 'nullable|date|after_or_equal:start_date',
             'start_jam'    => 'nullable|string',
@@ -208,11 +205,21 @@ class KetuaTimController extends Controller
             ? $request->anggota
             : [];
 
+        $tim = $request->tim;
+        if (($tim === 'Lainnya' || $tim === 'lainnya') && $request->filled('tim_lainnya')) {
+            $tim = trim($request->tim_lainnya);
+        }
+
+        $creatorUser = \App\Support\SsoAuth::user();
+        $creatorName = $creatorUser ? ($creatorUser->nama_lengkap ?: ($creatorUser->username ?: 'Pegawai BPS')) : 'Sistem';
+        $tempatVal   = trim((string)$request->input('tempat', '')) ?: '-';
+
         // 1. Simpan ke tabel tasks
-        $task = Task::create([
+        $taskData = [
             'text'             => $request->agenda,
             'agenda'           => $request->perihal ?: $request->agenda,
-            'tim'              => $request->tim,
+            'tempat'           => $tempatVal,
+            'tim'              => $tim,
             'wilayah'          => $wilayahJson,
             'start_date'       => $startDate,
             'date_akhir'       => $endDate,
@@ -227,9 +234,18 @@ class KetuaTimController extends Controller
             'status_pemimpin'  => 'Menunggu',
             'setuju_rapat'     => 0,
             'surat'            => $request->dasar,
-        ]);
+        ];
+        if (Schema::hasColumn('tasks', 'created_by')) {
+            $taskData['created_by'] = \App\Support\SsoAuth::id();
+        }
+        if (Schema::hasColumn('tasks', 'dibuat_oleh')) {
+            $taskData['dibuat_oleh'] = $creatorName;
+        }
+        $task = Task::create($taskData);
 
         // 2. Simpan juga ke penugasans jika ada anggota
+        $recordedUsers = [];
+        $notifiedUserIds = [];
         foreach ($anggotaList as $namaOrNip) {
             $user = User::where('nama_lengkap', $namaOrNip)
                 ->orWhere('niplama', $namaOrNip)
@@ -242,22 +258,90 @@ class KetuaTimController extends Controller
                 'peserta'     => $user ? $user->nama_lengkap : $namaOrNip,
             ]);
 
+            if ($user) {
+                $recordedUsers[] = $user->id;
+            }
+
             // Kirim notifikasi ke user yang ditugaskan
-            if ($user && $user->id !== Auth::id()) {
-                $pjNama = $request->pj ?: (Auth::check() ? Auth::user()->nama_lengkap : 'Ketua Tim / PJ');
+            if ($user && $user->id !== \App\Support\SsoAuth::id()) {
+                $notifiedUserIds[] = (int)$user->id;
                 DB::table('notifications')->insert([
                     'id'              => (string) \Illuminate\Support\Str::uuid(),
                     'type'            => 'App\Notifications\PenugasanKegiatanNotification',
                     'notifiable_type' => 'App\User',
                     'notifiable_id'   => $user->id,
                     'data'            => json_encode([
-                        'judul' => 'Undangan Penugasan Kegiatan: ' . $request->agenda,
-                        'pesan' => 'Anda ditugaskan oleh ' . $pjNama . ' (Ketua Tim / PJ) untuk mengikuti kegiatan "' . $request->agenda . '" mulai tanggal ' . date('d M Y', strtotime($startDate)) . '.',
-                        'url'   => ($request->jenis === 'Rapat' || !empty($request->start_jam)) ? ('/rapat/tiket-qr/' . $task->id) : '/tugas-saya',
+                        'judul' => 'Kegiatan Baru (' . $tim . '): ' . $request->agenda,
+                        'pesan' => 'Dibuat oleh ' . $creatorName . ' (PJ: ' . $request->pj . ') pada ' . date('d M Y', strtotime($startDate)) . ' di ' . $tempatVal . '.',
+                        'url'   => '/daftarkegiatan/' . $task->id,
                     ]),
                     'read_at'         => null,
                     'created_at'      => now(),
                     'updated_at'      => now(),
+                ]);
+            }
+        }
+
+        // 2b. Broadcast Notifikasi Berdasarkan Tim / Fungsi Pengampu:
+        // - Jika Tim = Kepala BPS -> SEMUA pegawai BPS menerima notifikasi
+        // - Jika Tim tertentu (misal Bagian Umum) -> SEMUA pegawai di tim tersebut menerima notifikasi
+        $isKepalaBps = stripos($tim, 'kepala bps') !== false || strtolower(trim($tim)) === 'pimpinan';
+        $timRecipientIds = [];
+        if ($isKepalaBps) {
+            $timRecipientIds = User::bpsStaff()->pluck('id')->map(fn($id) => (int)$id)->all();
+        } elseif (!empty($tim) && Schema::hasTable('groups')) {
+            $timNips = DB::table('groups')
+                ->whereRaw('LOWER(TRIM(grup)) = ?', [strtolower(trim($tim))])
+                ->orWhere('grup', 'LIKE', '%' . trim($tim) . '%')
+                ->pluck('niplama')
+                ->filter()
+                ->unique()
+                ->all();
+            if (!empty($timNips)) {
+                $timRecipientIds = User::whereIn('niplama', $timNips)->pluck('id')->map(fn($id) => (int)$id)->all();
+            }
+        }
+
+        $nowNotif = now();
+        foreach (array_unique($timRecipientIds) as $rid) {
+            if ($rid === (int)\App\Support\SsoAuth::id() || in_array($rid, $notifiedUserIds, true)) {
+                continue;
+            }
+            $notifiedUserIds[] = $rid;
+            DB::table('notifications')->insert([
+                'id'              => (string) \Illuminate\Support\Str::uuid(),
+                'type'            => 'App\Notifications\TimKegiatanNotification',
+                'notifiable_type' => 'App\User',
+                'notifiable_id'   => $rid,
+                'data'            => json_encode([
+                    'judul' => ($isKepalaBps ? '[Kepala BPS] ' : '[' . $tim . '] ') . $request->agenda,
+                    'pesan' => 'Kegiatan baru oleh ' . $creatorName . ' pada ' . date('d M Y', strtotime($startDate)) . ' (' . $startJam . '–' . $endJam . ' WITA) di ' . $tempatVal . '.',
+                    'url'   => '/daftarkegiatan/' . $task->id,
+                ]),
+                'read_at'         => null,
+                'created_at'      => $nowNotif,
+                'updated_at'      => $nowNotif,
+            ]);
+        }
+
+        // Pastikan Penanggung Jawab (PJ) selalu tersimpan di penugasan agar tugas langsung muncul di daftar tugas PJ
+        if (!empty($request->pj)) {
+            $userPj = User::where('nama_lengkap', $request->pj)
+                ->orWhere('username', $request->pj)
+                ->orWhere('niplama', $request->pj)
+                ->first();
+            
+            $pjAlreadyRecorded = false;
+            if ($userPj && in_array($userPj->id, $recordedUsers, true)) {
+                $pjAlreadyRecorded = true;
+            }
+
+            if (!$pjAlreadyRecorded) {
+                \App\penugasan::create([
+                    'id_kegiatan' => $task->id,
+                    'niplama'     => $userPj ? $userPj->niplama : 'PJ',
+                    'peserta'     => $userPj ? $userPj->nama_lengkap : $request->pj,
+                    'keterangan'  => 'Penanggung Jawab (PJ)',
                 ]);
             }
         }
@@ -312,7 +396,7 @@ class KetuaTimController extends Controller
                 }
 
                 // Kirim notifikasi peran upacara
-                if ($pUser && $pUser->id !== Auth::id()) {
+                if ($pUser && $pUser->id !== \App\Support\SsoAuth::id()) {
                     DB::table('notifications')->insert([
                         'id'              => (string) \Illuminate\Support\Str::uuid(),
                         'type'            => 'App\Notifications\PetugasUpacaraNotification',
@@ -334,7 +418,7 @@ class KetuaTimController extends Controller
         // Notifikasi khusus untuk PJ jika ditugaskan orang lain
         if (!empty($request->pj)) {
             $userPj = User::where('nama_lengkap', $request->pj)->orWhere('username', $request->pj)->first();
-            if ($userPj && $userPj->id !== Auth::id()) {
+            if ($userPj && $userPj->id !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) \Illuminate\Support\Str::uuid(),
                     'type'            => 'App\Notifications\PenugasanKegiatanNotification',
@@ -451,8 +535,8 @@ class KetuaTimController extends Controller
             $anggotaList = $task->petugas_list;
         }
 
-        $notifications = Auth::check() ? Auth::user()->notifications()->latest()->take(5)->get() : collect();
-        $jumlah_notif  = Auth::check() ? Auth::user()->unreadNotifications()->count() : 0;
+        $notifications = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get() : collect();
+        $jumlah_notif  = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->unreadNotifications()->count() : 0;
 
         return view('ketua_tim.edit', compact('agenda', 'anggotaList', 'notifications', 'jumlah_notif'));
     }

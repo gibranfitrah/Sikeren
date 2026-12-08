@@ -26,10 +26,13 @@ class NotificationController extends Controller
             return $url;
         };
 
-        if (Auth::check()) {
-            $notif = Auth::user()->notifications()->where('id', $id)->first();
+        if (\App\Support\SsoAuth::check()) {
+            $uid = \App\Support\SsoAuth::id();
+            $notif = \App\Support\SsoAuth::user()->notifications()->where('id', $id)->first();
             if ($notif) {
                 $notif->markAsRead();
+                \Illuminate\Support\Facades\Cache::forget("u_notif_{$uid}");
+                \Illuminate\Support\Facades\Cache::forget("u_notif_cnt_{$uid}");
                 $data = is_array($notif->data) ? $notif->data : (json_decode($notif->data ?? '{}', true) ?: []);
                 $targetUrl = $normalizeUrl($data['url'] ?? ($data['link'] ?? $targetUrl));
                 return redirect($targetUrl);
@@ -43,6 +46,11 @@ class NotificationController extends Controller
                 'read_at' => now(),
                 'updated_at' => now(),
             ]);
+            if (\App\Support\SsoAuth::check()) {
+                $uid = \App\Support\SsoAuth::id();
+                \Illuminate\Support\Facades\Cache::forget("u_notif_{$uid}");
+                \Illuminate\Support\Facades\Cache::forget("u_notif_cnt_{$uid}");
+            }
             $data = is_array($legacy->data ?? null) ? $legacy->data : (json_decode($legacy->data ?? '{}', true) ?: []);
             $targetUrl = $normalizeUrl($data['url'] ?? ($legacy->url ?? ($legacy->link ?? $targetUrl)));
         }
@@ -50,11 +58,41 @@ class NotificationController extends Controller
         return redirect($targetUrl);
     }
 
-    public function markAllRead()
+    public function markAllRead(Request $request)
     {
-        if (Auth::check()) {
-            Auth::user()->unreadNotifications->markAsRead();
+        if (\App\Support\SsoAuth::check()) {
+            $user = \App\Support\SsoAuth::user();
+            $uid = $user->id;
+            $now = now();
+
+            // 1. Tandai seluruh notifikasi belum terbaca melalui relasi Eloquent
+            $user->unreadNotifications()->update([
+                'read_at'    => $now,
+                'updated_at' => $now,
+            ]);
+
+            // 2. Pastikan seluruh baris milik user di tabel notifications ikut ditandai terbaca
+            DB::table('notifications')
+                ->where('notifiable_id', $uid)
+                ->whereNull('read_at')
+                ->update([
+                    'read_at'    => $now,
+                    'updated_at' => $now,
+                ]);
+
+            // 3. Bersihkan cache notifikasi jika masih tersisa
+            \Illuminate\Support\Facades\Cache::forget("u_notif_{$uid}");
+            \Illuminate\Support\Facades\Cache::forget("u_notif_cnt_{$uid}");
         }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success'      => true,
+                'unread_count' => 0,
+                'message'      => 'Semua notifikasi telah ditandai sudah dibaca.',
+            ]);
+        }
+
         return redirect()->back()->with('success', 'Semua notifikasi telah ditandai sudah dibaca.');
     }
 
@@ -71,7 +109,7 @@ class NotificationController extends Controller
 
         $users = \App\User::all();
         $targetUrl = $request->url ?: '/dashboard';
-        $sender = Auth::user() ? Auth::user()->nama_lengkap : 'Admin SIKEREN';
+        $sender = \App\Support\SsoAuth::user() ? \App\Support\SsoAuth::user()->nama_lengkap : 'Admin SIKEREN';
 
         foreach ($users as $u) {
             DB::table('notifications')->insert([

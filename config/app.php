@@ -43,6 +43,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Mode Uji Role (SIMPATI / Agenda Role Switcher)
+    |--------------------------------------------------------------------------
+    |
+    | Set ENABLE_ROLE_TESTER=false di .env produksi untuk menonaktifkan
+    | menu "Mode Uji Role" tanpa mengubah kode.
+    |
+    */
+
+    'enable_role_tester' => env('ENABLE_ROLE_TESTER', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
     |

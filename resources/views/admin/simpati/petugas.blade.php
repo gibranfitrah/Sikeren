@@ -14,21 +14,45 @@
 
     @include('admin.simpati._nav')
 
-    {{-- Tabs Grup --}}
-    <div class="flex flex-wrap gap-2 mb-5">
+    {{-- BARIS ATAS: Tabs Grup Utama (Petugas PST, Semua Pegawai, PPID, Satpam, CS) --}}
+    <div class="flex flex-wrap gap-2 mb-4">
+        <a href="{{ route('simpati.petugas.index', ['tab' => 'pst']) }}"
+           class="px-4 py-2.5 rounded-xl text-xs font-bold transition {{ $tab === 'pst' ? 'bg-slate-900 text-white shadow-lg ring-2 ring-blue-500' : 'bg-white text-gray-500 border border-gray-200 hover:border-slate-300' }}">
+            Petugas PST (Database)
+            <span class="ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] {{ $tab === 'pst' ? 'bg-white/20' : 'bg-gray-100' }}">{{ $tabCounts['pst'] ?? 53 }}</span>
+        </a>
         <a href="{{ route('simpati.petugas.index', ['tab' => 'semua']) }}"
-           class="px-4 py-2.5 rounded-xl text-xs font-bold transition {{ $tab === 'semua' ? 'bg-slate-900 text-white shadow-lg' : 'bg-white text-gray-500 border border-gray-200 hover:border-slate-300' }}">
+           class="px-4 py-2.5 rounded-xl text-xs font-bold transition {{ $tab === 'semua' ? 'bg-slate-900 text-white shadow-lg ring-2 ring-blue-500' : 'bg-white text-gray-500 border border-gray-200 hover:border-slate-300' }}">
             Semua Pegawai
             <span class="ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] {{ $tab === 'semua' ? 'bg-white/20' : 'bg-gray-100' }}">{{ number_format($tabCounts['semua'] ?? 0) }}</span>
         </a>
         @foreach($grups as $grup => $label)
-            <a href="{{ route('simpati.petugas.index', ['tab' => $grup]) }}"
-               class="px-4 py-2.5 rounded-xl text-xs font-bold transition {{ $tab === $grup ? 'bg-slate-900 text-white shadow-lg' : 'bg-white text-gray-500 border border-gray-200 hover:border-slate-300' }}">
-                {{ $label }}
-                <span class="ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] {{ $tab === $grup ? 'bg-white/20' : 'bg-gray-100' }}">{{ $tabCounts[$grup] ?? 0 }}</span>
-            </a>
+            @if($grup !== 'pst')
+                <a href="{{ route('simpati.petugas.index', ['tab' => $grup]) }}"
+                   class="px-4 py-2.5 rounded-xl text-xs font-bold transition {{ $tab === $grup ? 'bg-slate-900 text-white shadow-lg ring-2 ring-blue-500' : 'bg-white text-gray-500 border border-gray-200 hover:border-slate-300' }}">
+                    {{ $label }}
+                    <span class="ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] {{ $tab === $grup ? 'bg-white/20' : 'bg-gray-100' }}">{{ $tabCounts[$grup] ?? 0 }}</span>
+                </a>
+            @endif
         @endforeach
     </div>
+
+    @if($tab === 'pst')
+        {{-- BARIS BAWAH: Sub-tab Navigasi PST: Database Petugas & Jadwal Rotasi Harian --}}
+        <div class="flex flex-wrap items-center gap-2 p-1.5 bg-slate-100 rounded-2xl mb-5 w-fit border border-slate-200 shadow-2xs">
+            <a href="{{ route('simpati.petugas.index', ['tab' => 'pst']) }}" 
+               class="px-4 py-2.5 rounded-xl text-xs font-extrabold transition flex items-center gap-2 bg-blue-600 text-white shadow-xs">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                <span>Database Petugas PST & Frontliner</span>
+                <span class="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-black">{{ $tabCounts['pst'] ?? 53 }} Petugas</span>
+            </a>
+            <a href="{{ route('simpati.jadwal.index', ['grup' => 'pst']) }}" 
+               class="px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 bg-transparent text-slate-700 hover:text-blue-600 hover:bg-white">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                <span>Lihat Jadwal Rotasi Harian PST (Sesi 1 & 2)</span>
+            </a>
+        </div>
+    @endif
 
     {{-- Filter & Pencarian --}}
     <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 mb-5">
@@ -63,9 +87,18 @@
                 </div>
             @endif
 
+            <div class="w-full sm:w-36">
+                <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">Per Halaman</label>
+                <select name="per_page" onchange="this.form.submit()" class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                    @foreach([15, 25, 50, 100] as $opt)
+                        <option value="{{ $opt }}" {{ request('per_page', 15) == $opt ? 'selected' : '' }}>{{ $opt }} per hal</option>
+                    @endforeach
+                </select>
+            </div>
+
             <div class="flex gap-2">
                 <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm">Terapkan</button>
-                @if($q !== '' || $status !== '' || $tim !== '')
+                @if($q !== '' || $status !== '' || $tim !== '' || request('per_page'))
                     <a href="{{ route('simpati.petugas.index', ['tab' => $tab]) }}" class="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold transition">Reset</a>
                 @endif
             </div>
@@ -86,10 +119,26 @@
             </div>
         @else
             <div class="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-gray-100">
-                <p class="text-xs text-gray-500">
-                    Menampilkan petugas <strong>{{ \App\Support\SimpatiRoles::grupLabel($tab) }}</strong> —
-                    kelompok terpisah di bawah menu Kelola Petugas Layanan.
-                </p>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <p class="text-xs text-gray-500">
+                        Menampilkan petugas <strong>{{ \App\Support\SimpatiRoles::grupLabel($tab) }}</strong>
+                        @if($tab === 'pst')
+                            — Database Terpusat 53 Petugas & Frontliner (12 Kelompok Rotasi)
+                        @else
+                            — kelompok terpisah di bawah menu Kelola Petugas Layanan.
+                        @endif
+                    </p>
+                    @if($tab === 'pst')
+                        <div x-show="selectedIds.length > 0" class="flex items-center gap-2" x-cloak>
+                            <span class="text-xs font-bold text-gray-700"><span x-text="selectedIds.length"></span> dipilih</span>
+                            <button type="button" @click="bulkDelete()"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-xs">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                                Hapus Terpilih
+                            </button>
+                        </div>
+                    @endif
+                </div>
                 @if($canManageAny && in_array($tab, $manageable, true))
                     <button @click="openAddPetugas('{{ $tab }}')" type="button"
                             class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm">
@@ -108,12 +157,12 @@
                 <table class="w-full text-sm">
                     <thead>
                         <tr class="bg-gray-50 text-left text-[11px] uppercase tracking-wider text-gray-400">
-                            <th class="px-6 py-3 font-bold">Nama Pegawai</th>
-                            <th class="px-6 py-3 font-bold">NIP</th>
-                            <th class="px-6 py-3 font-bold">Jabatan</th>
-                            <th class="px-6 py-3 font-bold">Tim Kerja</th>
-                            <th class="px-6 py-3 font-bold">Grup Petugas</th>
-                            <th class="px-6 py-3 font-bold text-right">Aksi</th>
+                            <th class="px-6 py-3 font-bold whitespace-nowrap">Nama Pegawai</th>
+                            <th class="px-6 py-3 font-bold whitespace-nowrap">NIP</th>
+                            <th class="px-6 py-3 font-bold whitespace-nowrap">Jabatan</th>
+                            <th class="px-6 py-3 font-bold whitespace-nowrap min-w-[140px]">Tim Kerja</th>
+                            <th class="px-6 py-3 font-bold whitespace-nowrap min-w-[170px]">Grup Petugas</th>
+                            <th class="px-6 py-3 font-bold text-right whitespace-nowrap">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
@@ -134,24 +183,24 @@
                                 </td>
                                 <td class="px-6 py-3.5 text-gray-600 whitespace-nowrap text-xs">{{ $u->nipbaru ?: ($u->niplama ?: '-') }}</td>
                                 <td class="px-6 py-3.5 text-gray-600 text-xs max-w-[220px]">{{ $row['jabatan'] }}</td>
-                                <td class="px-6 py-3.5">
+                                <td class="px-6 py-3.5 min-w-[140px]">
                                     <div class="flex flex-wrap gap-1">
                                         @forelse($row['tims'] as $t)
-                                            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">{{ $t }}</span>
+                                            <span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">{{ $t }}</span>
                                         @empty
                                             <span class="text-[11px] text-gray-300">—</span>
                                         @endforelse
                                     </div>
                                 </td>
-                                <td class="px-6 py-3.5">
+                                <td class="px-6 py-3.5 min-w-[170px]">
                                     @if($row['sudah'])
-                                        <div class="flex flex-wrap gap-1">
+                                        <div class="flex flex-wrap items-center gap-1.5">
                                             @foreach($row['grups'] as $pg)
-                                                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">{{ \App\Support\SimpatiRoles::grupLabel($pg->grup) }}</span>
+                                                <span class="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs leading-normal">{{ \App\Support\SimpatiRoles::grupLabel($pg->grup) }}</span>
                                             @endforeach
                                         </div>
                                     @else
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                        <span class="inline-flex items-center whitespace-nowrap gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                                             <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Belum ada penugasan
                                         </span>
                                     @endif
@@ -162,11 +211,121 @@
                                                 class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition">Detail</button>
                                         <button type="button" @click="openEditPegawai({{ $u->id }})" title="Edit"
                                                 class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">Edit</button>
+                                        <button type="button" @click="confirmHapusPegawai({{ $u->id }}, '{{ addslashes($u->nama_lengkap) }}')" title="Hapus Pegawai"
+                                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">Hapus</button>
                                     </div>
                                 </td>
                             </tr>
                         @empty
                             <tr><td colspan="6" class="px-6 py-12 text-center text-sm text-gray-400">Tidak ada pegawai yang cocok dengan pencarian.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            @elseif($tab === 'pst')
+                {{-- DATABASE PETUGAS PST & FRONTLINER TERPUSAT --}}
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="bg-gray-50 text-left text-[11px] uppercase tracking-wider text-gray-400">
+                            <th class="px-4 py-3 text-center w-10">
+                                <input type="checkbox" x-model="selectAll"
+                                       @change="toggleSelectAll([{{ implode(',', $petugasList->pluck('id')->all()) }}])"
+                                       class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer">
+                            </th>
+                            <th class="px-4 py-3 font-bold">Kelompok</th>
+                            <th class="px-6 py-3 font-bold">Petugas / Frontliner</th>
+                            <th class="px-4 py-3 font-bold">NIP</th>
+                            <th class="px-6 py-3 font-bold">Jabatan</th>
+                            <th class="px-4 py-3 font-bold">Jadwal Jaga Hari Ini</th>
+                            <th class="px-4 py-3 font-bold text-center">Status</th>
+                            <th class="px-6 py-3 font-bold text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @forelse($petugasList as $petugas)
+                            @php
+                                $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
+                                    ? \App\Support\PstRotationHelper::isOfficialFrontliner($petugas->niplama ?? '', $petugas->nama ?? '')
+                                    : ((($petugas->is_frontliner ?? false) || ($petugas->kategori_petugas ?? '') === 'frontliner'));
+                                $dutyToday = $todayDuties->get($petugas->user_id) 
+                                    ?: ($todayDuties->get($petugas->niplama) ?: $todayDuties->get($petugas->nama));
+                            @endphp
+                            <tr class="hover:bg-gray-50/70 transition-colors {{ $isFrontliner ? 'bg-purple-50/20' : '' }} {{ $petugas->is_aktif ? '' : 'opacity-60' }}">
+                                <td class="px-4 py-3.5 text-center">
+                                    <input type="checkbox" x-model="selectedIds" value="{{ $petugas->id }}"
+                                           class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer">
+                                </td>
+                                <td class="px-4 py-3.5 whitespace-nowrap">
+                                    <div class="flex flex-col gap-1">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black {{ $petugas->kelompok ? 'bg-slate-100 text-slate-800 border border-slate-200' : 'bg-gray-100 text-gray-400' }}">
+                                            {{ $petugas->kelompok ? 'Kelompok ' . $petugas->kelompok : 'Umum' }}
+                                        </span>
+                                        @if($isFrontliner)
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-200">
+                                                ★ Frontliner (Baris 1)
+                                            </span>
+                                        @else
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                                Petugas {{ $petugas->urutan ? $petugas->urutan : 'PST' }}
+                                            </span>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="px-6 py-3.5">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-10 h-10 rounded-xl {{ $isFrontliner ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-700' }} flex items-center justify-center font-black text-xs shrink-0 overflow-hidden shadow-2xs">
+                                            @if(!empty($petugas->image_path))
+                                                <img src="{{ asset('assets/img/pst/' . $petugas->image_path) }}" 
+                                                     onerror="this.onerror=null; this.src='https://ui-avatars.com/api/?name={{ urlencode($petugas->nama) }}&background=1e51db&color=fff';"
+                                                     alt="{{ $petugas->nama }}" class="w-full h-full object-cover">
+                                            @else
+                                                {{ strtoupper(substr($petugas->panggilan ?: $petugas->nama, 0, 2)) }}
+                                            @endif
+                                        </div>
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-2">
+                                                <p class="font-bold text-gray-900 truncate">{{ $petugas->nama }}</p>
+                                                @if(!empty($petugas->panggilan))
+                                                    <span class="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-gray-100 text-gray-600">({{ $petugas->panggilan }})</span>
+                                                @endif
+                                            </div>
+                                            <p class="text-[11px] text-gray-400 truncate">{{ $petugas->user_id ? 'Pegawai Organik BPS Prov Sultra' : 'Petugas Non-Organik' }}</p>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3.5 text-gray-600 font-mono text-xs whitespace-nowrap">{{ $petugas->niplama ?: ($petugas->nipbaru ?: '-') }}</td>
+                                <td class="px-6 py-3.5 text-gray-600 text-xs max-w-[200px]">{{ $petugas->jabatan ?: '-' }}</td>
+                                <td class="px-4 py-3.5 whitespace-nowrap">
+                                    @if($dutyToday)
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-300 shadow-2xs animate-pulse">
+                                            <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+                                            Jaga Hari Ini {{ $dutyToday->sesi ? '(Sesi ' . $dutyToday->sesi . ')' : '' }}
+                                        </span>
+                                    @else
+                                        <span class="text-[11px] text-gray-400 italic">Tidak ada shift hari ini</span>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3.5 text-center">
+                                    @if($petugas->is_aktif)
+                                        <x-badge variant="success" size="sm">Aktif</x-badge>
+                                    @else
+                                        <x-badge variant="neutral" size="sm">Nonaktif</x-badge>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-3.5">
+                                    <div class="flex items-center justify-end gap-1.5">
+                                        <button type="button" @click="openDetailPetugas({{ $petugas->id }})" title="Detail"
+                                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition">Detail</button>
+                                        @if(in_array('pst', $manageable, true))
+                                            <button type="button" @click="openManagePetugas({{ $petugas->id }})" title="Edit"
+                                                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">Edit</button>
+                                            <button type="button" @click="confirmHapusPetugas({{ $petugas->id }}, '{{ addslashes($petugas->nama) }}')" title="Hapus Petugas"
+                                                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">Hapus</button>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="8" class="px-6 py-12 text-center text-sm text-gray-400">Belum ada data petugas PST.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -253,7 +412,7 @@
 
         @if($pagination->hasPages())
             <div class="px-6 py-4 border-t border-gray-100 bg-gray-50/50">
-                {{ $pagination->links() }}
+                {{ $pagination->links('vendor.pagination.tailwind') }}
             </div>
         @endif
     </div>
@@ -296,7 +455,7 @@
                                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Belum ada penugasan</span>
                                 </template>
                                 <template x-for="g in (detailPegawai.grups || [])" :key="g.grup">
-                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200" x-text="g.label + (g.is_aktif ? '' : ' (Nonaktif)')"></span>
+                                    <span class="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs leading-normal" x-text="g.label + (g.is_aktif ? '' : ' (Nonaktif)')"></span>
                                 </template>
                             </dd>
                         </div>
@@ -441,6 +600,26 @@
                     </div>
                 </div>
 
+                <div x-show="addGrup === 'pst'" class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-blue-50/50 rounded-2xl border border-blue-100 mt-4">
+                    <div>
+                        <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Peran PST</label>
+                        <select name="kategori_petugas" class="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs bg-white">
+                            <option value="petugas">Petugas PST</option>
+                            <option value="frontliner">Frontliner (Baris 1)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Kelompok (1-12)</label>
+                        <input type="number" name="kelompok" min="1" max="12" placeholder="1-12"
+                               class="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs bg-white">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Urutan Baris</label>
+                        <input type="number" name="urutan" min="1" max="10" placeholder="1-4"
+                               class="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs bg-white">
+                    </div>
+                </div>
+
                 <div class="mt-4">
                     <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1.5">Nomor WhatsApp (opsional)</label>
                     <input type="text" name="no_wa" placeholder="Contoh: 08123456789 atau 628123456789" maxlength="30"
@@ -526,6 +705,26 @@
                                 </select>
                             </div>
                         </div>
+                        <div x-show="managePetugas.grup === 'pst'" class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-blue-50/50 rounded-2xl border border-blue-100">
+                            <div>
+                                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Peran PST</label>
+                                <select name="kategori_petugas" x-model="managePetugas.kategori_petugas"
+                                        class="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs bg-white">
+                                    <option value="frontliner">Frontliner (Baris 1)</option>
+                                    <option value="petugas">Petugas PST</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Kelompok (1-12)</label>
+                                <input type="number" name="kelompok" min="1" max="12" x-model="managePetugas.kelompok"
+                                       class="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs bg-white">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Urutan Baris</label>
+                                <input type="number" name="urutan" min="1" max="10" x-model="managePetugas.urutan"
+                                       class="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs bg-white">
+                            </div>
+                        </div>
                         <div>
                             <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1.5">Nomor WhatsApp</label>
                             <input type="text" name="no_wa" x-model="managePetugas.no_wa" placeholder="Contoh: 08123456789 atau 628123456789" maxlength="30"
@@ -590,7 +789,129 @@
             addUserId: null,
             addPickedName: '',
             assignGrup: '',
+            selectedIds: [],
+            selectAll: false,
             grupLabels: window.SIMP_GRUP_LABELS,
+
+            toggleSelectAll(allIds) {
+                if (this.selectAll) {
+                    this.selectedIds = [...allIds];
+                } else {
+                    this.selectedIds = [];
+                }
+            },
+
+            bulkDelete() {
+                if (this.selectedIds.length === 0) {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Pilih Petugas',
+                        text: 'Silakan centang minimal satu petugas yang ingin dihapus.'
+                    });
+                    return;
+                }
+                Swal.fire({
+                    title: 'Hapus ' + this.selectedIds.length + ' Petugas Terpilih?',
+                    text: 'Data petugas yang dipilih akan dihapus dari database PST.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#e11d48',
+                    cancelButtonColor: '#64748b',
+                    confirmButtonText: 'Ya, Hapus Terpilih!',
+                    cancelButtonText: 'Batal'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = '{{ route('simpati.petugas.bulk_destroy') }}';
+                        
+                        const csrf = document.createElement('input');
+                        csrf.type = 'hidden';
+                        csrf.name = '_token';
+                        csrf.value = '{{ csrf_token() }}';
+                        form.appendChild(csrf);
+
+                        this.selectedIds.forEach(id => {
+                            const inp = document.createElement('input');
+                            inp.type = 'hidden';
+                            inp.name = 'ids[]';
+                            inp.value = id;
+                            form.appendChild(inp);
+                        });
+
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+                });
+            },
+
+            confirmHapusPetugas(id, nama) {
+                Swal.fire({
+                    title: 'Hapus ' + nama + '?',
+                    text: 'Petugas akan dihapus dari database ini. Akun pegawai tidak ikut terhapus.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#e11d48',
+                    cancelButtonColor: '#64748b',
+                    confirmButtonText: 'Ya, Hapus!',
+                    cancelButtonText: 'Batal'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = '{{ url('/admin/simpati/petugas') }}/' + id;
+                        
+                        const csrf = document.createElement('input');
+                        csrf.type = 'hidden';
+                        csrf.name = '_token';
+                        csrf.value = '{{ csrf_token() }}';
+                        form.appendChild(csrf);
+
+                        const method = document.createElement('input');
+                        method.type = 'hidden';
+                        method.name = '_method';
+                        method.value = 'DELETE';
+                        form.appendChild(method);
+
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+                });
+            },
+
+            confirmHapusPegawai(id, nama) {
+                Swal.fire({
+                    title: 'Hapus Pegawai ' + nama + '?',
+                    text: 'Apakah Anda yakin ingin menghapus akun pegawai ini dari sistem SIKEREN?',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#e11d48',
+                    cancelButtonColor: '#64748b',
+                    confirmButtonText: 'Ya, Hapus Pegawai!',
+                    cancelButtonText: 'Batal'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = '{{ url('/admin/simpati/pegawai') }}/' + id;
+                        
+                        const csrf = document.createElement('input');
+                        csrf.type = 'hidden';
+                        csrf.name = '_token';
+                        csrf.value = '{{ csrf_token() }}';
+                        form.appendChild(csrf);
+
+                        const method = document.createElement('input');
+                        method.type = 'hidden';
+                        method.name = '_method';
+                        method.value = 'DELETE';
+                        form.appendChild(method);
+
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+                });
+            },
 
             availableGrupsForDetail() {
                 if (!this.detailPegawai) return [];
@@ -619,7 +940,20 @@
 
             openManagePetugas(id) {
                 const row = window.SIMP_PETUGAS.find(r => r.id === id);
-                if (row) this.managePetugas = { id: row.id, nama: row.nama, grup: row.grup, is_aktif: row.is_aktif, catatan: row.catatan || '' };
+                if (row) {
+                    this.managePetugas = {
+                        id: row.id,
+                        nama: row.nama,
+                        panggilan: row.panggilan || '',
+                        grup: row.grup,
+                        kategori_petugas: row.kategori_petugas || 'petugas',
+                        kelompok: row.kelompok || '',
+                        urutan: row.urutan || 2,
+                        is_aktif: row.is_aktif,
+                        no_wa: row.no_wa || '',
+                        catatan: row.catatan || ''
+                    };
+                }
             },
 
             moveableGrups() {

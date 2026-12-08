@@ -44,19 +44,17 @@ $id = $latestTask ? $latestTask->id + 1 : 1;
         $task->tempat = $request->tempat;
         $task->save();
 
-     for ($i = 0; $i < count($pegawai); $i++) {
-         
-    $tugas = new penugasan();
-    $tugas->id_kegiatan = $id;
-  
-    $tugas->niplama = $pegawai[$i];
-   
-    $simpan = $tugas->save();
+        for ($i = 0; $i < count($pegawai); $i++) {
+            if (empty(trim($pegawai[$i]))) continue;
+            $tugas = new penugasan();
+            $tugas->id_kegiatan = $task->id;
+            $tugas->niplama = $pegawai[$i];
+            $targetU = User::where('niplama', $pegawai[$i])->orWhere('username', $pegawai[$i])->first();
+            $tugas->peserta = $targetU ? $targetU->nama_lengkap : $pegawai[$i];
+            $tugas->save();
 
-    $user = User::where('niplama', $pegawai[$i])->first();
-    $kunci[] = $user ? $user->token_google : null; 
-
-}
+            $kunci[] = $targetU ? $targetU->token_google : null; 
+        }
 
 
      

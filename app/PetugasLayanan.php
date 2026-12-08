@@ -9,11 +9,26 @@ class PetugasLayanan extends Model
     protected $table = 'petugas_layanans';
 
     protected $fillable = [
-        'user_id', 'niplama', 'nipbaru', 'nama', 'jabatan', 'grup', 'is_aktif', 'catatan', 'no_wa',
+        'user_id',
+        'niplama',
+        'nipbaru',
+        'nama',
+        'panggilan',
+        'image_path',
+        'jabatan',
+        'grup',
+        'kategori_petugas',
+        'kelompok',
+        'urutan',
+        'is_aktif',
+        'catatan',
+        'no_wa',
     ];
 
     protected $casts = [
         'is_aktif' => 'boolean',
+        'kelompok' => 'integer',
+        'urutan'   => 'integer',
     ];
 
     public function user()
@@ -29,5 +44,20 @@ class PetugasLayanan extends Model
     public function scopeAktif($query)
     {
         return $query->where('is_aktif', true);
+    }
+
+    public function scopeFrontliner($query)
+    {
+        return $query->where('kategori_petugas', 'frontliner');
+    }
+
+    public function scopePetugasOnly($query)
+    {
+        return $query->where('kategori_petugas', '!=', 'frontliner');
+    }
+
+    public function isFrontliner(): bool
+    {
+        return strtolower($this->kategori_petugas ?? '') === 'frontliner';
     }
 }

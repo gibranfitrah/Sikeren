@@ -6,6 +6,7 @@
     <title>Presensi Peserta Rapat - Sikeren Mobile</title>
     
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="stylesheet" href="{{ asset('build/assets/app-Bv9IVi4G.css') }}">
 
     <style>
         :root {
@@ -72,8 +73,8 @@
         $countLain  = $pesertaList->where('status_kehadiran', 'Sedang Ada Kegiatan Lain')->count();
         $countBelum = $pesertaList->where('status_kehadiran', 'Belum Hadir')->count();
 
-        $initialNip = Auth::check() ? (Auth::user()->niplama ?? '') : '';
-        $initialNama = Auth::check() ? (Auth::user()->nama_lengkap ?? '') : '';
+        $initialNip = \App\Support\SsoAuth::check() ? (\App\Support\SsoAuth::user()->niplama ?? '') : '';
+        $initialNama = \App\Support\SsoAuth::check() ? (\App\Support\SsoAuth::user()->nama_lengkap ?? '') : '';
 
         if (empty($initialNip) && isset($assignedParticipants) && $assignedParticipants->count() === 1) {
             $initialNip  = $assignedParticipants->first()->niplama;
@@ -398,7 +399,7 @@
             {{-- PANEL PEGAWAI BPS --}}
             <div id="panel-bps" class="space-y-4">
 
-            @if(!Auth::check())
+            @if(!\App\Support\SsoAuth::check())
             {{-- Jika belum login, wajib masuk ke akun BPS --}}
             <div class="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 text-center space-y-3">
                 <div class="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center mx-auto shadow-xs">
@@ -419,14 +420,14 @@
             @else
             {{-- Jika sudah login, tampilkan form kehadiran pegawai BPS --}}
 
-            @if(!Auth::user()->isAdmin() && isset($isAssigned) && !$isAssigned && isset($assignedParticipants) && $assignedParticipants->isNotEmpty())
+            @if(!\App\Support\SsoAuth::user()->isAdmin() && isset($isAssigned) && !$isAssigned && isset($assignedParticipants) && $assignedParticipants->isNotEmpty())
             <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1.5 shadow-xs">
                 <div class="flex items-center gap-1.5 font-bold text-amber-800">
                     <svg class="w-4 h-4 text-amber-600 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"></path></svg>
                     <span>Perhatian: Akun Tidak Terdaftar di Rapat Ini</span>
                 </div>
                 <p class="text-[11px] text-amber-700 leading-relaxed">
-                    Akun Anda saat ini (<strong>{{ Auth::user()->nama_lengkap ?? Auth::user()->username }}</strong>) tidak tercatat sebagai peserta undangan rapat ini. Peserta yang diundang: 
+                    Akun Anda saat ini (<strong>{{ \App\Support\SsoAuth::user()->nama_lengkap ?? \App\Support\SsoAuth::user()->username }}</strong>) tidak tercatat sebagai peserta undangan rapat ini. Peserta yang diundang: 
                     <strong>{{ $assignedParticipants->pluck('nama_lengkap')->join(', ') }}</strong>.
                 </p>
                 <div class="pt-1">
@@ -449,7 +450,7 @@
                 {{-- 1. IDENTITAS PESERTA --}}
                 
                 {{-- Quick Assigned Participant Chips (Hanya untuk Admin saat mendampingi) --}}
-                @if(Auth::check() && Auth::user()->isAdmin() && isset($assignedParticipants) && $assignedParticipants->count() > 0)
+                @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->isAdmin() && isset($assignedParticipants) && $assignedParticipants->count() > 0)
                 <div id="section-assigned" class="space-y-1.5">
                     <label class="block text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                         Peserta Rapat Ditugaskan (Admin Assistant):
@@ -475,7 +476,7 @@
                             <span>Akun Peserta (Terverifikasi)</span>
                         </span>
                         <div class="flex items-center gap-2">
-                            @if(Auth::check() && Auth::user()->isAdmin())
+                            @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->isAdmin())
                             <button type="button" onclick="resetPilihanPegawai()" class="text-[11px] font-bold text-blue-600 hover:text-blue-800 underline">
                                 Ganti Nama (Admin)
                             </button>
@@ -736,7 +737,7 @@
 
         window.addEventListener('DOMContentLoaded', function() {
             const urlParams = new URLSearchParams(window.location.search);
-            const isGuestRequested = urlParams.get('tipe') === 'eksternal' || urlParams.get('tamu') === '1' || {{ !Auth::check() ? 'true' : 'false' }};
+            const isGuestRequested = urlParams.get('tipe') === 'eksternal' || urlParams.get('tamu') === '1' || {{ !\App\Support\SsoAuth::check() ? 'true' : 'false' }};
             if (isGuestRequested) {
                 switchTipePeserta('eksternal');
             }

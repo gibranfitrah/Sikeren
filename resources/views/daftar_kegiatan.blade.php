@@ -33,7 +33,7 @@
         }
     }
 
-    $currentUser = Auth::user();
+    $currentUser = \App\Support\SsoAuth::user();
     $isPjUser = $currentUser && ($currentUser->isKetuaTimOrPj() || $currentUser->isAdmin());
 @endphp
 
@@ -55,6 +55,8 @@
 <div class="space-y-6 pb-12 max-w-7xl mx-auto" x-data="{ 
     expandedSub: null, 
     openPstModal: false,
+    showPstRow: true,
+    pstTab: 'today',
     pstSearch: '',
     approvalModal: { open: false, id: null, text: '', pj: '', jenis: 'Kegiatan' },
     statusModal: { open: false, id: null, text: '', currentStatus: 'Sedang Berjalan', newStatus: 'Sedang Berjalan', alasan: '' },
@@ -69,7 +71,7 @@
                     Pengelolaan Tim
                 </span>
                 <span class="text-xs text-slate-300">•</span>
-                <span class="text-xs text-slate-500 font-medium whitespace-nowrap">BPS Sultra</span>
+                <span class="text-xs text-slate-500 font-medium whitespace-nowrap font-bold uppercase tracking-wider text-slate-600">BPS PROV SULTRA</span>
             </div>
             <h2 class="text-lg sm:text-xl font-black text-slate-800 tracking-tight leading-tight">
                 Kelola Kegiatan & Sub Kegiatan
@@ -199,7 +201,7 @@
                     </svg>
                     <span>Daftar Kegiatan Penugasan</span>
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700 ml-1">
-                        {{ count($kegiatans2) + (isset($pstTasks) && $pstTasks->isNotEmpty() ? 1 : 0) }}
+                        {{ count($kegiatans2) + 1 }}
                     </span>
                 </button>
             </div>
@@ -238,75 +240,140 @@
                         {{-- ==============================================================
                             BARIS TUNGGAL KHUSUS PELAYANAN STATISTIK TERPADU (PST)
                         =============================================================== --}}
-                        @if(isset($pstTasks) && $pstTasks->isNotEmpty())
                         @php
-                            $pstFirst = $pstTasks->sortBy('start_date')->first();
-                            $pstLast = $pstTasks->sortByDesc('start_date')->first();
-                            $pstEarliest = $pstFirst ? \Carbon\Carbon::parse($pstFirst->start_date)->translatedFormat('d M Y') : '01 Sep 2026';
-                            $pstLatest = $pstLast ? \Carbon\Carbon::parse($pstLast->start_date)->translatedFormat('d M Y') : '30 Sep 2026';
+                            $pstFirst = (isset($pstTasks) && $pstTasks->isNotEmpty()) ? $pstTasks->sortBy('start_date')->first() : null;
+                            $pstLast = (isset($pstTasks) && $pstTasks->isNotEmpty()) ? $pstTasks->sortByDesc('start_date')->first() : null;
+                            $pstEarliest = $pstFirst ? \Carbon\Carbon::parse($pstFirst->start_date)->translatedFormat('d M Y') : 'Setiap Hari Kerja';
+                            $pstLatest = $pstLast ? \Carbon\Carbon::parse($pstLast->start_date)->translatedFormat('d M Y') : 'Bulan Berjalan';
+                            $activePstList = isset($pstHariIni) ? $pstHariIni : collect();
                         @endphp
-                        <tr class="hover:bg-blue-50/50 transition-colors kegiatan-row bg-blue-50/20 border-l-4 border-l-blue-600">
-                            <td class="px-4 sm:px-5 py-3">
+                        <tr x-show="showPstRow" class="hover:bg-blue-50/50 transition-colors kegiatan-row bg-blue-50/20 border-l-4 border-l-blue-600">
+                            <td class="px-4 sm:px-5 py-3.5">
                                 <div class="space-y-1.5 max-w-md">
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
                                         <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
                                             Diseminasi & Layanan
                                         </span>
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                            Pelayanan Publik BPS
+                                        </span>
                                     </div>
                                     <button type="button" 
-                                            @click="openPstModal = true" 
+                                            @click="openPstModal = true; pstTab = 'today'" 
                                             class="font-extrabold text-blue-800 hover:text-blue-950 text-sm block text-left hover:underline cursor-pointer group flex items-center gap-1.5">
                                         <span>Pelayanan Statistik Terpadu (PST)</span>
-                                    </button>
-                                </div>
-                            </td>
-
-                            <td class="px-4 sm:px-5 py-3 whitespace-nowrap text-gray-600">
-                                <div class="font-semibold text-gray-800">
-                                    {{ $pstEarliest }}
-                                </div>
-                                <div class="text-[11px] text-gray-500 mt-0.5">
-                                    s.d {{ $pstLatest }}
-                                </div>
-                            </td>
-
-                            <td class="px-4 sm:px-5 py-3">
-                                <span class="meta-chip">Ruang PST BPS Prov. Sultra</span>
-                            </td>
-
-                            <td class="px-4 sm:px-5 py-3">
-                                <div class="space-y-2">
-                                    <div class="font-medium text-gray-800">
-                                        PJ: <span class="font-bold">Ketua Tim PST</span>
-                                    </div>
-                                    <button type="button" 
-                                            @click="openPstModal = true"
-                                            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition bg-blue-100 text-blue-700 hover:bg-blue-200 border border-blue-300 cursor-pointer">
-                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/>
+                                        <svg class="w-3.5 h-3.5 text-blue-600 opacity-60 group-hover:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
                                         </svg>
-                                        <span>Buka Daftar PST ({{ $pstTasks->count() }})</span>
                                     </button>
+                                    <p class="text-[11px] text-slate-500 font-medium line-clamp-1">
+                                        Layanan Konsultasi Statistik, Rekomendasi ROMANTIK, & Perpustakaan Terpadu
+                                    </p>
                                 </div>
                             </td>
 
-                            <td class="px-4 sm:px-5 py-3">
-                                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                    <span>Operasional Berjalan</span>
-                                </span>
+                            <td class="px-4 sm:px-5 py-3.5 whitespace-nowrap text-gray-600">
+                                <div class="font-bold text-gray-900 flex items-center gap-1.5">
+                                    <svg class="w-3.5 h-3.5 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                    <span>Setiap Hari Kerja</span>
+                                </div>
+                                <div class="text-[11px] text-gray-500 mt-1 space-y-0.5 font-mono">
+                                    <div>S1: 08:00 - 12:00 WITA</div>
+                                    <div>S2: 13:00 - 15:30 WITA</div>
+                                </div>
                             </td>
 
-                            <td class="px-4 sm:px-5 py-3 whitespace-nowrap text-right text-xs">
+                            <td class="px-4 sm:px-5 py-3.5">
+                                <div class="space-y-1">
+                                    <span class="meta-chip font-semibold text-blue-900 bg-blue-50/80 border-blue-200">
+                                        <svg class="w-3 h-3 text-blue-600 inline mr-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                                        Ruang PST BPS Prov. Sultra
+                                    </span>
+                                    <p class="text-[10px] text-gray-400">Gedung Pelayanan Lt. 1</p>
+                                </div>
+                            </td>
+
+                            <td class="px-4 sm:px-5 py-3.5">
+                                <div class="space-y-2">
+                                    <div class="font-medium text-gray-800 text-xs">
+                                        PJ: <span class="font-bold text-slate-900">Ketua Tim PST</span>
+                                    </div>
+
+                                    {{-- Preview 8 Petugas Bertugas Hari Ini --}}
+                                    <div class="space-y-1">
+                                        <div class="flex items-center gap-1 flex-wrap max-w-xs">
+                                            @forelse($activePstList->take(4) as $pPreview)
+                                                @php
+                                                    $pNama = $pPreview->petugas_bertugas->nama_lengkap ?? ($pPreview->nama ?? ($pPreview->user->nama_lengkap ?? 'Petugas'));
+                                                    $shortName = explode(' ', trim($pNama))[0];
+                                                @endphp
+                                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200" title="{{ $pNama }}">
+                                                    {{ $shortName }}
+                                                </span>
+                                            @empty
+                                                <span class="text-[10px] text-slate-400 italic">Rotasi 8 Petugas Harian</span>
+                                            @endforelse
+                                            @if($activePstList->count() > 4)
+                                                <span class="text-[10px] text-blue-600 font-bold">+{{ $activePstList->count() - 4 }} lainnya</span>
+                                            @endif
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+
+                            <td class="px-4 sm:px-5 py-3.5">
+                                <div class="space-y-1">
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                                        <span>Operasional Berjalan</span>
+                                    </span>
+                                    <div class="text-[10.5px] text-slate-500 font-medium">
+                                        2 Sesi Bersamaan
+                                    </div>
+                                </div>
+                            </td>
+
+                            <td class="px-4 sm:px-5 py-3.5 whitespace-nowrap text-right text-xs">
                                 <div class="flex items-center justify-end gap-1.5">
-                                    <a href="{{ url('daftarkegiatan/' . ($pstFirst ? $pstFirst->id : '')) }}" 
-                                       class="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl border border-blue-200 text-xs transition inline-flex items-center gap-1 shadow-2xs">
-                                        Detail
-                                    </a>
+                                    <button type="button" 
+                                            @click="openPstModal = true; pstTab = 'today'"
+                                            class="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl border border-blue-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                                            title="Buka Detail Petugas PST">
+                                        <span>Detail</span>
+                                    </button>
+                                    @if($pstFirst)
+                                        <form id="form-delete-pst-{{ $pstFirst->id }}" action="{{ route('ketua-tim.destroy', $pstFirst->id, false) }}" method="POST" class="inline">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="button" 
+                                                    onclick="confirmAction({
+                                                        title: 'Hapus Kegiatan PST',
+                                                        text: 'Apakah anda ingin menghapus kegiatan PST ini?',
+                                                        confirmButtonText: 'Ya, Hapus',
+                                                        formId: 'form-delete-pst-{{ $pstFirst->id }}'
+                                                    })"
+                                                    class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer" 
+                                                    title="Hapus Kegiatan">
+                                                <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                                </svg>
+                                                <span>Hapus</span>
+                                            </button>
+                                        </form>
+                                    @else
+                                        <button type="button" 
+                                                @click="if(confirm('Apakah anda yakin ingin menghapus / menyembunyikan kegiatan Pelayanan Statistik Terpadu (PST) ini dari daftar?')) { showPstRow = false; }"
+                                                class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer" 
+                                                title="Hapus Kegiatan">
+                                            <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                            </svg>
+                                            <span>Hapus</span>
+                                        </button>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
-                        @endif
 
                         @forelse($kegiatans2 as $item)
                         @php
@@ -406,6 +473,26 @@
                                     <div class="text-[11px] text-gray-500 mt-0.5">
                                         s.d {{ \Carbon\Carbon::parse($item->date_akhir)->translatedFormat('d M Y') }}
                                     </div>
+                                @endif
+                                @if(!$isDone && $item->date_akhir)
+                                    @php
+                                        $dLeft = \Carbon\Carbon::today()->diffInDays(\Carbon\Carbon::parse($item->date_akhir), false);
+                                    @endphp
+                                    @if($dLeft < 0)
+                                        <div class="mt-1">
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                                                Lewat {{ abs($dLeft) }} hr
+                                            </span>
+                                        </div>
+                                    @elseif($dLeft <= 3)
+                                        <div class="mt-1">
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 animate-pulse">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                                                Sisa {{ $dLeft }} hr
+                                            </span>
+                                        </div>
+                                    @endif
                                 @endif
                             </td>
 
@@ -532,14 +619,23 @@
                                             Detail
                                         </a>
 
-                                        @if($isPjOfThis)
-                                            <form action="{{ route('ketua-tim.destroy', $item->id) }}" method="POST" onsubmit="return confirm('Hapus kegiatan ini?');" class="inline">
+                                        @if($canAccessThis || $isPjOfThis || (isset(\App\Support\SsoAuth::user()->level) && strtolower(\App\Support\SsoAuth::user()->level) === 'admin'))
+                                            <form id="form-delete-kegiatan-{{ $item->id }}" action="{{ route('ketua-tim.destroy', $item->id, false) }}" method="POST" class="inline">
                                                 @csrf
                                                 @method('DELETE')
-                                                <button type="submit" class="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition" title="Hapus Kegiatan">
-                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <button type="button" 
+                                                        onclick="confirmAction({
+                                                            title: 'Hapus Kegiatan',
+                                                            text: 'Apakah anda ingin menghapus kegiatan ini?',
+                                                            confirmButtonText: 'Ya, Hapus',
+                                                            formId: 'form-delete-kegiatan-{{ $item->id }}'
+                                                        })"
+                                                        class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer" 
+                                                        title="Hapus Kegiatan Beserta Sub Kegiatannya">
+                                                    <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                                                     </svg>
+                                                    <span>Hapus</span>
                                                 </button>
                                             </form>
                                         @endif
@@ -1106,9 +1202,8 @@
     </div>
 
     {{-- =========================================================================
-        MODAL POPUP SELURUH KEGIATAN PELAYANAN STATISTIK TERPADU (PST)
+        MODAL POPUP SELURUH KEGIATAN & PETUGAS PELAYANAN STATISTIK TERPADU (PST)
     ========================================================================== --}}
-    @if(isset($pstTasks) && $pstTasks->isNotEmpty())
     <div x-show="openPstModal" 
          x-cloak
          x-transition:enter="transition ease-out duration-200"
@@ -1130,19 +1225,17 @@
             {{-- Modal Header --}}
             <div class="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 shadow-2xs border border-blue-100">
-                        <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
-                        </svg>
+                    <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-extrabold text-xs shadow-xs shrink-0">
+                        PST
                     </div>
                     <div>
                         <div class="flex items-center gap-2">
-                            <h3 class="font-black text-slate-900 text-lg">Pelayanan Statistik Terpadu (PST)</h3>
-                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-100 text-blue-800">
-                                {{ $pstTasks->count() }} Jadwal Kegiatan
+                            <h3 class="font-black text-slate-900 text-base sm:text-lg">Pelayanan Statistik Terpadu (PST)</h3>
+                            <span class="text-[11px] font-bold text-blue-700 bg-blue-100 px-2.5 py-0.5 rounded-lg">
+                                {{ isset($pstHariIni) && $pstHariIni->count() ? $pstHariIni->count() : 8 }} Terjadwal
                             </span>
                         </div>
-                        <p class="text-xs text-slate-500 font-medium">BPS Provinsi Sulawesi Tenggara • Seluruh Jadwal Operasional & Petugas</p>
+                        <p class="text-[11px] text-gray-500 font-medium">8 Petugas / Hari &bull; 2 Sesi Bersamaan &bull; BPS Provinsi Sulawesi Tenggara</p>
                     </div>
                 </div>
                 <button type="button" @click="openPstModal = false" class="text-slate-400 hover:text-slate-600 hover:bg-slate-100 p-2 rounded-xl transition cursor-pointer">
@@ -1150,106 +1243,381 @@
                 </button>
             </div>
 
-            {{-- Live Search Filter inside PST --}}
-            <div class="shrink-0 flex items-center gap-3">
-                <div class="relative flex-1">
-                    <input type="text" 
-                           x-model="pstSearch"
-                           placeholder="Cari tanggal PST atau nama petugas..." 
-                           class="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
-                    <svg class="w-4 h-4 text-gray-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-                    </svg>
+            {{-- Tabs Internal Modal: Petugas Hari Ini & Riwayat Jadwal --}}
+            <div class="flex items-center gap-2 shrink-0 border-b border-slate-100 pb-2">
+                <button type="button" 
+                        @click="pstTab = 'today'"
+                        :class="pstTab === 'today' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold'"
+                        class="px-3.5 py-1.5 rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                    <span>Petugas Bertugas Hari Ini (8 Petugas)</span>
+                </button>
+                <button type="button" 
+                        @click="pstTab = 'history'"
+                        :class="pstTab === 'history' ? 'bg-blue-600 text-white shadow-xs font-bold' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold'"
+                        class="px-3.5 py-1.5 rounded-xl text-xs transition cursor-pointer flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <span>Riwayat & Jadwal Tanggal Lain</span>
+                </button>
+            </div>
+
+            {{-- TAB 1: PETUGAS BERTUGAS HARI INI (PERSIS SEPERTI GAMBAR PENGGUNA) --}}
+            <div x-show="pstTab === 'today'" class="overflow-y-auto flex-1 space-y-4 pr-1">
+                <div x-data="{
+                    getTimeStr() {
+                        const d = new Date();
+                        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+                    },
+                    curTime: '',
+                    isFriday: (new Date()).getDay() === 5,
+                    init() {
+                        this.curTime = this.getTimeStr();
+                        this.isFriday = (new Date()).getDay() === 5;
+                        setInterval(() => {
+                            this.curTime = this.getTimeStr();
+                            this.isFriday = (new Date()).getDay() === 5;
+                        }, 10000);
+                    },
+                    get s1End() { return this.isFriday ? '11:30' : '12:00'; },
+                    get isS1Active() { return this.curTime >= '08:00' && this.curTime < this.s1End; },
+                    get isS1Done() { return this.curTime >= this.s1End; },
+                    get isS2Active() { return this.curTime >= '13:00' && this.curTime <= '15:30'; },
+                    get isS2Done() { return this.curTime > '15:30'; }
+                }" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+
+                    @php
+                        $listS1 = isset($pstSesi1) ? $pstSesi1 : collect();
+                        $listS2 = isset($pstSesi2) ? $pstSesi2 : collect();
+                    @endphp
+
+                    {{-- SESI 1 (PAGI) --}}
+                    <div :class="isS1Active ? 'bg-emerald-50/40 border-emerald-500 ring-2 ring-emerald-500/20' : 'bg-white border-slate-200 shadow-2xs'"
+                         class="rounded-2xl p-4 border transition-all duration-300 space-y-3">
+                        <div class="border-b border-slate-100 pb-2.5">
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <span class="px-3 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider bg-slate-100 text-slate-800 border border-slate-300 shadow-2xs shrink-0">
+                                    SESI 1 (PAGI)
+                                </span>
+                                
+                                {{-- Badge Status Sesi 1 --}}
+                                <template x-if="isS1Active">
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs shrink-0 animate-pulse">
+                                        <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+                                        Sedang Berjalan
+                                    </span>
+                                </template>
+                                <template x-if="!isS1Active && isS1Done">
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold bg-slate-600 text-white shadow-2xs shrink-0" title="Sesi pagi telah selesai dilaksanakan">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                        Selesai
+                                    </span>
+                                </template>
+                                <template x-if="!isS1Active && !isS1Done">
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300 shrink-0">
+                                        Mulai 08:00
+                                    </span>
+                                </template>
+                            </div>
+                            <div class="flex items-center gap-1.5 text-xs font-mono text-slate-600 font-semibold">
+                                <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                <span x-text="isFriday ? '08:00 - 11:30 WITA' : '08:00 - 12:00 WITA'">{{ \Carbon\Carbon::now('Asia/Makassar')->isFriday() ? '08:00 - 11:30 WITA' : '08:00 - 12:00 WITA' }}</span>
+                            </div>
+                        </div>
+
+                        {{-- 4 Petugas Sesi 1 --}}
+                        <div class="space-y-2">
+                            @forelse($listS1 as $p)
+                                @php
+                                    $u = $p->petugas_bertugas ?? $p->user ?? null;
+                                    $namaP = $u->nama_lengkap ?? ($p->nama ?? 'Petugas');
+                                    $nipP = $p->niplama ?? ($u->niplama ?? '');
+                                    $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
+                                        ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipP, $namaP)
+                                        : false;
+                                    $status = $p->status ?? 'Bertugas';
+                                    $statusLower = strtolower(trim($status));
+                                    $isDiganti = in_array($statusLower, ['diganti', 'digantikan']);
+                                    $isBerhalangan = in_array($statusLower, ['berhalangan', 'izin', 'cuti', 'sakit']);
+                                    $isHadir = in_array($statusLower, ['hadir', 'selesai']);
+                                    $penggantiNama = $p->pengganti_nama
+                                        ?? (is_object($p->pengganti ?? null) ? ($p->pengganti->nama_lengkap ?? ($p->pengganti->nama ?? null)) : (is_string($p->pengganti ?? null) ? $p->pengganti : null));
+                                    if ($isDiganti && empty($penggantiNama) && !empty($p->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*(.+)/i', $p->keterangan, $mPeng)) {
+                                        $penggantiNama = trim($mPeng[1]);
+                                    }
+                                    $hasReplacement = !empty($penggantiNama);
+                                    $displayNama = $hasReplacement ? $penggantiNama : $namaP;
+                                @endphp
+                                <div class="p-2.5 rounded-xl transition border {{ !$hasReplacement && $isBerhalangan ? 'bg-rose-50/80 border-rose-200' : ($isFrontliner ? 'bg-purple-50/80 border-purple-200 ring-1 ring-purple-300/30' : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300') }}">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <p class="text-xs font-black text-slate-900 truncate">
+                                                    {{ $displayNama }}
+                                                </p>
+                                                @if($isFrontliner)
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[9.5px] font-extrabold uppercase tracking-wider shadow-2xs shrink-0" style="background-color: #7c3aed; color: #ffffff; border: 1px solid #6d28d9;">FRONTLINER</span>
+                                                @endif
+                                            </div>
+                                            <p class="text-[10.5px] font-medium {{ $isFrontliner ? 'text-purple-700 font-semibold' : 'text-slate-600' }} truncate mt-0.5">
+                                                {{ $isFrontliner ? 'Baris 1: Petugas Frontliner PST' : ($p->role_label ?? ($u->role_label ?? 'Statistisi Ahli Pertama')) }}
+                                            </p>
+                                            @if($hasReplacement)
+                                                <p class="text-[10px] font-medium text-amber-700 truncate mt-0.5">
+                                                    Menggantikan {{ $namaP }}
+                                                </p>
+                                            @endif
+                                        </div>
+                                        @if($hasReplacement)
+                                            <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border" style="background-color: #ecfdf5; color: #047857; border-color: #a7f3d0;">
+                                                Pengganti
+                                            </span>
+                                        @else
+                                            <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border {{ $isBerhalangan ? 'bg-rose-100 text-rose-700 border-rose-300' : ($isHadir ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-700 border-slate-300') }}">
+                                                {{ ucfirst($status) }}
+                                            </span>
+                                        @endif
+                                    </div>
+                                </div>
+                            @empty
+                                <p class="text-xs text-slate-400 italic py-2 text-center">Belum ada data petugas Sesi 1</p>
+                            @endforelse
+                        </div>
+                    </div>
+
+                    {{-- SESI 2 (SIANG) --}}
+                    <div :class="isS2Active ? 'bg-amber-50/40 border-amber-500 ring-2 ring-amber-500/20' : 'bg-white border-slate-200 shadow-2xs'"
+                         class="rounded-2xl p-4 border transition-all duration-300 space-y-3">
+                        <div class="border-b border-slate-100 pb-2.5">
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <span class="px-3 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider bg-slate-100 text-slate-800 border border-slate-300 shadow-2xs shrink-0">
+                                    SESI 2 (SIANG)
+                                </span>
+                                
+                                {{-- Badge Status Sesi 2 --}}
+                                <template x-if="isS2Active">
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs shrink-0 animate-pulse">
+                                        <span class="w-2 h-2 rounded-full bg-amber-600"></span>
+                                        Sedang Berjalan
+                                    </span>
+                                </template>
+                                <template x-if="!isS2Active && isS2Done">
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold bg-slate-600 text-white shadow-2xs shrink-0" title="Sesi siang telah selesai dilaksanakan">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                        Selesai
+                                    </span>
+                                </template>
+                                <template x-if="!isS2Active && !isS2Done">
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300 shrink-0">
+                                        Mulai 13:00
+                                    </span>
+                                </template>
+                            </div>
+                            <div class="flex items-center gap-1.5 text-xs font-mono text-slate-600 font-semibold">
+                                <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                <span>13:00 - 15:30 WITA</span>
+                            </div>
+                        </div>
+
+                        {{-- 4 Petugas Sesi 2 --}}
+                        <div class="space-y-2">
+                            @forelse($listS2 as $p)
+                                @php
+                                    $u = $p->petugas_bertugas ?? $p->user ?? null;
+                                    $namaP = $u->nama_lengkap ?? ($p->nama ?? 'Petugas');
+                                    $nipP = $p->niplama ?? ($u->niplama ?? '');
+                                    $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
+                                        ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipP, $namaP)
+                                        : false;
+                                    $status = $p->status ?? 'Bertugas';
+                                    $statusLower = strtolower(trim($status));
+                                    $isDiganti = in_array($statusLower, ['diganti', 'digantikan']);
+                                    $isBerhalangan = in_array($statusLower, ['berhalangan', 'izin', 'cuti', 'sakit']);
+                                    $isHadir = in_array($statusLower, ['hadir', 'selesai']);
+                                    $penggantiNama = $p->pengganti_nama
+                                        ?? (is_object($p->pengganti ?? null) ? ($p->pengganti->nama_lengkap ?? ($p->pengganti->nama ?? null)) : (is_string($p->pengganti ?? null) ? $p->pengganti : null));
+                                    if ($isDiganti && empty($penggantiNama) && !empty($p->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*(.+)/i', $p->keterangan, $mPeng)) {
+                                        $penggantiNama = trim($mPeng[1]);
+                                    }
+                                    $hasReplacement = !empty($penggantiNama);
+                                    $displayNama = $hasReplacement ? $penggantiNama : $namaP;
+                                @endphp
+                                <div class="p-2.5 rounded-xl transition border {{ !$hasReplacement && $isBerhalangan ? 'bg-rose-50/80 border-rose-200' : ($isFrontliner ? 'bg-purple-50/80 border-purple-200 ring-1 ring-purple-300/30' : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300') }}">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <p class="text-xs font-black text-slate-900 truncate">
+                                                    {{ $displayNama }}
+                                                </p>
+                                                @if($isFrontliner)
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[9.5px] font-extrabold uppercase tracking-wider shadow-2xs shrink-0" style="background-color: #7c3aed; color: #ffffff; border: 1px solid #6d28d9;">FRONTLINER</span>
+                                                @endif
+                                            </div>
+                                            <p class="text-[10.5px] font-medium {{ $isFrontliner ? 'text-purple-700 font-semibold' : 'text-slate-600' }} truncate mt-0.5">
+                                                {{ $isFrontliner ? 'Baris 1: Petugas Frontliner PST' : ($p->role_label ?? ($u->role_label ?? 'Statistisi Ahli Pertama')) }}
+                                            </p>
+                                            @if($hasReplacement)
+                                                <p class="text-[10px] font-medium text-amber-700 truncate mt-0.5">
+                                                    Menggantikan {{ $namaP }}
+                                                </p>
+                                            @endif
+                                        </div>
+                                        @if($hasReplacement)
+                                            <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border" style="background-color: #ecfdf5; color: #047857; border-color: #a7f3d0;">
+                                                Pengganti
+                                            </span>
+                                        @else
+                                            <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border {{ $isBerhalangan ? 'bg-rose-100 text-rose-700 border-rose-300' : ($isHadir ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-100 text-slate-700 border-slate-300') }}">
+                                                {{ ucfirst($status) }}
+                                            </span>
+                                        @endif
+                                    </div>
+                                </div>
+                            @empty
+                                <p class="text-xs text-slate-400 italic py-2 text-center">Belum ada data petugas Sesi 2</p>
+                            @endforelse
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            {{-- Scrollable Table of All PST Tasks --}}
-            <div class="overflow-y-auto flex-1 border border-gray-100 rounded-2xl">
-                <table class="min-w-full divide-y divide-gray-200 text-left text-xs">
-                    <thead class="bg-gray-50 text-[11px] font-bold text-gray-600 uppercase tracking-wider sticky top-0 z-10 shadow-2xs">
-                        <tr>
-                            <th class="px-4 py-3">Tanggal Kegiatan</th>
-                            <th class="px-4 py-3">Sesi Pelayanan</th>
-                            <th class="px-4 py-3">Petugas Bertugas</th>
-                            <th class="px-4 py-3">Status</th>
-                            <th class="px-4 py-3 text-right">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-100 bg-white">
-                        @foreach($pstTasks->sortBy('start_date') as $idx => $pstItem)
-                        @php
-                            $petugasNames = $pstItem->penugasans->pluck('peserta')->filter()->unique()->values();
-                            if ($petugasNames->isEmpty() && !empty($pstItem->petugas_list)) {
-                                $petugasNames = collect($pstItem->petugas_list);
-                            }
-                            $dateFormatted = \Carbon\Carbon::parse($pstItem->start_date)->translatedFormat('l, d F Y');
-                            $searchHaystack = strtolower($dateFormatted . ' ' . $petugasNames->implode(' '));
-                        @endphp
-                        <tr class="hover:bg-blue-50/30 transition-colors"
-                            x-show="!pstSearch || '{{ addslashes($searchHaystack) }}'.includes(pstSearch.toLowerCase())">
-                            <td class="px-4 py-3 whitespace-nowrap">
-                                <div class="font-bold text-gray-900">{{ $dateFormatted }}</div>
-                                <span class="text-[10px] text-gray-400 font-mono">ID #{{ $pstItem->id }}</span>
-                            </td>
-                            <td class="px-4 py-3">
-                                <div class="space-y-0.5 text-gray-700">
-                                    <div class="font-medium text-slate-800">Sesi 1: 08:00 - 12:00 WITA</div>
-                                    <div class="font-medium text-slate-800">Sesi 2: 13:00 - 16:00 WITA</div>
-                                </div>
-                            </td>
-                            <td class="px-4 py-3">
-                                <div class="flex flex-wrap gap-1 max-w-md">
-                                    @foreach($petugasNames as $pName)
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                                            {{ $pName }}
-                                        </span>
-                                    @endforeach
-                                </div>
-                            </td>
-                            <td class="px-4 py-3 whitespace-nowrap">
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                    <span>Selesai</span>
-                                </span>
-                            </td>
-                            <td class="px-4 py-3 whitespace-nowrap text-right">
-                                <div class="flex items-center justify-end gap-1.5">
-                                    {{-- Tombol Edit dengan Icon --}}
-                                    <a href="{{ route('ketua-tim.edit', $pstItem->id) }}" 
-                                       class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition border border-transparent hover:border-blue-200" 
-                                       title="Edit Jadwal PST">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
-                                        </svg>
-                                    </a>
+            {{-- TAB 2: RIWAYAT & JADWAL TANGGAL LAIN (TABEL OPERASIONAL LENGKAP) --}}
+            <div x-show="pstTab === 'history'" class="overflow-y-auto flex-1 space-y-3 pr-1">
+                {{-- Live Search Filter inside PST --}}
+                <div class="shrink-0 flex items-center gap-3">
+                    <div class="relative flex-1">
+                        <input type="text" 
+                               x-model="pstSearch"
+                               placeholder="Cari tanggal PST atau nama petugas..." 
+                               class="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
+                        <svg class="w-4 h-4 text-gray-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+                    </div>
+                </div>
 
-                                    {{-- Tombol Hapus dengan Icon --}}
-                                    <form action="{{ route('ketua-tim.destroy', $pstItem->id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus jadwal kegiatan PST untuk tanggal {{ $dateFormatted }}?')" class="inline">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition border border-transparent hover:border-rose-200" title="Hapus Jadwal PST">
-                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                            </svg>
-                                        </button>
-                                    </form>
-                                </div>
-                            </td>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
+                {{-- Scrollable Table of PST Schedules --}}
+                <div class="border border-gray-100 rounded-2xl overflow-hidden">
+                    <table class="min-w-full divide-y divide-gray-200 text-left text-xs">
+                        <thead class="bg-gray-50 text-[11px] font-bold text-gray-600 uppercase tracking-wider sticky top-0 z-10 shadow-2xs">
+                            <tr>
+                                <th class="px-4 py-3">Tanggal Kegiatan</th>
+                                <th class="px-4 py-3">Sesi Pelayanan</th>
+                                <th class="px-4 py-3">Petugas Bertugas</th>
+                                <th class="px-4 py-3">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 bg-white">
+                            @if(isset($pstJadwalHistory) && $pstJadwalHistory->isNotEmpty())
+                                @foreach($pstJadwalHistory as $tglKey => $groupItems)
+                                    @php
+                                        $dObj = \Carbon\Carbon::parse($tglKey);
+                                        $dateFormatted = $dObj->translatedFormat('l, d F Y');
+                                        $s1Items = $groupItems->where('sesi', 1);
+                                        $s2Items = $groupItems->where('sesi', 2);
+                                        $namesArr = $groupItems->pluck('nama')->filter()->all();
+                                        $searchHaystack = strtolower($dateFormatted . ' ' . implode(' ', $namesArr));
+                                    @endphp
+                                    <tr class="hover:bg-blue-50/30 transition-colors"
+                                        x-show="!pstSearch || '{{ addslashes($searchHaystack) }}'.includes(pstSearch.toLowerCase())">
+                                        <td class="px-4 py-3 whitespace-nowrap">
+                                            <div class="font-bold text-gray-900">{{ $dateFormatted }}</div>
+                                            <span class="text-[10px] text-gray-400 font-mono">{{ $groupItems->count() }} Petugas Terjadwal</span>
+                                        </td>
+                                        <td class="px-4 py-3 whitespace-nowrap">
+                                            <div class="space-y-0.5 text-gray-700">
+                                                <div class="font-medium text-slate-800">Sesi 1: 08:00 - 12:00 WITA ({{ $s1Items->count() }})</div>
+                                                <div class="font-medium text-slate-800">Sesi 2: 13:00 - 15:30 WITA ({{ $s2Items->count() }})</div>
+                                            </div>
+                                        </td>
+                                        <td class="px-4 py-3">
+                                            <div class="flex flex-wrap gap-1 max-w-md">
+                                                @foreach($groupItems as $gPetugas)
+                                                    @php
+                                                        $gPengganti = $gPetugas->pengganti_nama ?? ($gPetugas->pengganti->nama_lengkap ?? null);
+                                                    @endphp
+                                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold {{ $gPengganti ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200' }} border">
+                                                        <span>{{ $gPetugas->nama }}</span>
+                                                        @if($gPengganti)
+                                                            <span class="text-[9.5px] font-bold" style="color: #b45309;">(&rarr; {{ $gPengganti }})</span>
+                                                        @endif
+                                                    </span>
+                                                @endforeach
+                                            </div>
+                                        </td>
+                                        <td class="px-4 py-3 whitespace-nowrap">
+                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                                <span>{{ $dObj->isPast() ? 'Selesai' : 'Terjadwal' }}</span>
+                                            </span>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            @elseif(isset($pstTasks) && $pstTasks->isNotEmpty())
+                                @foreach($pstTasks->sortBy('start_date') as $idx => $pstItem)
+                                    @php
+                                        $petugasNames = $pstItem->penugasans->pluck('peserta')->filter()->unique()->values();
+                                        if ($petugasNames->isEmpty() && !empty($pstItem->petugas_list)) {
+                                            $petugasNames = collect($pstItem->petugas_list);
+                                        }
+                                        $dateFormatted = \Carbon\Carbon::parse($pstItem->start_date)->translatedFormat('l, d F Y');
+                                        $searchHaystack = strtolower($dateFormatted . ' ' . $petugasNames->implode(' '));
+                                    @endphp
+                                    <tr class="hover:bg-blue-50/30 transition-colors"
+                                        x-show="!pstSearch || '{{ addslashes($searchHaystack) }}'.includes(pstSearch.toLowerCase())">
+                                        <td class="px-4 py-3 whitespace-nowrap">
+                                            <div class="font-bold text-gray-900">{{ $dateFormatted }}</div>
+                                            <span class="text-[10px] text-gray-400 font-mono">ID #{{ $pstItem->id }}</span>
+                                        </td>
+                                        <td class="px-4 py-3">
+                                            <div class="space-y-0.5 text-gray-700">
+                                                <div class="font-medium text-slate-800">Sesi 1: 08:00 - 12:00 WITA</div>
+                                                <div class="font-medium text-slate-800">Sesi 2: 13:00 - 16:00 WITA</div>
+                                            </div>
+                                        </td>
+                                        <td class="px-4 py-3">
+                                            <div class="flex flex-wrap gap-1 max-w-md">
+                                                @foreach($petugasNames as $pName)
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                                                        {{ $pName }}
+                                                    </span>
+                                                @endforeach
+                                            </div>
+                                        </td>
+                                        <td class="px-4 py-3 whitespace-nowrap">
+                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                                <span>Selesai</span>
+                                            </span>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            @else
+                                <tr>
+                                    <td colspan="4" class="px-4 py-6 text-center text-slate-400 italic">
+                                        Belum ada riwayat jadwal tambahan. Petugas aktif hari ini dapat dilihat pada tab "Petugas Bertugas Hari Ini".
+                                    </td>
+                                </tr>
+                            @endif
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
-            <div class="flex items-center justify-between pt-2 border-t border-gray-100 text-xs text-gray-500 shrink-0">
-                <span>Total: <strong class="text-gray-800">{{ $pstTasks->count() }}</strong> jadwal operasional PST BPS Provinsi Sulawesi Tenggara</span>
-                <button type="button" @click="openPstModal = false" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition cursor-pointer">
-                    Tutup
-                </button>
+            {{-- Modal Footer --}}
+            <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs text-slate-500 shrink-0">
+                <span class="font-medium">Total: <strong class="text-slate-800">8 Petugas</strong> Terjadwal Hari Ini • Rotasi 53 Pegawai BPS Provinsi Sulawesi Tenggara</span>
+                <div class="flex items-center gap-2">
+                    <a href="{{ url('/simpati/jadwal?grup=pst') }}" 
+                       class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl border border-indigo-200 transition">
+                        Buka Kalender SIMPATI
+                    </a>
+                    <button type="button" @click="openPstModal = false" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer">
+                        Tutup
+                    </button>
+                </div>
             </div>
         </div>
     </div>
-    @endif
 </div>
 
 <script>

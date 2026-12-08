@@ -28,18 +28,40 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot()
     {
-        if (app()->environment('production') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')) {
+        \Carbon\Carbon::setLocale('id');
+        setlocale(LC_TIME, 'id_ID.utf8', 'id_ID', 'id', 'indonesian');
+
+        if (app()->environment('production') 
+            || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')
+            || (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on')
+            || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
+            || (isset($_SERVER['HTTP_HOST']) && str_contains($_SERVER['HTTP_HOST'], 'bps.go.id'))) {
             URL::forceScheme('https');
         }
     View::composer('*', function ($view) {
-        if (Auth::check()) {
-            $user = Auth::user();
-            
-            // Menggunakan method bawaan relasi notifikasi Laravel
-            $notifications = $user->notifications()->latest()->take(5)->get();
-            $jumlah_notif  = $user->unreadNotifications()->count();
-            $view->with('notifications', $notifications);
-            $view->with('jumlah_notif', $jumlah_notif);
+        $ssoUser = \App\Support\SsoAuth::data();
+        $view->with('ssoUser', !empty($ssoUser) ? $ssoUser : null);
+
+        if (\App\Support\SsoAuth::check()) {
+            static $cachedNotifs = null;
+            static $cachedCount = null;
+            if ($cachedNotifs === null) {
+                $user = \App\Support\SsoAuth::user();
+                try {
+                    if ($user && !empty($user->id)) {
+                        $cachedNotifs = $user->unreadNotifications()->latest()->take(15)->get();
+                        $cachedCount = $user->unreadNotifications()->count();
+                    } else {
+                        $cachedNotifs = collect();
+                        $cachedCount = 0;
+                    }
+                } catch (\Throwable $e) {
+                    $cachedNotifs = collect();
+                    $cachedCount = 0;
+                }
+            }
+            $view->with('notifications', $cachedNotifs);
+            $view->with('jumlah_notif', $cachedCount);
         }
     });
 }

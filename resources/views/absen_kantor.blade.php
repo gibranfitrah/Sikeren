@@ -93,8 +93,12 @@
                         <!-- QR Data -->
                         <div>
                             <label for="qr_data" class="block mb-2 text-sm font-medium text-gray-900">Data QR Code <span class="text-red-500">*</span></label>
-                            <input type="text" id="qr_data" name="qr_data" class="bg-blue-50 border border-blue-300 text-blue-800 text-sm font-mono rounded-lg block w-full p-2.5 focus:outline-none" placeholder="Menunggu scan QR..." required readonly>
-                            <p class="mt-2 text-xs text-gray-500">Otomatis terisi setelah Anda men-scan QR code di kamera.</p>
+                            <input type="text" id="qr_data" name="qr_data" value="{{ $prefillQr ?? '' }}" class="{{ !empty($prefillQr) ? 'bg-green-50 border-green-400 text-green-800' : 'bg-blue-50 border-blue-300 text-blue-800' }} border text-sm font-mono rounded-lg block w-full p-2.5 focus:outline-none" placeholder="Menunggu scan QR..." required readonly>
+                            @if(!empty($prefillQr))
+                                <p class="mt-2 text-xs text-green-700 font-semibold">Kode QR sudah terisi otomatis dari hasil scan kamera HP. Silakan pilih status lalu tekan <strong>Simpan Presensi</strong>.</p>
+                            @else
+                                <p class="mt-2 text-xs text-gray-500">Otomatis terisi setelah Anda men-scan QR code di kamera.</p>
+                            @endif
                         </div>
 
                         <!-- Submit -->
@@ -118,13 +122,36 @@
         // --- QR Code Scanner Logic ---
         let html5QRCodeScanner = new Html5QrcodeScanner("reader", {
             fps: 10,
-            qrbox: { width: 300, height: 300 },
-        });
+            qrbox: function(viewfinderWidth, viewfinderHeight) {
+                const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+                const size = Math.max(150, Math.floor(minEdge * 0.72));
+                return { width: size, height: size };
+            },
+            videoConstraints: {
+                facingMode: "environment"
+            },
+            rememberLastUsedCamera: true
+        }, /* verbose= */ false);
+
+        function extractQrValue(rawText) {
+            const cleaned = (rawText || '').trim();
+            if (cleaned.startsWith('http://') || cleaned.startsWith('https://')) {
+                try {
+                    const parsed = new URL(cleaned);
+                    const qrParam = parsed.searchParams.get('qr');
+                    if (qrParam && qrParam.trim() !== '') {
+                        return qrParam.trim();
+                    }
+                } catch (e) {}
+            }
+            return cleaned;
+        }
 
         function onScanSuccess(decodedText, decodedResult) {
-            document.getElementById('qr_data').value = decodedText;
-            // Optionally, add a visual cue that scan was successful
+            const qrValue = extractQrValue(decodedText);
             const qrInput = document.getElementById('qr_data');
+            qrInput.value = qrValue;
+            // Optionally, add a visual cue that scan was successful
             qrInput.classList.remove('bg-blue-50', 'border-blue-300', 'text-blue-800');
             qrInput.classList.add('bg-green-50', 'border-green-400', 'text-green-800');
             

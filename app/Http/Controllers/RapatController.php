@@ -64,8 +64,8 @@ class RapatController extends Controller
         $id = $latestTask ? $latestTask->id : 0;
 
         // 6. Notifikasi bawaan
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         // 7. Master Proyek SIMPATI (80 Proyek & Penugasan SDM)
         // Defensif: jika tabel belum ada / error, fallback ke koleksi kosong agar halaman tetap bisa dibuka
@@ -197,10 +197,17 @@ class RapatController extends Controller
         $pegawai = $request->input('owners', []);
         $pegawaiStr = is_array($pegawai) ? implode(',', $pegawai) : (string)$pegawai;
 
-        $pjNama = $request->penanggung_jawab ?: ($request->pemimpin ?: (Auth::user()->nama_lengkap ?? Auth::user()->username));
+        $pjNama = $request->penanggung_jawab ?: ($request->pemimpin ?: (\App\Support\SsoAuth::user()->nama_lengkap ?? \App\Support\SsoAuth::user()->username));
 
         // 5. Simpan Record Task / Rapat
         $task = new Task();
+        if (\Illuminate\Support\Facades\Schema::hasColumn('tasks', 'created_by')) {
+            $task->created_by = \App\Support\SsoAuth::id();
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('tasks', 'dibuat_oleh')) {
+            $uCreator = \App\Support\SsoAuth::user();
+            $task->dibuat_oleh = $uCreator ? ($uCreator->nama_lengkap ?: $uCreator->username) : 'Sistem';
+        }
         $task->text              = $request->text;
         $task->agenda            = $request->agenda;
         $task->tempat            = $tempatDesc;
@@ -240,7 +247,7 @@ class RapatController extends Controller
             $tugas->save();
 
             // Cari User penerima notifikasi
-            if ($user && $user->id !== Auth::id()) {
+            if ($user && $user->id !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\UndanganRapatNotification',
@@ -264,7 +271,7 @@ class RapatController extends Controller
 
         // 7. Notifikasi Khusus untuk Pemimpin Rapat (Untuk Persetujuan)
         $userPemimpin = User::where('nama_lengkap', $request->pemimpin)->orWhere('username', $request->pemimpin)->first();
-        if ($userPemimpin && $userPemimpin->id !== Auth::id()) {
+        if ($userPemimpin && $userPemimpin->id !== \App\Support\SsoAuth::id()) {
             DB::table('notifications')->insert([
                 'id'              => (string) Str::uuid(),
                 'type'            => 'App\Notifications\ApprovalRapatNotification',
@@ -284,7 +291,7 @@ class RapatController extends Controller
         // 7b. Notifikasi Khusus untuk Penanggung Jawab (PJ) jika ditunjuk oleh Admin / User Lain
         if (!empty($pjNama) && $pjNama !== $request->pemimpin) {
             $userPj = User::where('nama_lengkap', $pjNama)->orWhere('username', $pjNama)->first();
-            if ($userPj && $userPj->id !== Auth::id() && (!$userPemimpin || $userPemimpin->id !== $userPj->id)) {
+            if ($userPj && $userPj->id !== \App\Support\SsoAuth::id() && (!$userPemimpin || $userPemimpin->id !== $userPj->id)) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\PenugasanKegiatanNotification',
@@ -304,7 +311,7 @@ class RapatController extends Controller
 
         // 8. Notifikasi Khusus untuk Notulis
         $userNotulis = User::where('nama_lengkap', $request->notulis)->orWhere('username', $request->notulis)->first();
-        if ($userNotulis && $userNotulis->id !== Auth::id()) {
+        if ($userNotulis && $userNotulis->id !== \App\Support\SsoAuth::id()) {
             DB::table('notifications')->insert([
                 'id'              => (string) Str::uuid(),
                 'type'            => 'App\Notifications\NotulisRapatNotification',
@@ -324,7 +331,7 @@ class RapatController extends Controller
         // 8b. Notifikasi Khusus untuk Tim Dokumentasi
         if (!empty($request->tim_dokumentasi)) {
             $userDok = User::where('nama_lengkap', $request->tim_dokumentasi)->orWhere('username', $request->tim_dokumentasi)->first();
-            if ($userDok && $userDok->id !== Auth::id()) {
+            if ($userDok && $userDok->id !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\PeranKhususNotification',
@@ -378,5 +385,21 @@ class RapatController extends Controller
 
         return redirect()->route('booking-ruangan.index', ['rapat_id' => $task->id, 'date' => $task->start_date])
             ->with('success', 'Rapat "' . $request->text . '" berhasil diterbitkan! Silakan konfirmasi pilihan Ruangan Rapat & Akun Zoom di bawah ini.');
+    }
+
+    /**
+     * Menghapus agenda rapat
+     */
+    public function destroy($id)
+    {
+        $task = Task::find($id);
+        if ($task) {
+            \App\SubKegiatan::where('task_id', $id)->delete();
+            \App\penugasan::where('id_kegiatan', $id)->delete();
+            \App\RoomBooking::where('task_id', $id)->delete();
+            $task->delete();
+        }
+
+        return redirect()->back()->with('success', 'Agenda rapat berhasil dihapus!');
     }
 }

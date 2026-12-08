@@ -46,8 +46,8 @@ class KegiatanController extends Controller
             ->get();
         $master_groups = master_group::all();
 
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         return view('kegiatan', compact(
             'peserta',
@@ -93,8 +93,8 @@ class KegiatanController extends Controller
         }
         $masterProyeksByTim = $masterProyeks->groupBy('nm_tim');
 
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         return view('penugasan', compact(
             'id',
@@ -142,50 +142,86 @@ class KegiatanController extends Controller
 
     public static function getQrUrl($path = '')
     {
-        // 1. Dukung query param host/ip/port untuk dynamic preview di halaman cetak
-        $customHost = request()->query('host') ?: request()->query('ip');
-        $customPort = request()->query('port');
+        $cleanPath = ltrim((string) $path, '/');
 
-        // 2. Dukung PUBLIC_URL atau domain publik (misal tunnel/ngrok/domain server BPS)
-        // agar presensi via QR dapat diakses dari jaringan manapun (seluler 4G/5G)
-        $publicUrl = env('PUBLIC_URL');
-        if (!empty($publicUrl) && empty($customHost)) {
-            return rtrim($publicUrl, '/') . '/' . ltrim($path, '/');
+        // 1. Dukung query param host/ip/port untuk dynamic preview bila diminta eksplisit
+        $customHost = trim((string) (request()->query('host') ?: request()->query('ip', '')));
+        $customPort = trim((string) request()->query('port', ''));
+
+        // Deteksi koneksi HTTPS atau domain production BPS
+        $reqHost = trim((string) request()->getHost());
+        $isLocalHost = ($reqHost === '' || in_array(strtolower($reqHost), ['localhost', '127.0.0.1', '0.0.0.0', '::1'], true));
+        $isBpsDomain = str_contains(strtolower($reqHost), 'bps.go.id');
+
+        $isHttps = request()->isSecure()
+            || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+            || (isset($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_SSL']) === 'on')
+            || (isset($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off' && !empty($_SERVER['HTTPS']))
+            || (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
+            || $isBpsDomain
+            || app()->environment('production');
+
+        $scheme = $isHttps ? 'https' : (request()->getScheme() ?: 'http');
+
+        // 2. PRIORITAS UTAMA: Jika halaman dibuka lewat domain publik aktif (misal sikeren.web.bps.go.id),
+        //    selalu gunakan domain aktual yang sedang dibuka user agar QR tidak pernah menunjuk ke APP_URL lama
+        //    (seperti webapps.bps.go.id yang sudah dimigrasi) dan tidak menempelkan port proxy internal (:8080/:8443).
+        if (!$isLocalHost && $customHost === '') {
+            $basePath = rtrim((string) request()->getBaseUrl(), '/');
+            $basePath = (string) preg_replace('#^/public(?=/|$)#i', '', $basePath);
+            $portStr  = '';
+            if (!$isBpsDomain && !$isHttps) {
+                $reqPort = (int) request()->getPort();
+                if ($reqPort > 0 && !in_array($reqPort, [80, 443], true)) {
+                    $portStr = ':' . $reqPort;
+                }
+            }
+            return $scheme . '://' . $reqHost . $portStr . $basePath . '/' . $cleanPath;
         }
 
-        $appUrl = env('APP_URL');
-        if (!empty($appUrl) && !str_contains($appUrl, 'localhost') && !str_contains($appUrl, '127.0.0.1') && empty($customHost)) {
-            return rtrim($appUrl, '/') . '/' . ltrim($path, '/');
+        // 3. Fallback untuk akses lokal (localhost/127.0.0.1): cek PUBLIC_URL, APP_URL publik, lalu IP LAN
+        $publicUrl = trim((string) env('PUBLIC_URL', ''));
+        if ($publicUrl !== '' && $customHost === '') {
+            if ($isHttps && str_starts_with($publicUrl, 'http://')) {
+                $publicUrl = 'https://' . substr($publicUrl, 7);
+            }
+            return rtrim($publicUrl, '/') . '/' . $cleanPath;
         }
 
-        $override = $customHost ?: env('LOCAL_IP');
-        $host   = request()->getHost();
-        $port   = $customPort ?: request()->getPort();
-        $scheme = request()->getScheme();
+        $appUrl = trim((string) env('APP_URL', ''));
+        if ($appUrl !== '' && !str_contains($appUrl, 'localhost') && !str_contains($appUrl, '127.0.0.1') && $customHost === '') {
+            if ($isHttps && str_starts_with($appUrl, 'http://')) {
+                $appUrl = 'https://' . substr($appUrl, 7);
+            }
+            return rtrim($appUrl, '/') . '/' . $cleanPath;
+        }
 
-        if ($override) {
+        $override = $customHost ?: trim((string) env('LOCAL_IP', ''));
+        $host = $reqHost ?: '127.0.0.1';
+        $port = $customPort ?: request()->getPort();
+
+        if ($override !== '') {
             $host = $override;
-        } elseif ($host === '127.0.0.1' || $host === 'localhost' || $host === '0.0.0.0') {
+        } elseif ($isLocalHost) {
             $localIp = gethostbyname(gethostname());
             if ($localIp && $localIp !== '127.0.0.1' && !str_starts_with($localIp, '169.254.')) {
                 $host = $localIp;
             }
         }
 
-        $portStr = ($port && !in_array((int)$port, [80, 443])) ? ':' . $port : '';
-        return $scheme . '://' . $host . $portStr . '/' . ltrim($path, '/');
+        if (str_contains(strtolower($host), 'bps.go.id')) {
+            $scheme = 'https';
+            $portStr = '';
+        } else {
+            $portStr = ($port && !in_array((int) $port, [80, 443], true)) ? ':' . $port : '';
+        }
+
+        return $scheme . '://' . $host . $portStr . '/' . $cleanPath;
     }
 
     public function scanQr($id)
     {
-        // 1. Bersihkan sesi login sebelumnya di HP agar peserta dapat login dengan akunnya sendiri
-        if (Auth::check()) {
-            Auth::logout();
-            request()->session()->invalidate();
-            request()->session()->regenerateToken();
-        }
-
-        // 2. Dapatkan record task / rapat
+        // 1. Dapatkan record task / rapat
         $task = is_numeric($id) ? Task::find($id) : null;
         if (!$task) {
             $task = Task::where('id', $id)
@@ -196,8 +232,13 @@ class KegiatanController extends Controller
 
         $realId = $task ? $task->id : (is_numeric($id) ? $id : 0);
 
-        // 3. Simpan URL tujuan ke session intended agar setelah login langsung diarahkan ke form presensi
-        $targetUrl = url('daftarhadir/' . $realId);
+        // 2. Jika user sudah login di HP, langsung arahkan ke halaman presensi rapat tanpa perlu login ulang
+        if (\App\Support\SsoAuth::check()) {
+            return redirect()->route('daftarhadir', ['id' => $realId]);
+        }
+
+        // 3. Jika belum login, simpan URL intended ke session agar setelah login langsung ke form presensi
+        $targetUrl = route('daftarhadir', ['id' => $realId]);
         session()->put('url.intended', $targetUrl);
         session()->put('presensi_rapat_id', $realId);
 
@@ -214,7 +255,7 @@ class KegiatanController extends Controller
         }
         $realId = $task ? $task->id : $id;
         $urlHadir = self::getQrUrl('scan-qr/' . $realId);
-        $qrcode = QrCode::size(340)->margin(2)->errorCorrection('M')->generate($urlHadir);
+        $qrcode = QrCode::size(340)->margin(3)->errorCorrection('M')->generate($urlHadir);
         return view('qrcode', compact('qrcode', 'task', 'id', 'urlHadir'));
     }
 
@@ -229,14 +270,14 @@ class KegiatanController extends Controller
         }
 
         $urlHadir = self::getQrUrl('scan-qr/' . $task->id);
-        $qrcode = QrCode::size(360)->margin(2)->errorCorrection('M')->generate($urlHadir);
+        $qrcode = QrCode::size(360)->margin(3)->errorCorrection('M')->generate($urlHadir);
 
         return view('rapat.cetak_qr', compact('task', 'urlHadir', 'qrcode'));
     }
 
         public function index2() 
     {
-        $user     = Auth::user();
+        $user     = \App\Support\SsoAuth::user();
         $nip      = $user->niplama ?? '';
         $nama     = $user->nama_lengkap ?? '';
         $username = $user->username ?? '';
@@ -259,52 +300,30 @@ class KegiatanController extends Controller
             ->orderBy('tasks.id', 'desc')
             ->get();
 
-        $allKegiatans2 = Task::with(['subKegiatans', 'penugasans'])
-            ->where('tasks.jenis', 'Kegiatan')
-            ->orderBy('tasks.id', 'desc')
-            ->get();
+        $isAdmin = $user && ($username === 'admin' || (method_exists($user, 'isAdmin') && $user->isAdmin()) || $user->canAccessSimpati());
+        $userTeams = \App\group::where('niplama', $nip)->pluck('grup')->all();
+
+        $kegiatanQuery = Task::with(['subKegiatans', 'penugasans'])
+            ->where('tasks.jenis', 'Kegiatan');
+
+        if (!$isAdmin) {
+            $kegiatanQuery->where(function($q) use ($userTeams, $nip, $nama) {
+                if (!empty($userTeams)) {
+                    $q->whereIn('tasks.tim', $userTeams);
+                }
+                $q->orWhere('tasks.penanggung_jawab', 'LIKE', '%' . $nama . '%')
+                  ->orWhereHas('penugasans', function($sub) use ($nip, $nama) {
+                      $sub->where('niplama', $nip)
+                          ->orWhere('peserta', 'LIKE', '%' . $nama . '%');
+                  });
+            });
+        }
+
+        $allKegiatans2 = $kegiatanQuery->orderBy('tasks.id', 'desc')->get();
 
         $pstTasks = $allKegiatans2->filter(function($k) {
             return $k->is_pst;
         })->values();
-
-        // Auto-seed PST tasks & penugasans jika belum ada di database local device lain
-        if ($pstTasks->isEmpty() && file_exists(database_path('seeds/PstKegiatanSeeder.php'))) {
-            require_once database_path('seeds/PstKegiatanSeeder.php');
-            $seeder = new \PstKegiatanSeeder();
-            $seeder->run();
-
-            $allKegiatans2 = Task::with(['subKegiatans', 'penugasans'])
-                ->where('tasks.jenis', 'Kegiatan')
-                ->orderBy('tasks.id', 'desc')
-                ->get();
-
-            $pstTasks = $allKegiatans2->filter(function($k) {
-                return $k->is_pst;
-            })->values();
-        }
-
-        // Auto-seed Semua Kegiatan & Penugasan Lengkap jika belum ada di database local device lain
-        if ($allKegiatans2->count() < 80) {
-            if (file_exists(database_path('seeders/KegiatanPenugasanLengkapSeeder.php'))) {
-                require_once database_path('seeders/KegiatanPenugasanLengkapSeeder.php');
-                $seeder = new \Database\Seeders\KegiatanPenugasanLengkapSeeder();
-                $seeder->run();
-            } elseif (file_exists(database_path('seeds/KegiatanPenugasanLengkapSeeder.php'))) {
-                require_once database_path('seeds/KegiatanPenugasanLengkapSeeder.php');
-                $seeder = new \KegiatanPenugasanLengkapSeeder();
-                $seeder->run();
-            }
-
-            $allKegiatans2 = Task::with(['subKegiatans', 'penugasans'])
-                ->where('tasks.jenis', 'Kegiatan')
-                ->orderBy('tasks.id', 'desc')
-                ->get();
-
-            $pstTasks = $allKegiatans2->filter(function($k) {
-                return $k->is_pst;
-            })->values();
-        }
 
         $nonPstTasks = $allKegiatans2->reject(function($k) {
             return $k->is_pst;
@@ -312,6 +331,22 @@ class KegiatanController extends Controller
 
         // Create unified array/collection for display in tabel kegiatan
         $kegiatans2 = $nonPstTasks;
+
+        // Ambil data resmi jadwal & petugas PST (SIMPATI / Rotasi Harian 8 Petugas)
+        $pstData = class_exists(\App\Support\PstRotationHelper::class)
+            ? \App\Support\PstRotationHelper::getPstDutyDataForKegiatan()
+            : [
+                'pstHariIni'       => collect(),
+                'pstSesi1'         => collect(),
+                'pstSesi2'         => collect(),
+                'pstJadwalHistory' => collect(),
+                'totalPetugas'     => 0
+            ];
+
+        $pstHariIni       = $pstData['pstHariIni'];
+        $pstSesi1         = $pstData['pstSesi1'];
+        $pstSesi2         = $pstData['pstSesi2'];
+        $pstJadwalHistory = $pstData['pstJadwalHistory'];
 
         $qrcode2 = base64_encode(QrCode::format('svg')->size(400)->generate("''74caca''"));
         $a       = 1;  
@@ -325,12 +360,16 @@ class KegiatanController extends Controller
             ->get()
             ->groupBy('grup');
 
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         return view('daftar_kegiatan', compact(
             'kegiatans2',
             'pstTasks',
+            'pstHariIni',
+            'pstSesi1',
+            'pstSesi2',
+            'pstJadwalHistory',
             'kegiatans',
             'a',
             'qrcode2',
@@ -346,8 +385,8 @@ class KegiatanController extends Controller
     {
         $kegiatans     = Task::all();
         $a             = 1;    
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         return view('notulis', compact(
             'kegiatans',
@@ -496,7 +535,7 @@ class KegiatanController extends Controller
 
         $kunci = [];
 
-        $pjNama = $request->input('penanggung_jawab') ?: (Auth::check() ? Auth::user()->nama_lengkap : 'Ketua Tim / PJ');
+        $pjNama = $request->input('penanggung_jawab') ?: (\App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : 'Ketua Tim / PJ');
 
         // Notifikasi ke seluruh peserta penugasan
         if (is_array($pegawai)) {
@@ -507,7 +546,7 @@ class KegiatanController extends Controller
                 $tugas->save();
 
                 $user = User::where('niplama', $nip)->first();
-                if ($user && $user->id !== Auth::id()) {
+                if ($user && $user->id !== \App\Support\SsoAuth::id()) {
                     DB::table('notifications')->insert([
                         'id'              => (string) Str::uuid(),
                         'type'            => 'App\Notifications\PenugasanNotification',
@@ -541,7 +580,7 @@ class KegiatanController extends Controller
         foreach ($roles_to_notify as $role) {
             if (!empty($role['name'])) {
                 $userRole = User::where('nama_lengkap', $role['name'])->first();
-                if ($userRole && $userRole->id !== Auth::id()) {
+                if ($userRole && $userRole->id !== \App\Support\SsoAuth::id()) {
                     DB::table('notifications')->insert([
                         'id'              => (string) Str::uuid(),
                         'type'            => 'App\Notifications\PeranKhususNotification',
@@ -639,7 +678,7 @@ class KegiatanController extends Controller
         }
 
         $realId = $task ? $task->id : $id;
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
 
         // Cek apakah akun yang login adalah PJ rapat (PJ tidak mengisi presensi mandiri)
         if ($currentUser && $task) {
@@ -743,7 +782,7 @@ class KegiatanController extends Controller
 
     public function submitDaftarHadir(Request $request)
     {
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         $idKegiatan  = $request->input('id_kegiatan');
         $tipePeserta = $request->input('tipe_peserta', 'bps');
 
@@ -1171,7 +1210,7 @@ class KegiatanController extends Controller
         $kegiatan->status = 'Disetujui';
         $kegiatan->save();
 
-        $pjNama = Auth::check() ? Auth::user()->nama_lengkap : ($kegiatan->penanggung_jawab ?: ($kegiatan->pemimpin ?: 'Ketua Tim / PJ'));
+        $pjNama = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : ($kegiatan->penanggung_jawab ?: ($kegiatan->pemimpin ?: 'Ketua Tim / PJ'));
         $jenis = $kegiatan->jenis ?: 'Kegiatan';
 
         // Notifikasi ke seluruh peserta/anggota penugasan
@@ -1198,7 +1237,7 @@ class KegiatanController extends Controller
         $participantIds = array_unique(array_filter($participantIds));
 
         foreach ($participantIds as $userId) {
-            if ($userId !== Auth::id()) {
+            if ($userId !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\KegiatanStatusNotification',
@@ -1219,7 +1258,7 @@ class KegiatanController extends Controller
         // Notifikasi khusus untuk Notulis ketika Rapat Disetujui
         if (!empty($kegiatan->notulis)) {
             $userNotulis = User::where('nama_lengkap', $kegiatan->notulis)->orWhere('username', $kegiatan->notulis)->first();
-            if ($userNotulis && $userNotulis->id !== Auth::id()) {
+            if ($userNotulis && $userNotulis->id !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\NotulisRapatNotification',
@@ -1240,7 +1279,7 @@ class KegiatanController extends Controller
         // Notifikasi khusus untuk Tim Dokumentasi ketika Rapat Disetujui
         if (!empty($kegiatan->tim_dokumentasi)) {
             $userDok = User::where('nama_lengkap', $kegiatan->tim_dokumentasi)->orWhere('username', $kegiatan->tim_dokumentasi)->first();
-            if ($userDok && $userDok->id !== Auth::id()) {
+            if ($userDok && $userDok->id !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\PeranKhususNotification',
@@ -1269,7 +1308,7 @@ class KegiatanController extends Controller
         $kegiatan->status = 'Ditolak';
         $kegiatan->save();
 
-        $pjNama = Auth::check() ? Auth::user()->nama_lengkap : ($kegiatan->penanggung_jawab ?: ($kegiatan->pemimpin ?: 'Ketua Tim / PJ'));
+        $pjNama = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : ($kegiatan->penanggung_jawab ?: ($kegiatan->pemimpin ?: 'Ketua Tim / PJ'));
         $jenis = $kegiatan->jenis ?: 'Kegiatan';
 
         $participantIds = [];
@@ -1294,7 +1333,7 @@ class KegiatanController extends Controller
         $participantIds = array_unique(array_filter($participantIds));
 
         foreach ($participantIds as $userId) {
-            if ($userId !== Auth::id()) {
+            if ($userId !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\KegiatanStatusNotification',
@@ -1353,7 +1392,7 @@ class KegiatanController extends Controller
 
         $kegiatan->save();
 
-        $pjNama = Auth::check() ? Auth::user()->nama_lengkap : ($kegiatan->penanggung_jawab ?: ($kegiatan->pemimpin ?: 'Ketua Tim / PJ'));
+        $pjNama = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : ($kegiatan->penanggung_jawab ?: ($kegiatan->pemimpin ?: 'Ketua Tim / PJ'));
         $jenis  = $kegiatan->jenis ?: 'Kegiatan';
 
         // Gather participants for notification
@@ -1397,7 +1436,7 @@ class KegiatanController extends Controller
         }
 
         foreach ($participantIds as $userId) {
-            if ($userId !== Auth::id()) {
+            if ($userId !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\KegiatanStatusNotification',
@@ -1441,7 +1480,16 @@ class KegiatanController extends Controller
      */
     public function downloadAgendaWord(Request $request)
     {
-        $kegiatans = Task::orderBy('id', 'desc')->get();
+        // Ambil daftar agenda kegiatan & rapat kerja (kecuali tugas perulangan jadwal shift PST harian)
+        $kegiatans = Task::where(function($q) {
+            $q->whereNull('jenis_kegiatan')
+              ->orWhere('jenis_kegiatan', '!=', 'Pelayanan Statistik Terpadu (PST)');
+        })
+        ->where('text', 'not like', '%Pelayanan Statistik Terpadu%')
+        ->where('text', 'not like', '%(PST)%')
+        ->orderBy('id', 'desc')
+        ->get();
+
         $filePath = WordExportService::generateDaftarAgenda($kegiatans);
         $fileName = 'Rekapitulasi_Daftar_Agenda_' . date('Ymd_His') . '.docx';
 
@@ -1464,7 +1512,7 @@ class KegiatanController extends Controller
             abort(404, 'Kegiatan / Rapat tidak ditemukan.');
         }
 
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         if (!$currentUser) {
             return redirect()->route('login');
         }
@@ -1474,7 +1522,7 @@ class KegiatanController extends Controller
             return redirect()->route('kegiatan.kelola')->with('error_access', 'Anda tidak memiliki hak akses untuk rapat/kegiatan ini.');
         }
 
-        // Tentukan user target (default: Auth::user(), atau user spesifik jika dibuka oleh Admin/PJ dari tabel peserta)
+        // Tentukan user target (default: \App\Support\SsoAuth::user(), atau user spesifik jika dibuka oleh Admin/PJ dari tabel peserta)
         $user = $currentUser;
         if ($request->has('nip') || $request->has('user_id')) {
             $paramNip = $request->query('nip');
@@ -1573,8 +1621,8 @@ class KegiatanController extends Controller
         // Gunakan URL verifikasi penuh agar dapat dipindai langsung oleh kamera bawaan HP (iPhone & Android)
         // maupun scanner barcode/webcam tanpa memunculkan 'Data yang dapat digunakan tidak ditemukan'
         $qrPayload = $verifyUrl;
-        $qrSvg = QrCode::size(280)->margin(1)->errorCorrection('M')->generate($qrPayload);
-        $urlPresensiRuangan = self::getQrUrl('daftarhadir/' . $task->id);
+        $qrSvg = QrCode::size(280)->margin(3)->errorCorrection('M')->generate($qrPayload);
+        $urlPresensiRuangan = self::getQrUrl('scan-qr/' . $task->id);
 
         return view('rapat.tiket_qr', compact(
             'task',
@@ -1839,7 +1887,7 @@ class KegiatanController extends Controller
      */
     public function konfirmasiKehadiranPst(Request $request)
     {
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         if (!$currentUser) {
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json(['success' => false, 'message' => 'Silakan masuk ke akun BPS Anda terlebih dahulu.'], 401);

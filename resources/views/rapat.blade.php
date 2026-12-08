@@ -5,7 +5,7 @@
 
 @section('content')
 @php
-    $currentUser = Auth::user();
+    $currentUser = \App\Support\SsoAuth::user();
 @endphp
 
 <style>
@@ -217,6 +217,28 @@
                                             </svg>
                                             <span>Hanya PJ</span>
                                         </span>
+                                    @endif
+
+                                    {{-- Tombol Hapus Agenda Rapat dengan SweetAlert --}}
+                                    @if($canAccessRapat || $isPemimpinThisRapat || (isset(\App\Support\SsoAuth::user()->level) && strtolower(\App\Support\SsoAuth::user()->level) === 'admin'))
+                                        <form id="form-delete-rapat-{{ $post->id_kegiatan ?? $post->id }}" action="{{ route('rapat.destroy', $post->id_kegiatan ?? $post->id, false) }}" method="POST" class="inline">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="button" 
+                                                    onclick="confirmAction({
+                                                        title: 'Hapus Agenda Rapat',
+                                                        text: 'Apakah anda ingin menghapus agenda rapat ini?',
+                                                        confirmButtonText: 'Ya, Hapus',
+                                                        formId: 'form-delete-rapat-{{ $post->id_kegiatan ?? $post->id }}'
+                                                    })"
+                                                    class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer"
+                                                    title="Hapus Agenda Rapat">
+                                                <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                                </svg>
+                                                <span>Hapus</span>
+                                            </button>
+                                        </form>
                                     @endif
                                 </div>
                             </td>
@@ -553,7 +575,7 @@
                             <span class="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">Ketua Tim</span>
                         </div>
                         @php
-                            $defaultPj = old('penanggung_jawab', (!Auth::user()->isAdmin() ? (Auth::user()->nama_lengkap ?? '') : ''));
+                            $defaultPj = old('penanggung_jawab', (!\App\Support\SsoAuth::user()->isAdmin() ? (\App\Support\SsoAuth::user()->nama_lengkap ?? '') : ''));
                         @endphp
                         <select id="penanggung_jawab" name="penanggung_jawab" class="w-full text-xs border-gray-300 rounded-lg p-2.5 bg-gray-50 focus:bg-white text-gray-800 shadow-xs focus:ring-emerald-500 focus:border-emerald-500 border">
                             <option value="">-- Pilih Penanggung Jawab (PJ) --</option>
@@ -599,7 +621,7 @@
                             <span class="text-[10px] text-blue-600 font-bold bg-blue-50 px-1.5 py-0.5 rounded">Approval</span>
                         </div>
                         @php
-                            $defaultPemimpin = old('pemimpin', (!Auth::user()->isAdmin() ? (Auth::user()->nama_lengkap ?? '') : ''));
+                            $defaultPemimpin = old('pemimpin', (!\App\Support\SsoAuth::user()->isAdmin() ? (\App\Support\SsoAuth::user()->nama_lengkap ?? '') : ''));
                         @endphp
                         <select id="pemimpin" name="pemimpin" required class="w-full text-xs border-gray-300 rounded-lg p-2.5 bg-gray-50 focus:bg-white text-gray-800 shadow-xs focus:ring-blue-500 focus:border-blue-500 border">
                             <option value="">-- Pilih Pemimpin Rapat --</option>

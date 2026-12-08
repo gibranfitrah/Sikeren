@@ -21,31 +21,27 @@ class SimpatiPetugasController extends Controller
     {
         $user = $this->authorizeSimpati();
 
-        $tab    = $request->query('tab', 'semua');
+        $manageable = SimpatiRoles::manageableGrups($user);
+        $defaultTab = (!SimpatiRoles::isSuperAdmin($user) && count($manageable) > 0) ? $manageable[0] : 'pst';
+        $tab    = $request->query('tab', $defaultTab);
         $q      = trim((string) $request->query('q', ''));
         $status = $request->query('status', '');
         $tim    = $request->query('tim', '');
 
-        $tabs = array_merge(['semua'], array_keys(SimpatiRoles::GRUPS));
+        $tabs = array_merge(['pst', 'semua'], array_keys(SimpatiRoles::GRUPS));
         if (!in_array($tab, $tabs, true)) {
-            $tab = 'semua';
+            $tab = $defaultTab;
         }
 
         $grups       = SimpatiRoles::GRUPS;
-        $manageable  = SimpatiRoles::manageableGrups($user);
 
-        // Auto-seed Petugas PST & Layanan jika tabel masih kosong (memastikan siapa pun yang clone/pull repo langsung terisi data)
-        if (Schema::hasTable('petugas_layanans') && PetugasLayanan::where('grup', 'pst')->count() === 0) {
-            $seederFile = database_path('seeds/SimpatiPetugasLayananSeeder.php');
-            if (file_exists($seederFile)) {
-                require_once $seederFile;
-                $seeder = new \SimpatiPetugasLayananSeeder();
-                $seeder->run();
-            }
+        // Auto-seed & pastikan 53 Petugas PST lengkap terdaftar di database
+        if (class_exists(\App\Support\PstRotationHelper::class)) {
+            \App\Support\PstRotationHelper::ensureDatabaseSeeded();
         }
 
         $tabCounts = $this->tabCounts();
-        $timList   = Schema::hasTable('master_groups')
+        $timList   = ($tab === 'semua' && Schema::hasTable('master_groups'))
             ? DB::table('master_groups')->orderBy('grup')->pluck('grup')->all()
             : [];
 
@@ -92,11 +88,20 @@ class SimpatiPetugasController extends Controller
                 ? PetugasLayanan::whereIn('user_id', $pegawais->pluck('id'))->get()->groupBy('user_id')
                 : collect();
 
-            $rows = $pegawais->getCollection()->map(function ($p) use ($petugasPerUser) {
+            $niplamas = $pegawais->pluck('niplama')->filter()->all();
+            $groupsByNip = [];
+            if (!empty($niplamas) && Schema::hasTable('groups')) {
+                $groupsRows = DB::table('groups')->whereIn('niplama', $niplamas)->get(['niplama', 'grup']);
+                foreach ($groupsRows as $gr) {
+                    $groupsByNip[$gr->niplama][] = $gr->grup;
+                }
+            }
+
+            $rows = $pegawais->getCollection()->map(function ($p) use ($petugasPerUser, $groupsByNip) {
                 return [
                     'user'    => $p,
                     'jabatan' => $p->nm_jabatan ?: 'Pegawai BPS',
-                    'tims'    => DB::table('groups')->where('niplama', $p->niplama)->pluck('grup')->all(),
+                    'tims'    => $groupsByNip[$p->niplama] ?? [],
                     'grups'   => $petugasPerUser->get($p->id, collect()),
                     'sudah'   => $petugasPerUser->has($p->id),
                 ];
@@ -117,7 +122,41 @@ class SimpatiPetugasController extends Controller
                 });
             }
 
-            $petugasList = $query->orderBy('is_aktif', 'desc')->orderBy('nama')->paginate(15)->withQueryString();
+            $todayDuties = collect();
+            if ($tab === 'pst') {
+                $query->orderByRaw('CASE WHEN kelompok IS NULL THEN 99 ELSE kelompok END ASC')
+                      ->orderBy('urutan', 'asc')
+                      ->orderBy('nama', 'asc');
+                $perPage = (int) $request->query('per_page', 15);
+                if ($perPage <= 0) $perPage = 15;
+
+                if (Schema::hasTable('jadwal_layanans')) {
+                    $todayDuties = DB::table('jadwal_layanans')
+                        ->where('tanggal', now()->toDateString())
+                        ->where('grup', 'pst')
+                        ->get()
+                        ->keyBy(function($j) {
+                            return $j->user_id ?: ($j->niplama ?: $j->nama);
+                        });
+                }
+            } else {
+                $query->orderBy('is_aktif', 'desc')->orderBy('nama');
+                $perPage = (int) $request->query('per_page', 15);
+                if ($perPage <= 0) $perPage = 15;
+            }
+
+            $petugasList = $query->paginate($perPage)->withQueryString();
+            if ($tab === 'pst' && $petugasList->isEmpty() && class_exists(\App\Support\PstRotationHelper::class)) {
+                $all53 = collect(\App\Support\PstRotationHelper::getAll53Officers());
+                $currentPage = \Illuminate\Pagination\Paginator::resolveCurrentPage();
+                $petugasList = new \Illuminate\Pagination\LengthAwarePaginator(
+                    $all53->forPage($currentPage, $perPage)->values(),
+                    $all53->count(),
+                    $perPage,
+                    $currentPage,
+                    ['path' => $request->url(), 'query' => $request->query()]
+                );
+            }
             $pagination  = $petugasList;
             $rows        = collect();
         }
@@ -137,6 +176,7 @@ class SimpatiPetugasController extends Controller
             'pagination'    => $pagination,
             'totalStaff'    => $tab === 'semua' ? User::bpsStaff()->count() : 0,
             'jumlahBelum'   => $tab === 'semua' ? $jumlahBelum : 0,
+            'todayDuties'   => $todayDuties ?? collect(),
         ]);
     }
 
@@ -146,12 +186,16 @@ class SimpatiPetugasController extends Controller
 
         $grups = array_keys(SimpatiRoles::GRUPS);
         $request->validate([
-            'grup'    => 'required|in:' . implode(',', $grups),
-            'user_id' => 'required_without:nama|nullable|integer|exists:users,id',
-            'nama'    => 'required_without:user_id|nullable|string|max:200',
-            'niplama' => 'nullable|string|max:15',
-            'no_wa'   => 'nullable|string|max:30',
-            'catatan' => 'nullable|string|max:500',
+            'grup'             => 'required|in:' . implode(',', $grups),
+            'user_id'          => 'required_without:nama|nullable|integer|exists:users,id',
+            'nama'             => 'required_without:user_id|nullable|string|max:200',
+            'panggilan'        => 'nullable|string|max:50',
+            'niplama'          => 'nullable|string|max:15',
+            'kategori_petugas' => 'nullable|string|max:30',
+            'kelompok'         => 'nullable|integer|min:1|max:99',
+            'urutan'           => 'nullable|integer|min:1|max:99',
+            'no_wa'            => 'nullable|string|max:30',
+            'catatan'          => 'nullable|string|max:500',
         ]);
 
         $grup = $request->input('grup');
@@ -182,6 +226,13 @@ class SimpatiPetugasController extends Controller
             $model->niplama = $request->input('niplama');
         }
 
+        $model->panggilan        = $request->input('panggilan') ?: ($model->nama ? explode(' ', trim($model->nama))[0] : null);
+        $model->kategori_petugas = $request->input('kategori_petugas', ($grup === 'pst' ? 'petugas' : $grup));
+        $model->kelompok         = $request->filled('kelompok') ? (int) $request->input('kelompok') : null;
+        $model->urutan           = $request->filled('urutan') ? (int) $request->input('urutan') : ($model->kategori_petugas === 'frontliner' ? 1 : 2);
+        if ($request->filled('image_path')) {
+            $model->image_path = $request->input('image_path');
+        }
         $model->is_aktif = true;
         $model->no_wa    = $request->input('no_wa');
         $model->catatan  = $request->input('catatan');
@@ -198,10 +249,15 @@ class SimpatiPetugasController extends Controller
         $this->authorizeGrup($user, $model->grup);
 
         $request->validate([
-            'grup'     => 'sometimes|in:' . implode(',', array_keys(SimpatiRoles::GRUPS)),
-            'is_aktif' => 'nullable|in:0,1',
-            'no_wa'    => 'nullable|string|max:30',
-            'catatan'  => 'nullable|string|max:500',
+            'grup'             => 'sometimes|in:' . implode(',', array_keys(SimpatiRoles::GRUPS)),
+            'nama'             => 'nullable|string|max:200',
+            'panggilan'        => 'nullable|string|max:50',
+            'kategori_petugas' => 'nullable|string|max:30',
+            'kelompok'         => 'nullable|integer|min:1|max:99',
+            'urutan'           => 'nullable|integer|min:1|max:99',
+            'is_aktif'         => 'nullable|in:0,1',
+            'no_wa'            => 'nullable|string|max:30',
+            'catatan'          => 'nullable|string|max:500',
         ]);
 
         if ($request->filled('grup') && $request->input('grup') !== $model->grup) {
@@ -210,6 +266,26 @@ class SimpatiPetugasController extends Controller
                 return $this->backWithError($request, $model->nama . ' sudah terdaftar di grup tersebut.');
             }
             $model->grup = $request->input('grup');
+        }
+
+        if ($request->filled('nama')) {
+            $model->nama = trim($request->input('nama'));
+        }
+
+        if ($request->has('panggilan')) {
+            $model->panggilan = $request->input('panggilan');
+        }
+
+        if ($request->has('kategori_petugas')) {
+            $model->kategori_petugas = $request->input('kategori_petugas');
+        }
+
+        if ($request->has('kelompok')) {
+            $model->kelompok = $request->filled('kelompok') ? (int) $request->input('kelompok') : null;
+        }
+
+        if ($request->has('urutan')) {
+            $model->urutan = $request->filled('urutan') ? (int) $request->input('urutan') : 2;
         }
 
         if ($request->has('is_aktif')) {
@@ -227,6 +303,26 @@ class SimpatiPetugasController extends Controller
         $model->save();
 
         return $this->backWithSuccess($request, 'Data petugas ' . $model->nama . ' berhasil diperbarui.');
+    }
+
+    public function bulkDestroy(Request $request)
+    {
+        $user = $this->authorizeSimpati();
+        $ids = $request->input('ids', []);
+        if (empty($ids) || !is_array($ids)) {
+            return $this->backWithError($request, 'Tidak ada petugas yang dipilih untuk dihapus.');
+        }
+
+        $deleted = 0;
+        foreach ($ids as $id) {
+            $model = PetugasLayanan::find($id);
+            if ($model && SimpatiRoles::canManageGrup($user, $model->grup)) {
+                $model->delete();
+                $deleted++;
+            }
+        }
+
+        return $this->backWithSuccess($request, $deleted . ' data petugas berhasil dihapus dari database.');
     }
 
     public function destroy(Request $request, $id)
@@ -285,7 +381,9 @@ class SimpatiPetugasController extends Controller
 
     protected function tabCounts(): array
     {
-        $counts = ['semua' => User::bpsStaff()->count()];
+        $counts = [
+            'semua' => Schema::hasTable('users') ? User::bpsStaff()->count() : 0,
+        ];
 
         if (!Schema::hasTable('petugas_layanans')) {
             foreach (array_keys(SimpatiRoles::GRUPS) as $grup) {
@@ -295,8 +393,14 @@ class SimpatiPetugasController extends Controller
             return $counts;
         }
 
+        $rawCounts = PetugasLayanan::aktif()
+            ->select('grup', DB::raw('count(*) as total'))
+            ->groupBy('grup')
+            ->pluck('total', 'grup')
+            ->toArray();
+
         foreach (array_keys(SimpatiRoles::GRUPS) as $grup) {
-            $counts[$grup] = PetugasLayanan::grup($grup)->aktif()->count();
+            $counts[$grup] = $rawCounts[$grup] ?? 0;
         }
 
         return $counts;
@@ -304,7 +408,7 @@ class SimpatiPetugasController extends Controller
 
     protected function authorizeSimpati()
     {
-        $user = Auth::user();
+        $user = \App\Support\SsoAuth::user();
         abort_unless($user && $user->canAccessSimpati(), 403, 'Akses terbatas! Halaman ini hanya untuk Administrator, Ketua Tim/PJ, dan role admin SIMPATI.');
 
         return $user;

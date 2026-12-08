@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="stylesheet" href="{{ asset('build/assets/app-Bv9IVi4G.css') }}">
 
     <style>
         body {
@@ -149,7 +150,7 @@
 
                 <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] text-left leading-relaxed mt-2 flex items-start gap-2">
                     <svg class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    <span><strong>Tips Akses HP:</strong> Pastikan ponsel terhubung ke jaringan Wi-Fi yang sama ({{ gethostbyname(gethostname()) }}). Jika kamera ponsel tidak langsung mengarahkan, salin atau ketik alamat link biru di atas di browser ponsel (Chrome/Safari).</span>
+                    <span><strong>Tips Akses HP:</strong> Pastikan ponsel terhubung ke internet (paket data seluler 4G/5G atau Wi-Fi). Jika kamera ponsel tidak langsung mengarahkan, salin atau ketik alamat link biru di atas di browser ponsel (Chrome/Safari).</span>
                 </div>
             </div>
         </div>

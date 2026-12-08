@@ -137,8 +137,8 @@ class BookingRuanganController extends Controller
         ];
 
         // 9. Notifikasi
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         return view('booking_ruangan.index', compact(
             'venues',
@@ -164,7 +164,7 @@ class BookingRuanganController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'nama_acara'        => 'required|string|max:255',
             'penyelenggara'     => 'required|string|max:255',
             'jumlah_peserta'    => 'nullable|integer|min:1',
@@ -190,6 +190,14 @@ class BookingRuanganController extends Controller
             'end_time.after'          => 'Jam selesai harus setelah jam mulai.',
         ]);
 
+        if ($validator->fails()) {
+            $firstError = $validator->errors()->first();
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'error' => $firstError], 422);
+            }
+            return back()->withErrors($validator)->withInput()->with('error', $firstError);
+        }
+
         $venueId = $request->venue_id ?: null;
         $zoomAccount = $request->zoom_account ?: 'none';
 
@@ -203,19 +211,35 @@ class BookingRuanganController extends Controller
 
         // Validasi kebutuhan ruangan/zoom berdasarkan tipe pertemuan
         if ($request->tipe_pertemuan === 'offline' && !$venueId) {
-            return back()->withInput()->with('error', 'Silakan pilih Ruangan Rapat fisik untuk pertemuan Offline.');
+            $msg = 'Silakan pilih Ruangan Rapat fisik untuk pertemuan Offline.';
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'error' => $msg], 422);
+            }
+            return back()->withInput()->with('error', $msg);
         }
 
         if ($request->tipe_pertemuan === 'online' && $zoomAccount === 'none') {
-            return back()->withInput()->with('error', 'Silakan pilih Akun Zoom atau masukkan link Zoom untuk pertemuan Online.');
+            $msg = 'Silakan pilih Akun Zoom atau masukkan link Zoom untuk pertemuan Online.';
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'error' => $msg], 422);
+            }
+            return back()->withInput()->with('error', $msg);
         }
 
         if ($request->tipe_pertemuan === 'hybrid') {
             if (!$venueId) {
-                return back()->withInput()->with('error', 'Pertemuan Hybrid memerlukan pemilihan Ruangan Rapat fisik.');
+                $msg = 'Pertemuan Hybrid memerlukan pemilihan Ruangan Rapat fisik.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'error' => $msg], 422);
+                }
+                return back()->withInput()->with('error', $msg);
             }
             if ($zoomAccount === 'none') {
-                return back()->withInput()->with('error', 'Pertemuan Hybrid memerlukan Akun Zoom atau link meeting.');
+                $msg = 'Pertemuan Hybrid memerlukan Akun Zoom atau link meeting.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'error' => $msg], 422);
+                }
+                return back()->withInput()->with('error', $msg);
             }
         }
 
@@ -229,8 +253,11 @@ class BookingRuanganController extends Controller
         );
 
         if (!empty($conflicts)) {
-            $errMsg = implode(' ', $conflicts);
-            return back()->withInput()->with('error', 'Bentrok Jadwal Terdeteksi! ' . $errMsg);
+            $errMsg = 'Bentrok Jadwal Terdeteksi! ' . implode(' ', $conflicts);
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['success' => false, 'error' => $errMsg], 422);
+            }
+            return back()->withInput()->with('error', $errMsg);
         }
 
         // Nama Ruangan
@@ -262,30 +289,42 @@ class BookingRuanganController extends Controller
         }
         $sofaDepan = $request->input('sofa_depan', 'tanpa');
 
-        // Validasi Matriks Kapasitas Ruangan x Layout x Sofa (grandfathered).
-        // Hanya berlaku bila venue memiliki baris matriks; booking lama
-        // (layout NULL / venue tanpa matriks) dilewati agar tidak error.
+        // Validasi Matriks Kapasitas Ruangan x Layout x Sofa (dengan fallback aman agar booking tidak macet)
         $sofaConfig = $request->input('sofa_config', RoomCapacity::SOFA_TANPA);
-        // Fallback sinkron: bila hanya sofa_depan dikirim (form remote lama), petakan ke sofa_config
         if (!$request->filled('sofa_config') && $request->filled('sofa_depan')) {
             $sofaConfig = ($sofaDepan === 'dengan') ? RoomCapacity::SOFA_DENGAN : RoomCapacity::SOFA_TANPA;
         }
-        $capacityInfo = null;
-        if ($venueId && RoomCapacity::where('venue_id', $venueId)->exists()) {
-            if (!in_array($layoutMeja, RoomCapacity::LAYOUTS, true)) {
-                return back()->withInput()->with('error', 'Layout "' . $layoutMeja . '" tidak tersedia untuk ' . ($namaRuangan ?: 'ruangan ini') . '. Pilihan yang tersedia: ' . implode(', ', RoomCapacity::LAYOUTS) . '.');
-            }
+
+        if ($venueId && class_exists(RoomCapacity::class) && \Illuminate\Support\Facades\Schema::hasTable('room_capacities')) {
             $capacityInfo = RoomCapacity::lookup($venueId, $layoutMeja, $sofaConfig);
-            if (!$capacityInfo['found']) {
-                return back()->withInput()->with('error', 'Konfigurasi kapasitas untuk ' . ($namaRuangan ?: 'ruangan ini') . ' – ' . $layoutMeja . ' belum tersedia.');
-            }
-            $sofaLabel = $sofaConfig === RoomCapacity::SOFA_DENGAN ? 'dengan sofa' : 'tanpa sofa';
-            if ($sofaConfig === RoomCapacity::SOFA_DENGAN && !$capacityInfo['available']) {
-                return back()->withInput()->with('error', $layoutMeja . ' di ' . ($namaRuangan ?: 'ruangan ini') . ' tidak tersedia dengan sofa depan panggung. Silakan pilih tanpa sofa.');
-            }
-            $jumlahPesertaInput = $request->input('jumlah_peserta');
-            if (!is_null($jumlahPesertaInput) && $jumlahPesertaInput !== '' && !is_null($capacityInfo['capacity']) && (int) $jumlahPesertaInput > $capacityInfo['capacity']) {
-                return back()->withInput()->with('error', 'Jumlah peserta (' . (int) $jumlahPesertaInput . ') melebihi kapasitas ' . ($namaRuangan ?: 'ruangan') . ' – ' . $layoutMeja . ' ' . $sofaLabel . ' (maks ' . $capacityInfo['capacity'] . ' orang).');
+            if ($capacityInfo && $capacityInfo['found']) {
+                $sofaLabel = $sofaConfig === RoomCapacity::SOFA_DENGAN ? 'dengan sofa' : 'tanpa sofa';
+                if ($sofaConfig === RoomCapacity::SOFA_DENGAN && !$capacityInfo['available']) {
+                    $msg = $layoutMeja . ' di ' . ($namaRuangan ?: 'ruangan ini') . ' tidak tersedia dengan sofa depan panggung. Silakan pilih tanpa sofa.';
+                    if ($request->ajax() || $request->wantsJson()) {
+                        return response()->json(['success' => false, 'error' => $msg], 422);
+                    }
+                    return back()->withInput()->with('error', $msg);
+                }
+                $jumlahPesertaInput = $request->input('jumlah_peserta');
+                if (!is_null($jumlahPesertaInput) && $jumlahPesertaInput !== '' && !is_null($capacityInfo['capacity']) && (int) $jumlahPesertaInput > $capacityInfo['capacity']) {
+                    $msg = 'Jumlah peserta (' . (int) $jumlahPesertaInput . ') melebihi kapasitas ' . ($namaRuangan ?: 'ruangan') . ' – ' . $layoutMeja . ' ' . $sofaLabel . ' (maks ' . $capacityInfo['capacity'] . ' orang).';
+                    if ($request->ajax() || $request->wantsJson()) {
+                        return response()->json(['success' => false, 'error' => $msg], 422);
+                    }
+                    return back()->withInput()->with('error', $msg);
+                }
+            } else {
+                // Fallback kapasitas default ruangan jika layout spesifik belum di-entri di matriks
+                $maxCap = $venue ? ($venue->capacity ?: 100) : 100;
+                $jumlahPesertaInput = $request->input('jumlah_peserta');
+                if (!is_null($jumlahPesertaInput) && $jumlahPesertaInput !== '' && (int) $jumlahPesertaInput > $maxCap) {
+                    $msg = 'Jumlah peserta (' . (int) $jumlahPesertaInput . ') melebihi kapasitas ' . ($namaRuangan ?: 'ruangan ini') . ' (maks ' . $maxCap . ' orang).';
+                    if ($request->ajax() || $request->wantsJson()) {
+                        return response()->json(['success' => false, 'error' => $msg], 422);
+                    }
+                    return back()->withInput()->with('error', $msg);
+                }
             }
         }
 
@@ -365,7 +404,7 @@ class BookingRuanganController extends Controller
             'end_time'         => $request->end_time,
             'status'           => 'Disetujui',
             'keterangan'       => $request->keterangan,
-            'created_by'       => Auth::id(),
+            'created_by'       => \App\Support\SsoAuth::id(),
         ]);
 
         // 2. Jika terhubung dengan Task/Rapat, perbarui detail tempat di tabel Task
@@ -428,13 +467,13 @@ class BookingRuanganController extends Controller
         }
 
         // Notifikasi ke pemohon pemesanan ruangan
-        if (Auth::check()) {
+        if (\App\Support\SsoAuth::check()) {
             try {
                 DB::table('notifications')->insert([
                     'id'              => (string) \Illuminate\Support\Str::uuid(),
                     'type'            => 'App\Notifications\BookingRuanganSuccessNotification',
                     'notifiable_type' => 'App\User',
-                    'notifiable_id'   => Auth::id(),
+                    'notifiable_id'   => \App\Support\SsoAuth::id(),
                     'data'            => json_encode([
                         'judul' => 'Pemesanan Ruangan Berhasil',
                         'pesan' => 'Reservasi ruangan "' . $namaRuangan . '" untuk acara "' . $request->nama_acara . '" pada tanggal ' . date('d M Y', strtotime($request->booking_date)) . ' (pukul ' . $request->start_time . ' - ' . $request->end_time . ' WITA) telah berhasil dikonfirmasi.',
@@ -446,8 +485,18 @@ class BookingRuanganController extends Controller
             } catch (\Exception $e) {}
         }
 
-        return redirect()->route('booking-ruangan.index', ['date' => $request->booking_date])
-            ->with('success', 'Reservasi ruangan & akun Zoom untuk "' . $request->nama_acara . '" berhasil dikonfirmasi!');
+        $redirectUrl = route('booking-ruangan.index', ['date' => $request->booking_date], false);
+        $successMsg = 'Reservasi ruangan & akun Zoom untuk "' . $request->nama_acara . '" berhasil dikonfirmasi!';
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'success'  => true,
+                'redirect' => $redirectUrl,
+                'message'  => $successMsg,
+            ]);
+        }
+
+        return redirect($redirectUrl)->with('success', $successMsg);
     }
 
     /**
@@ -455,43 +504,142 @@ class BookingRuanganController extends Controller
      */
     public function destroy($id)
     {
-        $booking = RoomBooking::findOrFail($id);
+        try {
+            $booking = RoomBooking::find($id);
 
-        if ($booking->task_id) {
-            $task = Task::find($booking->task_id);
-            if ($task) {
-                $task->status_ruangan = 'Dibatalkan';
-                $task->save();
+            if (!$booking) {
+                if (request()->ajax() || request()->wantsJson()) {
+                    return response()->json([
+                        'success'  => false,
+                        'message'  => 'Data reservasi ruangan tidak ditemukan atau sudah dihapus sebelumnya.',
+                        'redirect' => route('booking-ruangan.index', [], false),
+                    ], 404);
+                }
+                return redirect()->back()->with('error', 'Data reservasi ruangan tidak ditemukan atau sudah dihapus sebelumnya.');
             }
-        }
 
-        // Kirim Notifikasi kepada Pemohon / Pembuat Booking jika booking dibatalkan / ditolak
-        $targetUserId = $booking->created_by;
-        if (!$targetUserId && $booking->task_id && isset($task)) {
-            $targetUserId = $task->id_user ?? null;
-        }
+            $user = \App\Support\SsoAuth::user();
+            $isOwner = $user && ((int)$booking->created_by === (int)$user->id);
+            $hasVenue = !empty($booking->venue_id);
+            $hasZoom  = !empty($booking->zoom_account) && $booking->zoom_account !== 'none';
+            $canDelete = $isOwner
+                || ($user && \App\Support\SimpatiRoles::isSuperAdmin($user))
+                || ($user && $hasVenue && \App\Support\SimpatiRoles::canManageRuangan($user))
+                || ($user && $hasZoom && \App\Support\SimpatiRoles::canManageZoom($user));
 
-        if ($targetUserId) {
-            \Illuminate\Support\Facades\DB::table('notifications')->insert([
-                'id'              => (string) \Illuminate\Support\Str::uuid(),
-                'type'            => 'App\Notifications\BookingRuanganDitolakNotification',
-                'notifiable_type' => 'App\User',
-                'notifiable_id'   => $targetUserId,
-                'data'            => json_encode([
-                    'judul'   => 'Booking Ruangan Dibatalkan / Ditolak',
-                    'pesan'   => 'Pengajuan booking ruangan untuk acara "' . $booking->nama_acara . '" pada tanggal ' . \Carbon\Carbon::parse($booking->booking_date)->translatedFormat('d F Y') . ' telah dibatalkan atau ditolak.',
-                    'url'     => '/booking-ruangan',
-                    'status'  => 'Dibatalkan',
-                ]),
-                'read_at'         => null,
-                'created_at'      => now(),
-                'updated_at'      => now(),
+            if (!$canDelete) {
+                $denyMsg = $hasVenue && !$hasZoom
+                    ? 'Akses ditolak: Pembatalan booking ruangan fisik hanya dapat dilakukan oleh pemohon, Admin Ruangan, atau Super Admin.'
+                    : ($hasZoom && !$hasVenue
+                        ? 'Akses ditolak: Pembatalan booking Zoom hanya dapat dilakukan oleh pemohon, Admin Zoom, atau Super Admin.'
+                        : 'Akses ditolak: Anda tidak berwenang membatalkan booking ini.');
+                if (request()->ajax() || request()->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => $denyMsg], 403);
+                }
+                return redirect()->back()->with('error', $denyMsg);
+            }
+
+            $namaAcara = $booking->nama_acara ?? 'Kegiatan';
+            $tanggalAcara = '-';
+            try {
+                if (!empty($booking->booking_date)) {
+                    $tanggalAcara = \Carbon\Carbon::parse($booking->booking_date)->translatedFormat('d F Y');
+                }
+            } catch (\Throwable $e) {}
+
+            $targetUserId = $booking->created_by;
+
+            // 1. Update status_ruangan pada Task terkait jika ada
+            if (!empty($booking->task_id)) {
+                try {
+                    $task = Task::find($booking->task_id);
+                    if ($task) {
+                        $task->status_ruangan = 'Dibatalkan';
+                        $task->save();
+                        if (!$targetUserId) {
+                            $targetUserId = $task->id_user ?? null;
+                        }
+                    }
+                } catch (\Throwable $tErr) {
+                    \Illuminate\Support\Facades\Log::warning('Gagal update task status_ruangan: ' . $tErr->getMessage());
+                }
+            }
+
+            // 2. Kirim Notifikasi kepada Pemohon dan User yang melakukan pembatalan
+            $recipients = array_filter(array_unique([$targetUserId, \App\Support\SsoAuth::id()]));
+
+            foreach ($recipients as $uid) {
+                try {
+                    \Illuminate\Support\Facades\DB::table('notifications')->insert([
+                        'id'              => (string) \Illuminate\Support\Str::uuid(),
+                        'type'            => 'App\Notifications\BookingRuanganDitolakNotification',
+                        'notifiable_type' => 'App\User',
+                        'notifiable_id'   => $uid,
+                        'data'            => json_encode([
+                            'judul'   => 'Booking Ruangan Dibatalkan',
+                            'pesan'   => 'Reservasi ruangan untuk acara "' . $namaAcara . '" pada tanggal ' . $tanggalAcara . ' telah berhasil dibatalkan.',
+                            'url'     => '/booking-ruangan',
+                            'status'  => 'Dibatalkan',
+                        ]),
+                        'read_at'         => null,
+                        'created_at'      => now(),
+                        'updated_at'      => now(),
+                    ]);
+                } catch (\Throwable $nErr) {
+                    \Illuminate\Support\Facades\Log::warning('Gagal insert notifikasi pembatalan booking: ' . $nErr->getMessage());
+                }
+            }
+
+            // 3. Hapus data booking dari database
+            $booking->delete();
+
+            if (request()->ajax() || request()->wantsJson()) {
+                return response()->json([
+                    'success'  => true,
+                    'message'  => 'Jadwal booking ruangan "' . $namaAcara . '" berhasil dihapus.',
+                    'redirect' => route('booking-ruangan.index', [], false),
+                ]);
+            }
+
+            return redirect()->back()->with('success', 'Jadwal booking ruangan "' . $namaAcara . '" berhasil dihapus.');
+
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Error saat menghapus booking ruangan: ' . $e->getMessage(), [
+                'id'    => $id,
+                'trace' => $e->getTraceAsString(),
             ]);
+
+            // Buat notifikasi error jika user sedang login
+            if (\App\Support\SsoAuth::check()) {
+                try {
+                    \Illuminate\Support\Facades\DB::table('notifications')->insert([
+                        'id'              => (string) \Illuminate\Support\Str::uuid(),
+                        'type'            => 'App\Notifications\BookingRuanganDitolakNotification',
+                        'notifiable_type' => 'App\User',
+                        'notifiable_id'   => \App\Support\SsoAuth::id(),
+                        'data'            => json_encode([
+                            'judul'   => 'Gagal Membatalkan Booking Ruangan',
+                            'pesan'   => 'Terjadi kendala sistem saat membatalkan booking: ' . $e->getMessage(),
+                            'url'     => '/booking-ruangan',
+                            'status'  => 'Gagal',
+                        ]),
+                        'read_at'         => null,
+                        'created_at'      => now(),
+                        'updated_at'      => now(),
+                    ]);
+                } catch (\Throwable $nErr) {}
+            }
+
+            if (request()->ajax() || request()->wantsJson()) {
+                return response()->json([
+                    'success'  => false,
+                    'message'  => 'Terjadi kendala saat membatalkan booking ruangan: ' . $e->getMessage(),
+                    'redirect' => route('booking-ruangan.index', [], false),
+                ], 500);
+            }
+
+            return redirect(route('booking-ruangan.index', [], false))->with('error', 'Terjadi kesalahan saat membatalkan booking ruangan: ' . $e->getMessage());
         }
-
-        $booking->delete();
-
-        return back()->with('success', 'Booking ruangan berhasil dibatalkan dan notifikasi telah dikirimkan ke pemohon.');
     }
 
     /**

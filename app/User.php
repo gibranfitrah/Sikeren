@@ -74,6 +74,16 @@ class User extends Authenticatable
             return 'Administrator';
         }
 
+        // 1b. Prioritaskan jabatan resmi langsung dari Session SSO BPS jika tersedia
+        if (!empty($this->attributes['sso_jabatan'])) {
+            return trim((string) $this->attributes['sso_jabatan']);
+        }
+        $sessionJabatan = session('sso_user.jabatan');
+        $sessionNip = session('sso_user.nip');
+        if (!empty($sessionJabatan) && !empty($sessionNip) && trim((string) $this->niplama) === trim((string) $sessionNip)) {
+            return trim((string) $sessionJabatan);
+        }
+
         // 2. Check Jabatan resmi AKTIF from users_jabatan (misal: Kepala BPS Provinsi, Kepala Bagian Umum, Statistisi Ahli Madya, dll)
         $jabatan = \DB::table('users_jabatan')
             ->where('id_users', $this->id)
@@ -167,8 +177,112 @@ class User extends Authenticatable
                str_contains($role, 'pimpinan');
     }
 
+    /**
+     * Cek apakah akun adalah Kepala BPS (termasuk Akun Pak Hadi / NIP 340012043 / grup Kepala BPS).
+     */
+    public function isKepalaBps(): bool
+    {
+        $testRole = \App\Support\SimpatiRoles::activeTestRole($this);
+        if ($testRole !== null) {
+            return $testRole === 'kepala_bps';
+        }
+        if ($this->isAdmin()) {
+            return false;
+        }
+        $nip = trim((string)($this->niplama ?? ''));
+        $nama = strtolower(trim((string)($this->nama_lengkap ?? '')));
+        $role = strtolower(trim((string)($this->role_label ?? '')));
+
+        if (in_array($nip, ['340013332', '340012043'], true)) {
+            return true;
+        }
+        if (str_contains($role, 'kepala bps')) {
+            return true;
+        }
+        if ($nip !== '' && \DB::table('groups')->where('niplama', $nip)->where('grup', 'like', '%Kepala BPS%')->exists()) {
+            return true;
+        }
+        if (str_contains($nama, 'hadi susanto') || str_contains($nama, 'pak hadi')) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Cek apakah akun adalah Pegawai Ahli Madya.
+     */
+    public function isPegawaiMadya(): bool
+    {
+        $testRole = \App\Support\SimpatiRoles::activeTestRole($this);
+        if ($testRole !== null) {
+            return $testRole === 'madya';
+        }
+        if ($this->isAdmin() || $this->isKepalaBps()) {
+            return false;
+        }
+        $role = strtolower(trim((string)($this->role_label ?? '')));
+        if (str_contains($role, 'madya')) {
+            return true;
+        }
+        $nip = trim((string)($this->niplama ?? ''));
+        if ($nip !== '' && \DB::table('groups')->where('niplama', $nip)->where('grup', 'like', '%Madya%')->exists()) {
+            return true;
+        }
+        $latestJabatan = \DB::table('users_jabatan')
+            ->where('id_users', $this->id)
+            ->where('is_active', 1)
+            ->orderBy('id', 'desc')
+            ->value('nm_jabatan');
+        return !empty($latestJabatan) && str_contains(strtolower((string)$latestJabatan), 'madya');
+    }
+
+    /**
+     * Tingkat hak akses Agenda BPS:
+     * super_admin | kepala_bps | madya | pj | anggota
+     */
+    public function getAgendaAccessLevel(): string
+    {
+        $testRole = \App\Support\SimpatiRoles::activeTestRole($this);
+        if ($testRole !== null) {
+            if (in_array($testRole, ['super_admin', 'kepala_bps', 'madya', 'pj', 'anggota'], true)) {
+                return $testRole;
+            }
+            return 'anggota';
+        }
+
+        if (\App\Support\SimpatiRoles::isSuperAdmin($this)) {
+            return 'super_admin';
+        }
+        if ($this->isKepalaBps()) {
+            return 'kepala_bps';
+        }
+        if ($this->isPegawaiMadya()) {
+            return 'madya';
+        }
+        if ($this->isKetuaTimOrPj()) {
+            return 'pj';
+        }
+        return 'anggota';
+    }
+
+    public function getAgendaAccessLabel(): string
+    {
+        return match ($this->getAgendaAccessLevel()) {
+            'super_admin' => 'Super Admin (Semua Agenda BPS)',
+            'kepala_bps'  => 'Kepala BPS (Semua Agenda Madya, PJ & Anggota)',
+            'madya'       => 'Pegawai Madya (Agenda Kepala BPS, PJ & Anggota)',
+            'pj'          => 'Penanggung Jawab / PJ (Jadwal Anda & Anggota Tim)',
+            default       => 'Anggota (Jadwal Anda & Info PJ Penunjuk)',
+        };
+    }
+
     public function isAdminPst()
     {
+        $testRole = \App\Support\SimpatiRoles::activeTestRole($this);
+        if ($testRole !== null) {
+            return in_array($testRole, ['super_admin', 'admin_pst'], true);
+        }
+
         if ($this->isAdmin()) {
             return true;
         }
@@ -192,21 +306,45 @@ class User extends Authenticatable
             ->values();
     }
 
-    public function isAdmin()
+    public function isRawAdmin(): bool
     {
         $username = strtolower(trim($this->username ?? ''));
         $email    = strtolower(trim($this->email ?? ''));
         $nama     = strtolower(trim($this->nama_lengkap ?? ''));
 
-        return $username === 'admin' ||
-               str_contains($email, 'admin') ||
-               $nama === 'administrator' ||
-               (isset($this->level) && strtolower($this->level) === 'admin') ||
-               $this->role_label === 'Administrator';
+        if (
+            $username === 'admin' ||
+            str_contains($email, 'admin') ||
+            $nama === 'administrator' ||
+            (isset($this->level) && strtolower($this->level) === 'admin')
+        ) {
+            return true;
+        }
+
+        try {
+            return $this->role_label === 'Administrator';
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    public function isAdmin()
+    {
+        $testRole = \App\Support\SimpatiRoles::activeTestRole($this);
+        if ($testRole !== null) {
+            return $testRole === 'super_admin';
+        }
+
+        return $this->isRawAdmin();
     }
 
     public function isKetuaTimOrPj()
     {
+        $testRole = \App\Support\SimpatiRoles::activeTestRole($this);
+        if ($testRole !== null) {
+            return in_array($testRole, ['kepala_bps', 'madya', 'pj'], true);
+        }
+
         // Admin adalah Superuser/Sistem dan BUKAN Pegawai BPS yang dapat dijadikan PJ/Ketua Tim
         if ($this->isAdmin()) {
             return false;
@@ -283,6 +421,12 @@ class User extends Authenticatable
 
     public function canAccessSimpati()
     {
+        $testRole = \App\Support\SimpatiRoles::activeTestRole($this);
+        if ($testRole !== null) {
+            return in_array($testRole, \App\Support\SimpatiRoles::ALL, true)
+                || in_array($testRole, ['kepala_bps', 'madya', 'pj'], true);
+        }
+
         if ($this->isAdmin() || $this->isKetuaTimOrPj()) {
             return true;
         }
@@ -301,9 +445,17 @@ class User extends Authenticatable
      */
     public function scopeBpsStaff($query)
     {
-        return $query->where('username', '!=', 'admin')
-                     ->where('nama_lengkap', '!=', 'Administrator')
-                     ->where('email', 'not like', '%admin%');
+        return $query->whereNotNull('nama_lengkap')
+                     ->where('nama_lengkap', '!=', '')
+                     ->where(function ($q) {
+                         $q->whereNull('username')->orWhere('username', '!=', 'admin');
+                     })
+                     ->where(function ($q) {
+                         $q->whereNull('nama_lengkap')->orWhere('nama_lengkap', '!=', 'Administrator');
+                     })
+                     ->where(function ($q) {
+                         $q->whereNull('email')->orWhere('email', 'not like', '%admin%');
+                     });
     }
 
     /**
@@ -346,10 +498,77 @@ class User extends Authenticatable
         $clean = explode(',', $this->nama_lengkap ?? '')[0];
         $clean = preg_replace('/^(Dr\.|Drs\.|Ir\.|Prof\.|H\.|Hj\.)\s+/i', '', trim($clean));
         $slug = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $clean));
-        if (empty($slug) && !empty($this->username)) {
+        if (empty($slug) && !empty($this->username) && !preg_match('/\.(jpg|jpeg|png|gif)$/i', $this->username)) {
             $slug = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $this->username));
         }
         return $slug ?: 'user';
+    }
+
+    /**
+     * Mendapatkan semua variasi slug nama/username/nip yang sah untuk pola password default ("nama + 123" atau NIP)
+     */
+    public function getAllValidPasswordSlugs()
+    {
+        $slugs = [];
+
+        // 1. Slug nama lengkap tanpa gelar
+        $defaultSlug = $this->getDefaultPasswordSlug();
+        if (!empty($defaultSlug)) {
+            $slugs[] = $defaultSlug;
+        }
+
+        // 2. Setiap kata dari nama lengkap (misal: "Suci", "Safitriani" -> "suci", "safitriani")
+        $clean = explode(',', $this->nama_lengkap ?? '')[0];
+        $clean = preg_replace('/^(Dr\.|Drs\.|Ir\.|Prof\.|H\.|Hj\.)\s+/i', '', trim($clean));
+        $words = preg_split('/[\s,\.\-_]+/', $clean);
+        $words = array_filter($words, fn($w) => strlen(trim($w)) >= 2);
+        $cleanWords = [];
+        foreach ($words as $w) {
+            $wClean = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $w));
+            if (strlen($wClean) >= 2) {
+                $slugs[] = $wClean;
+                $cleanWords[] = $wClean;
+            }
+        }
+
+        // 3. Kombinasi kata berurutan (misal: "la ode" -> "laode", "wa ode" -> "waode", "dyah ayu" -> "dyahayu")
+        if (count($cleanWords) >= 2) {
+            $slugs[] = $cleanWords[0] . $cleanWords[1];
+            if (count($cleanWords) >= 3) {
+                $slugs[] = $cleanWords[0] . $cleanWords[1] . $cleanWords[2];
+            }
+        }
+
+        // 4. Username (kecuali jika nama file gambar seperti .jpg/.png)
+        $username = $this->username ?? '';
+        if (!empty($username) && !preg_match('/\.(jpg|jpeg|png|gif)$/i', $username)) {
+            $uSlug = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $username));
+            if (!empty($uSlug)) {
+                $slugs[] = $uSlug;
+            }
+        }
+
+        // 5. Email prefix sebelum '@'
+        $email = $this->email ?? '';
+        if (!empty($email)) {
+            $ePart = explode('@', $email)[0];
+            $eSlug = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $ePart));
+            if (!empty($eSlug)) {
+                $slugs[] = $eSlug;
+            }
+        }
+
+        // 6. NIP Lama & NIP Baru
+        $nipLama = preg_replace('/[^0-9]/', '', $this->niplama ?? '');
+        if (!empty($nipLama)) {
+            $slugs[] = $nipLama;
+        }
+        $nipBaru = preg_replace('/[^0-9]/', '', $this->nipbaru ?? '');
+        if (!empty($nipBaru)) {
+            $slugs[] = $nipBaru;
+        }
+
+        return array_values(array_unique(array_filter($slugs)));
     }
 
     public function isPetugasPst()
@@ -358,7 +577,8 @@ class User extends Authenticatable
         $nipbaru = trim($this->nipbaru ?? '');
         $cleanName = trim(explode(',', $this->nama_lengkap ?? '')[0]);
 
-        return \DB::table('penugasans')
+        // 1. Cek di tabel penugasans
+        $inPenugasans = \DB::table('penugasans')
             ->join('tasks', 'tasks.id', '=', 'penugasans.id_kegiatan')
             ->where(function ($q) {
                 $q->where('tasks.jenis_kegiatan', 'Pelayanan Statistik Terpadu (PST)')
@@ -377,6 +597,46 @@ class User extends Authenticatable
                 }
             })
             ->exists();
+
+        if ($inPenugasans) {
+            return true;
+        }
+
+        // 2. Cek di SIMPATI jadwal_layanans
+        if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
+            $inJadwal = \DB::table('jadwal_layanans')
+                ->where('grup', 'pst')
+                ->where(function ($q) use ($nip, $nipbaru, $cleanName) {
+                    if (!empty($nip) && $nip !== '-') {
+                        $q->where('niplama', $nip);
+                    }
+                    if (!empty($nipbaru) && $nipbaru !== '-') {
+                        $q->orWhere('niplama', $nipbaru);
+                    }
+                    if (!empty($cleanName)) {
+                        $q->orWhere('nama', 'LIKE', '%' . $cleanName . '%');
+                    }
+                })
+                ->exists();
+
+            if ($inJadwal) {
+                return true;
+            }
+        }
+
+        // 3. Cek di master rotasi PstRotationHelper
+        if (class_exists(\App\Support\PstRotationHelper::class)) {
+            foreach (\App\Support\PstRotationHelper::PST_MASTER as $m) {
+                if (!empty($nip) && $m['niplama'] === $nip) {
+                    return true;
+                }
+                if (!empty($cleanName) && stripos($m['nama'], $cleanName) !== false) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public function canAccessDetailKegiatan($task = null)

@@ -37,41 +37,6 @@
         </div>
     @endif
 
-    {{-- BANNER UPLOAD TEMPLATE PST STARLA (OPSIONAL CEPAT) --}}
-    <div class="rounded-2xl p-5 text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-         style="background: linear-gradient(135deg, #059669 0%, #0d9488 50%, #0891b2 100%);">
-        <div class="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
-            <div class="w-12 h-12 rounded-xl flex items-center justify-center shrink-0"
-                 style="background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.35);">
-                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                </svg>
-            </div>
-            <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <span class="px-2.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider"
-                          style="background: rgba(255, 255, 255, 0.25); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.35);">
-                        Fitur Otomatis Starla
-                    </span>
-                    <span class="text-xs font-semibold" style="color: #ecfdf5;">• Senin s.d. Jumat (2 Sesi/Hari)</span>
-                </div>
-                <h3 class="text-base sm:text-lg font-black mt-1" style="color: #ffffff; text-shadow: 0 1px 2px rgba(0,0,0,0.2);">
-                    Upload Jadwal Petugas PST (Template Starla)
-                </h3>
-                <p class="text-xs leading-relaxed mt-1 max-w-2xl font-medium" style="color: #f0fdf4;">
-                    Import otomatis jadwal petugas Pelayanan Statistik Terpadu (PST) dari template Excel Starla. Jadwal otomatis berulang per hari kerja dan dapat diklik di kalender dashboard untuk melihat petugas yang bertugas.
-                </p>
-            </div>
-        </div>
-        <button type="button" 
-                onclick="document.getElementById('modalUploadPst').classList.remove('hidden')"
-                class="px-5 py-2.5 rounded-xl font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95 hover:opacity-95"
-                style="background-color: #ffffff; color: #065f46; border: 1px solid #d1fae5;">
-            <svg class="w-4 h-4" style="color: #059669;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-            <span>Upload Template PST</span>
-        </button>
-    </div>
-
     {{-- FORMULIR 1 LAYAR TERPADU (BERURUTAN VERTIKAL) --}}
     <form id="formKegiatan"
           action="{{ route('ketua-tim.store') }}"
@@ -141,14 +106,35 @@
                         <select name="tim"
                                 id="selectTim"
                                 required
+                                onchange="if(this.value === 'Lainnya'){ document.getElementById('wrapperTimLainnya').classList.remove('hidden'); } else { document.getElementById('wrapperTimLainnya').classList.add('hidden'); }"
                                 class="w-full px-3.5 py-2 bg-gray-50 focus:bg-white border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition">
                             <option value="">-- Pilih Tim / Fungsi BPS --</option>
+                            @php
+                                $hasKepalaBpsOpt = $masterGroups->contains(fn($g) => stripos($g->grup ?? '', 'Kepala BPS') !== false);
+                            @endphp
+                            @if(!$hasKepalaBpsOpt)
+                                <option value="Kepala BPS" {{ old('tim') == 'Kepala BPS' ? 'selected' : '' }}>
+                                    Kepala BPS (Notifikasi ke Seluruh Pegawai BPS)
+                                </option>
+                            @endif
                             @foreach($masterGroups as $group)
                                 <option value="{{ $group->grup }}" {{ old('tim') == $group->grup ? 'selected' : '' }}>
-                                    {{ $group->grup }}
+                                    {{ $group->grup }}{{ stripos($group->grup, 'Kepala BPS') !== false ? ' (Notifikasi ke Seluruh Pegawai BPS)' : '' }}
                                 </option>
                             @endforeach
+                            <option value="Lainnya" {{ old('tim') == 'Lainnya' ? 'selected' : '' }}>Lainnya</option>
                         </select>
+                        <p class="text-[11px] text-blue-700 mt-1.5 font-medium">
+                            Notifikasi otomatis terkirim ke seluruh pegawai pada Tim/Fungsi terpilih. Jika memilih <strong>Kepala BPS</strong>, notifikasi akan dilihat seluruh pegawai BPS.
+                        </p>
+                        <div id="wrapperTimLainnya" class="{{ old('tim') == 'Lainnya' ? '' : 'hidden' }} mt-2">
+                            <input type="text"
+                                   name="tim_lainnya"
+                                   id="tim_lainnya"
+                                   value="{{ old('tim_lainnya') }}"
+                                   placeholder="Tuliskan nama Bidang / Tim / Fungsi Lainnya..."
+                                   class="w-full px-3.5 py-2 bg-gray-50 focus:bg-white border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition">
+                        </div>
                     </div>
 
                     {{-- NAMA / AGENDA KEGIATAN --}}
@@ -216,6 +202,7 @@
                                    name="start_date"
                                    id="startDate"
                                    value="{{ old('start_date', date('Y-m-d')) }}"
+                                   onchange="var endEl = document.getElementById('dateAkhir'); if (endEl && (!endEl.value || endEl.value < this.value)) { endEl.value = this.value; } endEl.min = this.value;"
                                    required
                                    class="w-full px-3.5 py-2 bg-gray-50 focus:bg-white border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition">
                         </div>
@@ -228,6 +215,7 @@
                                    name="date_akhir"
                                    id="dateAkhir"
                                    value="{{ old('date_akhir', date('Y-m-d')) }}"
+                                   min="{{ old('start_date', date('Y-m-d')) }}"
                                    required
                                    class="w-full px-3.5 py-2 bg-gray-50 focus:bg-white border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition">
                         </div>
@@ -256,6 +244,39 @@
                                    id="endJam"
                                    value="{{ old('end_jam', '16:00') }}"
                                    class="w-full px-3.5 py-2 bg-gray-50 focus:bg-white border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition">
+                        </div>
+                    </div>
+
+                    {{-- TEMPAT / RUANGAN KEGIATAN --}}
+                    <div class="pt-3 border-t border-gray-100">
+                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                            Tempat / Ruangan Pelaksanaan <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="text"
+                               name="tempat"
+                               id="inputTempatKegiatan"
+                               list="daftarRuanganKegiatan"
+                               value="{{ old('tempat') }}"
+                               required
+                               placeholder="Pilih ruangan atau ketik lokasi (misal: Aula Lantai 1, Vicon Lantai 3, Hotel Claro, Zoom)..."
+                               class="w-full px-3.5 py-2 bg-gray-50 focus:bg-white border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition">
+                        <datalist id="daftarRuanganKegiatan">
+                            <option value="Aula Lantai 1">
+                            <option value="Vicon Lantai 3">
+                            <option value="Aula Lantai 4">
+                            <option value="Ruang Rapat Pimpinan">
+                            <option value="Ruang Kerja Tim">
+                            <option value="Online / Zoom Meeting">
+                            <option value="Lapangan / Luar Kantor">
+                        </datalist>
+                        <div class="flex flex-wrap gap-1.5 mt-2">
+                            @foreach(['Aula Lantai 1', 'Vicon Lantai 3', 'Aula Lantai 4', 'Online / Zoom Meeting'] as $quickRoom)
+                                <button type="button"
+                                        onclick="document.getElementById('inputTempatKegiatan').value = '{{ $quickRoom }}'"
+                                        class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer">
+                                    {{ $quickRoom }}
+                                </button>
+                            @endforeach
                         </div>
                     </div>
                 </div>
@@ -291,7 +312,7 @@
                         Penanggung Jawab (PJ) Kegiatan <span class="text-rose-500">*</span>
                     </label>
                     @php
-                        $defaultPj = old('pj', (!Auth::user()->isAdmin() ? (Auth::user()->nama_lengkap ?? '') : ''));
+                        $defaultPj = old('pj', (!\App\Support\SsoAuth::user()->isAdmin() ? (\App\Support\SsoAuth::user()->nama_lengkap ?? '') : ''));
                     @endphp
                     <div class="relative">
                         <select name="pj"
@@ -586,70 +607,6 @@
 </div>
 
     </form>
-</div>
-
-{{-- MODAL UPLOAD TEMPLATE PST STARLA --}}
-<div id="modalUploadPst" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs hidden transition-opacity">
-    <div class="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
-        <div class="p-5 text-white flex items-center justify-between"
-             style="background: linear-gradient(135deg, #059669 0%, #0d9488 50%, #0891b2 100%);">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-2xl flex items-center justify-center text-white"
-                     style="background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.35);">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                    </svg>
-                </div>
-                <div>
-                    <h3 class="font-black text-sm text-white">Upload Jadwal Petugas PST (Starla)</h3>
-                    <p class="text-[11px]" style="color: #ecfdf5;">Jadwal Harian Senin - Jumat & Penugasan Petugas</p>
-                </div>
-            </div>
-            <button type="button" onclick="document.getElementById('modalUploadPst').classList.add('hidden')" 
-                    class="w-8 h-8 rounded-xl flex items-center justify-center text-white transition hover:bg-white/25 cursor-pointer"
-                    style="background: rgba(255, 255, 255, 0.15);">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
-        </div>
-
-        <form action="{{ route('ketua-tim.upload-pst') }}" method="POST" enctype="multipart/form-data" class="p-6 space-y-4">
-            @csrf
-
-            <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1.5">
-                <div class="flex items-center gap-1.5 font-bold text-emerald-900">
-                    <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    <span>Ketentuan Template Excel Starla:</span>
-                </div>
-                <ul class="text-[11px] text-emerald-800 space-y-1 pl-5 list-disc">
-                    <li>Sheet <strong>"Entri Disini"</strong> berisi tanggal, sesi (1: Pagi, 2: Siang), & petugas 1 s.d. 4.</li>
-                    <li>Sheet <strong>"petugas"</strong> berisi pemetaan nama panggilan ke nama lengkap & NIP pegawai.</li>
-                    <li>Sistem otomatis hanya mengimpor hari kerja (<strong>Senin s.d. Jumat</strong>) dan melewati akhir pekan (Sabtu & Minggu).</li>
-                    <li>Setiap jadwal sesi otomatis muncul di <strong>Kalender Dashboard</strong> dan dapat ditekan untuk melihat detail petugas bertugas.</li>
-                </ul>
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">
-                    Pilih File Template Excel (.xlsx)
-                </label>
-                <input type="file" 
-                       name="file_pst" 
-                       accept=".xlsx,.xls"
-                       class="w-full text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl file:mr-3 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer">
-                <p class="text-[10px] text-slate-400 mt-1">Kosongkan jika ingin langsung menggunakan template PST September yang telah tersedia di sistem.</p>
-            </div>
-
-            <div class="pt-2 flex items-center justify-between gap-3 border-t border-slate-100">
-                <button type="button" onclick="document.getElementById('modalUploadPst').classList.add('hidden')" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
-                    Batal
-                </button>
-                <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-sm active:scale-95">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                    <span>Import Jadwal Petugas PST</span>
-                </button>
-            </div>
-        </form>
-    </div>
 </div>
 
 <script>

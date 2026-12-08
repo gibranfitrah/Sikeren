@@ -395,6 +395,7 @@ class WordExportService
         Carbon::setLocale('id');
 
         $tanggalCetak = Carbon::now()->translatedFormat('d F Y, H:i') . ' WITA';
+        $tanggalHariIni = Carbon::now()->translatedFormat('d F Y');
         $totalKegiatan = count($kegiatans);
         $totalSelesai = $kegiatans->where('status', 'Selesai')->count();
         $totalBerjalan = $totalKegiatan - $totalSelesai;
@@ -404,46 +405,104 @@ class WordExportService
 
         foreach ($kegiatans as $k) {
             $nama = self::escapeXml($k->text);
-            $jenis = self::escapeXml($k->jenis ?? 'Kegiatan');
+            $jenisRaw = strtolower(trim($k->jenis ?? 'kegiatan'));
+            $isRapat = ($jenisRaw === 'rapat');
+            $jenisLabel = $isRapat ? 'Rapat' : 'Kegiatan';
+            $jenisColor = $isRapat ? '4338CA' : '0284C7';
+            $jenisBg    = $isRapat ? 'EEF2FF' : 'F0F9FF';
+
             $tim = self::escapeXml($k->tim ?? '-');
+            if (empty($tim) || $tim === '-') {
+                $tim = 'BPS Provinsi Sultra';
+            }
+
             $pj = self::escapeXml($k->penanggung_jawab ?? ($k->pemimpin ?? '-'));
-            $tempat = self::escapeXml($k->tempat ?? 'Kantor BPS');
+            $tempat = trim($k->tempat ?? '');
             
-            $start = $k->start_date ? Carbon::parse($k->start_date)->format('d/m/Y') : '-';
-            $jam = $k->start_jam ? substr($k->start_jam, 0, 5) : '';
-            $jadwal = $start . ($jam ? " ({$jam})" : '');
-            
-            $status = self::escapeXml($k->status ?? 'Sedang Berjalan');
+            // Format Jadwal Lengkap
+            $jadwalStr = '-';
+            if (!empty($k->start_date)) {
+                $startDateObj = Carbon::parse($k->start_date);
+                $jadwalStr = $startDateObj->translatedFormat('d M Y');
+
+                if (!empty($k->date_akhir) && $k->date_akhir != $k->start_date) {
+                    $endDateObj = Carbon::parse($k->date_akhir);
+                    $jadwalStr = $startDateObj->format('d/m/Y') . ' - ' . $endDateObj->format('d/m/Y');
+                }
+            }
+
+            $jamStr = '';
+            if (!empty($k->start_jam)) {
+                $jamMulai = substr($k->start_jam, 0, 5);
+                $jamSelesai = !empty($k->end_jam) ? substr($k->end_jam, 0, 5) : 'Selesai';
+                $jamStr = "Pukul {$jamMulai} - {$jamSelesai} WITA";
+            }
+
+            // Status Styling
+            $statusRaw = strtolower(trim($k->status ?? 'sedang berjalan'));
+            if ($statusRaw === 'selesai') {
+                $statusBadge = '✓ Selesai';
+                $statusColor = '166534';
+                $statusBg    = 'DCFCE7';
+            } elseif ($statusRaw === 'tertunda') {
+                $statusBadge = '▲ Tertunda';
+                $statusColor = '92400E';
+                $statusBg    = 'FEF3C7';
+            } elseif ($statusRaw === 'dibatalkan' || $statusRaw === 'tidak berjalan') {
+                $statusBadge = '✕ Batal';
+                $statusColor = '991B1B';
+                $statusBg    = 'FEE2E2';
+            } else {
+                $statusBadge = '● Berjalan';
+                $statusColor = '1E40AF';
+                $statusBg    = 'DBEAFE';
+            }
+
+            // Zebra striping
+            $rowBg = ($no % 2 === 0) ? 'F8FAFC' : 'FFFFFF';
+
+            // Tempat subtitle
+            $tempatXml = '';
+            if (!empty($tempat) && strcasecmp($tempat, 'Kantor BPS') !== 0) {
+                $tempatXml = '<w:p><w:pPr><w:spacing w:before="30" w:after="0" w:line="180"/></w:pPr><w:r><w:rPr><w:sz w:val="15"/><w:color w:val="64748B"/><w:i/></w:rPr><w:t>📍 ' . self::escapeXml($tempat) . '</w:t></w:r></w:p>';
+            }
+
+            $jamXml = '';
+            if (!empty($jamStr)) {
+                $jamXml = '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="20" w:after="0" w:line="180"/></w:pPr><w:r><w:rPr><w:sz w:val="15"/><w:color w:val="64748B"/></w:rPr><w:t>' . $jamStr . '</w:t></w:r></w:p>';
+            }
 
             $rowsXml .= '
             <w:tr>
                 <w:tc>
-                    <w:tcPr><w:tcW w:w="500" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:t>' . $no++ . '</w:t></w:r></w:p>
+                    <w:tcPr><w:tcW w:w="680" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="' . $rowBg . '"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="64748B"/></w:rPr><w:t>' . $no++ . '</w:t></w:r></w:p>
                 </w:tc>
                 <w:tc>
-                    <w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-                    <w:p><w:pPr><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>' . $nama . '</w:t></w:r></w:p>
+                    <w:tcPr><w:tcW w:w="3700" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="' . $rowBg . '"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="18"/><w:color w:val="0F172A"/></w:rPr><w:t>' . $nama . '</w:t></w:r></w:p>
+                    ' . $tempatXml . '
                 </w:tc>
                 <w:tc>
-                    <w:tcPr><w:tcW w:w="1200" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:t>' . $jenis . '</w:t></w:r></w:p>
+                    <w:tcPr><w:tcW w:w="1300" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="' . $rowBg . '"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="16"/><w:color w:val="' . $jenisColor . '"/></w:rPr><w:t>' . $jenisLabel . '</w:t></w:r></w:p>
                 </w:tc>
                 <w:tc>
-                    <w:tcPr><w:tcW w:w="1400" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-                    <w:p><w:pPr><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:t>' . $tim . '</w:t></w:r></w:p>
+                    <w:tcPr><w:tcW w:w="2500" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="' . $rowBg . '"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:sz w:val="17"/><w:color w:val="334155"/></w:rPr><w:t>' . $tim . '</w:t></w:r></w:p>
                 </w:tc>
                 <w:tc>
-                    <w:tcPr><w:tcW w:w="1400" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-                    <w:p><w:pPr><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:t>' . $jadwal . '</w:t></w:r></w:p>
+                    <w:tcPr><w:tcW w:w="1900" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="' . $rowBg . '"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="1E293B"/></w:rPr><w:t>' . $jadwalStr . '</w:t></w:r></w:p>
+                    ' . $jamXml . '
                 </w:tc>
                 <w:tc>
-                    <w:tcPr><w:tcW w:w="1600" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-                    <w:p><w:pPr><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:t>' . $pj . '</w:t></w:r></w:p>
+                    <w:tcPr><w:tcW w:w="2100" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="' . $rowBg . '"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="1E293B"/></w:rPr><w:t>' . $pj . '</w:t></w:r></w:p>
                 </w:tc>
                 <w:tc>
-                    <w:tcPr><w:tcW w:w="1200" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:t>' . $status . '</w:t></w:r></w:p>
+                    <w:tcPr><w:tcW w:w="1500" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="' . $rowBg . '"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="16"/><w:color w:val="' . $statusColor . '"/></w:rPr><w:t>' . $statusBadge . '</w:t></w:r></w:p>
                 </w:tc>
             </w:tr>';
         }
@@ -452,8 +511,8 @@ class WordExportService
             $rowsXml = '
             <w:tr>
                 <w:tc>
-                    <w:tcPr><w:gridSpan w:val="7"/><w:tcW w:w="10300" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
-                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t>Tidak ada data kegiatan terdaftar.</w:t></w:r></w:p>
+                    <w:tcPr><w:gridSpan w:val="7"/><w:tcW w:w="13680" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="240" w:after="240" w:line="240"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/><w:color w:val="64748B"/><w:i/></w:rPr><w:t>Tidak ada data agenda kegiatan atau rapat kerja yang terdaftar saat ini.</w:t></w:r></w:p>
                 </w:tc>
             </w:tr>';
         }
@@ -462,48 +521,216 @@ class WordExportService
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
             xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
     <w:body>
-        <!-- KOP REKAPITULASI AGENDA -->
+        <!-- KOP REKAPITULASI RESMI BPS SULTRA -->
         <w:p>
-            <w:pPr><w:jc w:val="center"/><w:spacing w:after="30" w:line="220"/></w:pPr>
-            <w:r><w:rPr><w:b/><w:sz w:val="26"/></w:rPr><w:t>BADAN PUSAT STATISTIK PROVINSI SULAWESI TENGGARA</w:t></w:r>
+            <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="240"/></w:pPr>
+            <w:r><w:rPr><w:b/><w:sz w:val="28"/><w:color w:val="0F2F64"/></w:rPr><w:t>BADAN PUSAT STATISTIK PROVINSI SULAWESI TENGGARA</w:t></w:r>
         </w:p>
         <w:p>
-            <w:pPr><w:jc w:val="center"/><w:spacing w:after="60" w:line="220"/></w:pPr>
-            <w:r><w:rPr><w:b/><w:sz w:val="22"/><w:color w:val="2563EB"/></w:rPr><w:t>REKAPITULASI DAFTAR AGENDA KEGIATAN &amp; RAPAT KERJA</w:t></w:r>
+            <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="30" w:line="220"/></w:pPr>
+            <w:r><w:rPr><w:b/><w:sz w:val="20"/><w:color w:val="2563EB"/></w:rPr><w:t>SISTEM INFORMASI MANAJEMEN KEGIATAN &amp; RAPAT KERJA (SIKEREN)</w:t></w:r>
         </w:p>
         <w:p>
-            <w:pPr><w:jc w:val="center"/><w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="000000"/></w:pBdr><w:spacing w:after="160" w:line="200"/></w:pPr>
-            <w:r><w:rPr><w:sz w:val="18"/><w:color w:val="666666"/></w:rPr><w:t>Dicetak melalui Sistem Manajemen Kegiatan (SIKEREN) pada: ' . $tanggalCetak . '</w:t></w:r>
+            <w:pPr>
+                <w:jc w:val="center"/>
+                <w:spacing w:before="0" w:after="140" w:line="200"/>
+                <w:pBdr><w:bottom w:val="double" w:sz="18" w:space="8" w:color="0F2F64"/></w:pBdr>
+            </w:pPr>
+            <w:r><w:rPr><w:sz w:val="16"/><w:color w:val="64748B"/></w:rPr><w:t>Jl. Mayjen Sutoyo No. 47 Kendari, Sulawesi Tenggara 93121 • Telp: (0401) 3121516 • Website: sultra.bps.go.id</w:t></w:r>
         </w:p>
 
-        <!-- KPI SUMMARY -->
-        <w:p><w:pPr><w:spacing w:after="120" w:line="240"/></w:pPr>
-            <w:r><w:rPr><w:b/></w:rPr><w:t>Total Agenda: ' . $totalKegiatan . ' Kegiatan | Berjalan: ' . $totalBerjalan . ' | Selesai: ' . $totalSelesai . '</w:t></w:r>
+        <!-- JUDUL DOKUMEN -->
+        <w:p>
+            <w:pPr><w:jc w:val="center"/><w:spacing w:before="120" w:after="30" w:line="260"/></w:pPr>
+            <w:r><w:rPr><w:b/><w:sz w:val="26"/><w:color w:val="0F2F64"/></w:rPr><w:t>REKAPITULASI DAFTAR AGENDA KEGIATAN &amp; RAPAT KERJA</w:t></w:r>
+        </w:p>
+        <w:p>
+            <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="160" w:line="200"/></w:pPr>
+            <w:r><w:rPr><w:sz w:val="17"/><w:color w:val="64748B"/><w:i/></w:rPr><w:t>Dicetak melalui Sistem Manajemen Kegiatan (SIKEREN) pada: ' . $tanggalCetak . '</w:t></w:r>
         </w:p>
 
-        <!-- TABEL REKAP DAFTAR AGENDA -->
+        <!-- KARTU INDIKATOR EXECUTIVE SUMMARY (3 CARD BOXES) -->
         <w:tbl>
             <w:tblPr>
-                <w:tblW w:w="10300" w:type="dxa"/>
+                <w:tblW w:w="13680" w:type="dxa"/>
+                <w:jc w:val="center"/>
+                <w:tblCellMar>
+                    <w:top w:w="140" w:type="dxa"/>
+                    <w:bottom w:w="140" w:type="dxa"/>
+                    <w:left w:w="180" w:type="dxa"/>
+                    <w:right w:w="180" w:type="dxa"/>
+                </w:tblCellMar>
                 <w:tblBorders>
-                    <w:top w:val="single" w:sz="6" w:space="0" w:color="CCCCCC"/>
-                    <w:left w:val="single" w:sz="6" w:space="0" w:color="CCCCCC"/>
-                    <w:bottom w:val="single" w:sz="6" w:space="0" w:color="CCCCCC"/>
-                    <w:right w:val="single" w:sz="6" w:space="0" w:color="CCCCCC"/>
-                    <w:insideH w:val="single" w:sz="4" w:space="0" w:color="E0E0E0"/>
-                    <w:insideV w:val="single" w:sz="4" w:space="0" w:color="E0E0E0"/>
+                    <w:top w:val="none"/>
+                    <w:left w:val="none"/>
+                    <w:bottom w:val="none"/>
+                    <w:right w:val="none"/>
+                    <w:insideH w:val="none"/>
+                    <w:insideV w:val="none"/>
                 </w:tblBorders>
             </w:tblPr>
             <w:tr>
-                <w:tc><w:tcPr><w:tcW w:w="500" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1E40AF"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="240"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>NO</w:t></w:r></w:p></w:tc>
-                <w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1E40AF"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="240"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>AGENDA / KEGIATAN</w:t></w:r></w:p></w:tc>
-                <w:tc><w:tcPr><w:tcW w:w="1200" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1E40AF"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="240"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>JENIS</w:t></w:r></w:p></w:tc>
-                <w:tc><w:tcPr><w:tcW w:w="1400" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1E40AF"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="240"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>TIM KERJA</w:t></w:r></w:p></w:tc>
-                <w:tc><w:tcPr><w:tcW w:w="1400" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1E40AF"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="240"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>JADWAL</w:t></w:r></w:p></w:tc>
-                <w:tc><w:tcPr><w:tcW w:w="1600" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1E40AF"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="240"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>PENANGGUNG JAWAB</w:t></w:r></w:p></w:tc>
-                <w:tc><w:tcPr><w:tcW w:w="1200" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1E40AF"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="240"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>STATUS</w:t></w:r></w:p></w:tc>
+                <!-- Card 1: Total Seluruh Agenda -->
+                <w:tc>
+                    <w:tcPr>
+                        <w:tcW w:w="4460" w:type="dxa"/>
+                        <w:shd w:val="clear" w:color="auto" w:fill="EFF6FF"/>
+                        <w:tcBorders>
+                            <w:top w:val="single" w:sz="18" w:space="0" w:color="3B82F6"/>
+                            <w:left w:val="single" w:sz="6" w:space="0" w:color="BFDBFE"/>
+                            <w:bottom w:val="single" w:sz="6" w:space="0" w:color="BFDBFE"/>
+                            <w:right w:val="single" w:sz="6" w:space="0" w:color="BFDBFE"/>
+                        </w:tcBorders>
+                        <w:vAlign w:val="center"/>
+                    </w:tcPr>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="20" w:line="180"/></w:pPr>
+                        <w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="1E40AF"/></w:rPr><w:t>TOTAL AGENDA KEGIATAN</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="240"/></w:pPr>
+                        <w:r><w:rPr><w:b/><w:sz w:val="42"/><w:color w:val="1E3A8A"/></w:rPr><w:t>' . $totalKegiatan . '</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="40" w:line="160"/></w:pPr>
+                        <w:r><w:rPr><w:sz w:val="15"/><w:color w:val="64748B"/></w:rPr><w:t>Total Agenda &amp; Rapat Terdaftar</w:t></w:r>
+                    </w:p>
+                </w:tc>
+
+                <!-- Spacer 1 -->
+                <w:tc>
+                    <w:tcPr><w:tcW w:w="150" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:spacing w:after="0"/></w:pPr></w:p>
+                </w:tc>
+
+                <!-- Card 2: Agenda Berjalan / Aktif -->
+                <w:tc>
+                    <w:tcPr>
+                        <w:tcW w:w="4460" w:type="dxa"/>
+                        <w:shd w:val="clear" w:color="auto" w:fill="FFFBEB"/>
+                        <w:tcBorders>
+                            <w:top w:val="single" w:sz="18" w:space="0" w:color="F59E0B"/>
+                            <w:left w:val="single" w:sz="6" w:space="0" w:color="FDE68A"/>
+                            <w:bottom w:val="single" w:sz="6" w:space="0" w:color="FDE68A"/>
+                            <w:right w:val="single" w:sz="6" w:space="0" w:color="FDE68A"/>
+                        </w:tcBorders>
+                        <w:vAlign w:val="center"/>
+                    </w:tcPr>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="20" w:line="180"/></w:pPr>
+                        <w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="B45309"/></w:rPr><w:t>SEDANG BERJALAN / AKTIF</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="240"/></w:pPr>
+                        <w:r><w:rPr><w:b/><w:sz w:val="42"/><w:color w:val="92400E"/></w:rPr><w:t>' . $totalBerjalan . '</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="40" w:line="160"/></w:pPr>
+                        <w:r><w:rPr><w:sz w:val="15"/><w:color w:val="64748B"/></w:rPr><w:t>Dalam Tahap Pelaksanaan</w:t></w:r>
+                    </w:p>
+                </w:tc>
+
+                <!-- Spacer 2 -->
+                <w:tc>
+                    <w:tcPr><w:tcW w:w="150" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:spacing w:after="0"/></w:pPr></w:p>
+                </w:tc>
+
+                <!-- Card 3: Agenda Selesai -->
+                <w:tc>
+                    <w:tcPr>
+                        <w:tcW w:w="4460" w:type="dxa"/>
+                        <w:shd w:val="clear" w:color="auto" w:fill="F0FDF4"/>
+                        <w:tcBorders>
+                            <w:top w:val="single" w:sz="18" w:space="0" w:color="10B981"/>
+                            <w:left w:val="single" w:sz="6" w:space="0" w:color="BBF7D0"/>
+                            <w:bottom w:val="single" w:sz="6" w:space="0" w:color="BBF7D0"/>
+                            <w:right w:val="single" w:sz="6" w:space="0" w:color="BBF7D0"/>
+                        </w:tcBorders>
+                        <w:vAlign w:val="center"/>
+                    </w:tcPr>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="20" w:line="180"/></w:pPr>
+                        <w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="15803D"/></w:rPr><w:t>AGENDA SELESAI / TUNTAS</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="240"/></w:pPr>
+                        <w:r><w:rPr><w:b/><w:sz w:val="42"/><w:color w:val="166534"/></w:rPr><w:t>' . $totalSelesai . '</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="40" w:line="160"/></w:pPr>
+                        <w:r><w:rPr><w:sz w:val="15"/><w:color w:val="64748B"/></w:rPr><w:t>Telah Rampung Dilaksanakan</w:t></w:r>
+                    </w:p>
+                </w:tc>
+            </w:tr>
+        </w:tbl>
+
+        <w:p><w:pPr><w:spacing w:before="120" w:after="60"/></w:pPr></w:p>
+
+        <!-- TABEL REKAP DAFTAR AGENDA LENGKAP -->
+        <w:tbl>
+            <w:tblPr>
+                <w:tblW w:w="13680" w:type="dxa"/>
+                <w:jc w:val="center"/>
+                <w:tblCellMar>
+                    <w:top w:w="130" w:type="dxa"/>
+                    <w:bottom w:w="130" w:type="dxa"/>
+                    <w:left w:w="160" w:type="dxa"/>
+                    <w:right w:w="160" w:type="dxa"/>
+                </w:tblCellMar>
+                <w:tblBorders>
+                    <w:top w:val="single" w:sz="8" w:space="0" w:color="0F2F64"/>
+                    <w:left w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
+                    <w:bottom w:val="single" w:sz="8" w:space="0" w:color="0F2F64"/>
+                    <w:right w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
+                    <w:insideH w:val="single" w:sz="4" w:space="0" w:color="E2E8F0"/>
+                    <w:insideV w:val="single" w:sz="4" w:space="0" w:color="E2E8F0"/>
+                </w:tblBorders>
+            </w:tblPr>
+            <w:tr>
+                <w:tc><w:tcPr><w:tcW w:w="680" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0F2F64"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="FFFFFF"/></w:rPr><w:t>NO</w:t></w:r></w:p></w:tc>
+                <w:tc><w:tcPr><w:tcW w:w="3700" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0F2F64"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="FFFFFF"/></w:rPr><w:t>AGENDA / KEGIATAN</w:t></w:r></w:p></w:tc>
+                <w:tc><w:tcPr><w:tcW w:w="1300" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0F2F64"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="FFFFFF"/></w:rPr><w:t>JENIS</w:t></w:r></w:p></w:tc>
+                <w:tc><w:tcPr><w:tcW w:w="2500" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0F2F64"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="FFFFFF"/></w:rPr><w:t>TIM KERJA</w:t></w:r></w:p></w:tc>
+                <w:tc><w:tcPr><w:tcW w:w="1900" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0F2F64"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="FFFFFF"/></w:rPr><w:t>JADWAL</w:t></w:r></w:p></w:tc>
+                <w:tc><w:tcPr><w:tcW w:w="2100" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0F2F64"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="FFFFFF"/></w:rPr><w:t>PENANGGUNG JAWAB</w:t></w:r></w:p></w:tc>
+                <w:tc><w:tcPr><w:tcW w:w="1500" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0F2F64"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="0" w:line="220"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="FFFFFF"/></w:rPr><w:t>STATUS</w:t></w:r></w:p></w:tc>
             </w:tr>
             ' . $rowsXml . '
+        </w:tbl>
+
+        <!-- FOOTER & LEMBAR PENGESAHAN DOKUMEN -->
+        <w:p><w:pPr><w:spacing w:before="240" w:after="100"/></w:pPr></w:p>
+        <w:tbl>
+            <w:tblPr>
+                <w:tblW w:w="13680" w:type="dxa"/>
+                <w:jc w:val="center"/>
+                <w:tblBorders>
+                    <w:top w:val="none"/>
+                    <w:left w:val="none"/>
+                    <w:bottom w:val="none"/>
+                    <w:right w:val="none"/>
+                    <w:insideH w:val="none"/>
+                    <w:insideV w:val="none"/>
+                </w:tblBorders>
+            </w:tblPr>
+            <w:tr>
+                <w:tc>
+                    <w:tcPr><w:tcW w:w="8200" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>
+                    <w:p><w:pPr><w:spacing w:before="0" w:after="30" w:line="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="0F2F64"/></w:rPr><w:t>Catatan Penting:</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:spacing w:before="0" w:after="20" w:line="180"/></w:pPr><w:r><w:rPr><w:sz w:val="15"/><w:color w:val="64748B"/></w:rPr><w:t>1. Rekapitulasi agenda ini merupakan arsip resmi perencanaan dan pelaksanaan kegiatan BPS Provinsi Sulawesi Tenggara.</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:spacing w:before="0" w:after="20" w:line="180"/></w:pPr><w:r><w:rPr><w:sz w:val="15"/><w:color w:val="64748B"/></w:rPr><w:t>2. Jadwal, penugasan personel, dan ruangan dapat dipantau secara real-time melalui sistem SIKEREN.</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="180"/></w:pPr><w:r><w:rPr><w:sz w:val="15"/><w:color w:val="64748B"/></w:rPr><w:t>3. Dokumen ini terverifikasi secara digital oleh database resmi BPS Provinsi Sulawesi Tenggara.</w:t></w:r></w:p>
+                </w:tc>
+                <w:tc>
+                    <w:tcPr><w:tcW w:w="5480" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="200"/></w:pPr><w:r><w:rPr><w:sz w:val="17"/><w:color w:val="1E293B"/></w:rPr><w:t>Kendari, ' . $tanggalHariIni . '</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="0F2F64"/></w:rPr><w:t>Badan Pusat Statistik Provinsi Sulawesi Tenggara</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="550" w:line="200"/></w:pPr><w:r><w:rPr><w:sz w:val="16"/><w:color w:val="64748B"/></w:rPr><w:t>Penanggung Jawab Kegiatan / Admin SIKEREN,</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="17"/><w:color w:val="0F2F64"/></w:rPr><w:t>( ............................................................................ )</w:t></w:r></w:p>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0" w:line="200"/></w:pPr><w:r><w:rPr><w:sz w:val="16"/><w:color w:val="64748B"/></w:rPr><w:t>NIP. ....................................................................</w:t></w:r></w:p>
+                </w:tc>
+            </w:tr>
         </w:tbl>
 
         <w:sectPr>

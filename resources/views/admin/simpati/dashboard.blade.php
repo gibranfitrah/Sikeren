@@ -99,8 +99,8 @@
                     <tbody class="divide-y divide-gray-100">
                         @foreach($bertugasHariIni as $item)
                             <tr class="hover:bg-gray-50/70 transition-colors">
-                                <td class="px-6 py-3.5">
-                                    <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold border {{ $cardStyles[$item['grup']]['chip'] ?? 'bg-gray-50 text-gray-700 border-gray-200' }}">
+                                <td class="px-6 py-3.5 whitespace-nowrap">
+                                    <span class="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-lg text-[11px] font-bold border {{ $cardStyles[$item['grup']]['chip'] ?? 'bg-gray-50 text-gray-700 border-gray-200' }} shadow-2xs leading-normal">
                                         {{ $item['grupLabel'] }}
                                     </span>
                                 </td>

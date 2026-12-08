@@ -16,7 +16,7 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
 
 class SimpatiJadwalController extends Controller
 {
-    public const STATUSES = ['Terjadwal', 'Hadir', 'Izin', 'Cuti', 'Sakit', 'Tugas Luar', 'Diganti', 'Alpa'];
+    public const STATUSES = ['Terjadwal', 'Hadir', 'Berhalangan', 'Izin', 'Cuti', 'Sakit', 'Tugas Luar', 'Diganti', 'Alpa'];
 
     public function __construct()
     {
@@ -27,10 +27,12 @@ class SimpatiJadwalController extends Controller
     {
         $user = $this->authorizeSimpati();
 
+        $manageable  = SimpatiRoles::manageableGrups($user);
+        $defaultGrup = (!SimpatiRoles::isSuperAdmin($user) && count($manageable) > 0) ? $manageable[0] : 'pst';
         $grups = array_keys(SimpatiRoles::GRUPS);
-        $grup  = $request->query('grup', 'pst');
+        $grup  = $request->query('grup', $defaultGrup);
         if (!in_array($grup, $grups, true)) {
-            $grup = 'pst';
+            $grup = $defaultGrup;
         }
 
         $bulanInput = $request->query('bulan', now()->format('Y-m'));
@@ -38,6 +40,11 @@ class SimpatiJadwalController extends Controller
             $bulanInput = now()->format('Y-m');
         }
         [$tahun, $bulan] = array_map('intval', explode('-', $bulanInput));
+
+        // Auto-sinkronkan rotasi harian berimbang PST untuk 1 bulan penuh (cepat & aman)
+        if ($grup === 'pst' && class_exists(\App\Support\PstRotationHelper::class)) {
+            \App\Support\PstRotationHelper::syncMonth($tahun, $bulan);
+        }
 
         $firstDay  = Carbon::create($tahun, $bulan, 1);
         $lastDay   = $firstDay->copy()->endOfMonth();
@@ -53,9 +60,21 @@ class SimpatiJadwalController extends Controller
 
         $byDate = collect($entries)->groupBy('tanggal');
 
+        // Hitung total entri per grup dengan 1 query agregat cepat
         $grupCounts = [];
-        foreach ($grups as $g) {
-            $grupCounts[$g] = count($this->entriesForMonth($g, $tahun, $bulan));
+        if (Schema::hasTable('jadwal_layanans')) {
+            $rawCounts = JadwalLayanan::bulan($tahun, $bulan)
+                ->select('grup', DB::raw('count(*) as total'))
+                ->groupBy('grup')
+                ->pluck('total', 'grup')
+                ->toArray();
+            foreach ($grups as $g) {
+                $grupCounts[$g] = $rawCounts[$g] ?? 0;
+            }
+        } else {
+            foreach ($grups as $g) {
+                $grupCounts[$g] = 0;
+            }
         }
 
         $manageable = SimpatiRoles::manageableGrups($user);
@@ -130,16 +149,209 @@ class SimpatiJadwalController extends Controller
         $user = $this->authorizeSimpati();
 
         $request->validate([
-            'status' => 'required|in:' . implode(',', self::STATUSES),
+            'status'             => 'required|in:' . implode(',', self::STATUSES),
+            'pengganti_user_id'  => 'nullable',
+            'pengganti_nama'     => 'nullable|string|max:255',
+            'pengganti_niplama'  => 'nullable|string|max:50',
+            'keterangan'         => 'nullable|string|max:255',
         ]);
 
         $model = JadwalLayanan::findOrFail($id);
         $this->authorizeGrup($user, $model->grup);
 
+        $prevStatus        = (string)$model->status;
+        $prevPenggantiNama = trim((string)($model->pengganti_nama ?? ''));
+
         $model->status = $request->input('status');
+        $shouldBroadcastReplacement = false;
+        $shouldNotifyAssigned = false;
+        $resolvedPenggantiUser = null;
+        $penggantiNipInput = trim((string)$request->input('pengganti_niplama', ''));
+
+        if ($request->filled('pengganti_nama')) {
+            $penggantiNamaInput = trim((string)$request->input('pengganti_nama'));
+            $rawPenggantiUid = is_numeric($request->input('pengganti_user_id')) ? (int)$request->input('pengganti_user_id') : null;
+            if (class_exists(\App\Support\PstRotationHelper::class)) {
+                $resolvedPenggantiUser = \App\Support\PstRotationHelper::resolveUserByOfficer(
+                    $rawPenggantiUid,
+                    $penggantiNipInput !== '' ? $penggantiNipInput : null,
+                    $penggantiNamaInput
+                );
+            }
+            $model->pengganti_user_id = $resolvedPenggantiUser ? $resolvedPenggantiUser->id : $rawPenggantiUid;
+            $model->pengganti_nama = $penggantiNamaInput;
+            if (Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                $model->klaim_dibuka = false;
+            }
+            if ($request->filled('keterangan')) {
+                $model->keterangan = $request->input('keterangan');
+            } else {
+                $model->keterangan = 'Digantikan oleh ' . $model->pengganti_nama;
+            }
+            if ($model->grup === 'pst') {
+                $shouldNotifyAssigned = true;
+            }
+        } elseif (in_array($model->status, ['Izin', 'Cuti', 'Sakit', 'Tugas Luar', 'Berhalangan', 'Diganti'], true)) {
+            $model->pengganti_user_id = null;
+            $model->pengganti_nama = null;
+            if ($request->filled('keterangan')) {
+                $model->keterangan = $request->input('keterangan');
+            }
+            if ($model->grup === 'pst') {
+                if (Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                    $model->klaim_dibuka = true;
+                }
+                $shouldBroadcastReplacement = true;
+            }
+        } else {
+            $model->pengganti_user_id = null;
+            $model->pengganti_nama = null;
+            if ($request->filled('keterangan')) {
+                $model->keterangan = $request->input('keterangan');
+            } elseif (!empty($model->keterangan) && stripos($model->keterangan, 'Digantikan') !== false) {
+                $model->keterangan = null;
+            }
+            if (Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                $model->klaim_dibuka = false;
+            }
+        }
+
         $model->save();
 
-        return $this->backWithSuccess($request, 'Status ' . $model->nama . ' diperbarui menjadi ' . $model->status . '.');
+        $notifCount = 0;
+        $isChangedAssignment = (strcasecmp($prevPenggantiNama, trim((string)($model->pengganti_nama ?? ''))) !== 0 || $prevStatus !== $model->status);
+        if ($shouldNotifyAssigned && class_exists(\App\Support\PstRotationHelper::class)) {
+            // Penunjukan langsung: kirim notifikasi HANYA ke petugas pengganti yang dipilih (& petugas asal), BUKAN broadcast siapa cepat dia dapat
+            $notifCount = \App\Support\PstRotationHelper::notifyPstReplacementAssigned(
+                $model,
+                $resolvedPenggantiUser,
+                false,
+                !$isChangedAssignment,
+                $penggantiNipInput !== '' ? $penggantiNipInput : null
+            );
+        } elseif ($shouldBroadcastReplacement && class_exists(\App\Support\PstRotationHelper::class)) {
+            $notifCount = \App\Support\PstRotationHelper::notifyPstReplacementNeeded($model, $model->keterangan ?: $model->status, !$isChangedAssignment);
+        }
+
+        $msg = 'Status ' . $model->nama . ' diperbarui menjadi ' . $model->status;
+        if ($model->pengganti_nama) {
+            $msg .= ' (Pengganti: ' . $model->pengganti_nama . ')';
+            if ($notifCount > 0) {
+                $msg .= ' — Notifikasi penugasan telah dikirim langsung ke ' . $model->pengganti_nama . ' dan tampil di Dashboard.';
+            }
+        } elseif ($notifCount > 0) {
+            $msg .= ' — Notifikasi permintaan pengganti telah dikirim ke ' . $notifCount . ' rekan bertugas.';
+        }
+        $msg .= '.';
+
+        return $this->backWithSuccess($request, $msg);
+    }
+
+    public function update(Request $request, $id)
+    {
+        $user = $this->authorizeSimpati();
+
+        $model = JadwalLayanan::findOrFail($id);
+        $this->authorizeGrup($user, $model->grup);
+
+        $request->validate([
+            'tanggal'     => 'required|date',
+            'sesi'        => 'nullable|integer|in:1,2',
+            'jam_mulai'   => 'nullable|date_format:H:i',
+            'jam_selesai' => 'nullable|date_format:H:i',
+            'status'      => 'required|in:' . implode(',', self::STATUSES),
+            'keterangan'  => 'nullable|string|max:300',
+        ]);
+
+        $prevStatus        = (string)$model->status;
+        $prevPenggantiNama = trim((string)($model->pengganti_nama ?? ''));
+
+        $model->tanggal     = $request->input('tanggal');
+        $model->sesi        = $request->input('sesi');
+        $model->jam_mulai   = $request->input('jam_mulai');
+        $model->jam_selesai = $request->input('jam_selesai');
+        $model->status      = $request->input('status');
+        $model->keterangan  = $request->input('keterangan');
+
+        $shouldNotifyAssigned = false;
+        $shouldBroadcastReplacement = false;
+        $resolvedPenggantiUser = null;
+
+        if ($request->filled('pengganti_nama')) {
+            $penggantiNamaInput = trim((string)$request->input('pengganti_nama'));
+            if (class_exists(\App\Support\PstRotationHelper::class)) {
+                $resolvedPenggantiUser = \App\Support\PstRotationHelper::resolveUserByOfficer(
+                    $request->input('pengganti_user_id'),
+                    null,
+                    $penggantiNamaInput
+                );
+            }
+            $model->pengganti_user_id = $resolvedPenggantiUser ? $resolvedPenggantiUser->id : ($request->input('pengganti_user_id') ?: null);
+            $model->pengganti_nama = $penggantiNamaInput;
+            if (Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                $model->klaim_dibuka = false;
+            }
+            if (!$model->keterangan) {
+                $model->keterangan = 'Digantikan oleh ' . $model->pengganti_nama;
+            }
+            if ($model->grup === 'pst') {
+                $shouldNotifyAssigned = true;
+            }
+        } elseif (in_array($model->status, ['Berhalangan', 'Izin', 'Cuti', 'Sakit', 'Tugas Luar', 'Diganti'], true)) {
+            $model->pengganti_user_id = null;
+            $model->pengganti_nama = null;
+            if ($model->grup === 'pst') {
+                if (Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                    $model->klaim_dibuka = true;
+                }
+                $shouldBroadcastReplacement = true;
+            }
+        } else {
+            $model->pengganti_user_id = null;
+            $model->pengganti_nama = null;
+            if ($request->filled('keterangan')) {
+                $model->keterangan = $request->input('keterangan');
+            } elseif (!empty($model->keterangan) && stripos($model->keterangan, 'Digantikan') !== false) {
+                $model->keterangan = null;
+            }
+            if (Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                $model->klaim_dibuka = false;
+            }
+        }
+
+        if ($request->filled('user_id')) {
+            $target = User::find($request->input('user_id'));
+            if ($target) {
+                $model->user_id = $target->id;
+                $model->nama    = $target->nama_lengkap;
+                $model->niplama = $target->niplama;
+            }
+        } elseif ($request->filled('nama')) {
+            $model->nama = trim($request->input('nama'));
+            if ($request->filled('niplama')) {
+                $model->niplama = trim($request->input('niplama'));
+            }
+        }
+
+        $model->save();
+
+        $notifCount = 0;
+        $isChangedAssignment = (strcasecmp($prevPenggantiNama, trim((string)($model->pengganti_nama ?? ''))) !== 0 || $prevStatus !== $model->status);
+        if ($shouldNotifyAssigned && class_exists(\App\Support\PstRotationHelper::class)) {
+            $notifCount = \App\Support\PstRotationHelper::notifyPstReplacementAssigned($model, $resolvedPenggantiUser, false, !$isChangedAssignment);
+        } elseif ($shouldBroadcastReplacement && class_exists(\App\Support\PstRotationHelper::class)) {
+            $notifCount = \App\Support\PstRotationHelper::notifyPstReplacementNeeded($model, $model->keterangan ?: $model->status, !$isChangedAssignment);
+        }
+
+        $msg = 'Jadwal ' . $model->nama . ' berhasil diperbarui';
+        if ($shouldNotifyAssigned && $notifCount > 0) {
+            $msg .= ' — Notifikasi pergantian terkirim ke ' . $notifCount . ' akun terkait';
+        } elseif ($shouldBroadcastReplacement && $notifCount > 0) {
+            $msg .= ' — Notifikasi permintaan pengganti terkirim ke ' . $notifCount . ' rekan bertugas';
+        }
+        $msg .= '.';
+
+        return $this->backWithSuccess($request, $msg);
     }
 
     public function destroy(Request $request, $id)
@@ -302,24 +514,42 @@ class SimpatiJadwalController extends Controller
     {
         $items = [];
 
+        $petugasMeta = [];
+        if ($grup === 'pst' && Schema::hasTable('petugas_layanans')) {
+            $petugasMeta = \App\PetugasLayanan::where('grup', 'pst')->get()->keyBy(function($p) {
+                return $p->user_id ?: ($p->niplama ?: $p->nama);
+            });
+        }
+
         if (Schema::hasTable('jadwal_layanans')) {
             foreach (JadwalLayanan::grup($grup)->bulan($tahun, $bulan)->orderBy('tanggal')->orderBy('nama')->get() as $r) {
+                $metaKey = $r->user_id ?: ($r->niplama ?: $r->nama);
+                $meta = $petugasMeta[$metaKey] ?? null;
+                $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
+                    ? \App\Support\PstRotationHelper::isOfficialFrontliner($r->niplama, $r->nama)
+                    : ($meta ? $meta->isFrontliner() : false);
+                $urutan = $isFrontliner ? 1 : ($meta ? ($meta->urutan ?? 2) : 2);
+
                 $items[] = [
-                    'row_id'   => $r->id,
-                    'tanggal'  => $r->tanggal->toDateString(),
-                    'nama'     => $r->nama,
-                    'niplama'  => $r->niplama ?: '-',
-                    'sesi'     => $r->sesi,
-                    'jam'      => $this->formatJam($r->jam_mulai, $r->jam_selesai),
-                    'status'   => $r->status,
-                    'sumber'   => $r->sumber === 'upload' ? 'Upload' : 'Manual',
-                    'is_starla' => false,
-                    'keterangan' => $r->keterangan ?: '-',
+                    'row_id'         => $r->id,
+                    'tanggal'        => $r->tanggal->toDateString(),
+                    'nama'           => $r->nama,
+                    'niplama'        => $r->niplama ?: '-',
+                    'sesi'           => $r->sesi,
+                    'jam'            => $this->formatJam($r->jam_mulai, $r->jam_selesai),
+                    'status'         => $r->status,
+                    'pengganti_nama' => $r->pengganti_nama,
+                    'sumber'         => $r->sumber === 'upload' ? 'Upload' : 'Manual',
+                    'is_starla'      => false,
+                    'is_frontliner'  => $isFrontliner,
+                    'urutan'         => $urutan,
+                    'keterangan'     => $r->keterangan ?: '-',
                 ];
             }
         }
 
-        if ($grup === 'pst' && Schema::hasTable('penugasans') && Schema::hasTable('tasks')) {
+        // Hanya cari dari alur STARLA lama jika jadwal_layanans belum ada datanya sama sekali
+        if (empty($items) && $grup === 'pst' && Schema::hasTable('penugasans') && Schema::hasTable('tasks')) {
             $prefix = sprintf('%04d-%02d', $tahun, $bulan);
 
             $starlaRows = DB::table('penugasans')
@@ -345,22 +575,46 @@ class SimpatiJadwalController extends Controller
                     $sesi = (int) $m[1];
                 }
 
+                $metaKey = $row->niplama ?: $row->peserta;
+                $meta = $petugasMeta[$metaKey] ?? null;
+                $isFrontliner = $meta ? $meta->isFrontliner() : (stripos($row->keterangan ?? '', 'frontliner') !== false);
+                $urutan = $meta ? ($meta->urutan ?? ($isFrontliner ? 1 : 2)) : ($isFrontliner ? 1 : 2);
+
                 $items[] = [
-                    'row_id'    => $row->penugasan_id,
-                    'tanggal'   => Carbon::parse($row->start_date)->toDateString(),
-                    'nama'      => $row->peserta ?: ($row->niplama ?: '-'),
-                    'niplama'   => $row->niplama ?: '-',
-                    'sesi'      => $sesi,
-                    'jam'       => $this->formatJam($row->start_jam, $row->end_jam),
-                    'status'    => $row->status_kehadiran ?: 'Belum Konfirmasi',
-                    'sumber'    => 'STARLA',
-                    'is_starla' => true,
-                    'keterangan' => $row->tempat ?? '-',
+                    'row_id'        => $row->penugasan_id,
+                    'tanggal'       => Carbon::parse($row->start_date)->toDateString(),
+                    'nama'          => $row->peserta ?: ($row->niplama ?: '-'),
+                    'niplama'       => $row->niplama ?: '-',
+                    'sesi'          => $sesi,
+                    'jam'           => $this->formatJam($row->start_jam, $row->end_jam),
+                    'status'        => $row->status_kehadiran ?: 'Belum Konfirmasi',
+                    'sumber'        => 'STARLA',
+                    'is_starla'     => true,
+                    'is_frontliner' => $isFrontliner,
+                    'urutan'        => $urutan,
+                    'keterangan'    => $row->tempat ?? '-',
                 ];
             }
         }
 
-        usort($items, fn ($a, $b) => [$a['tanggal'], $a['nama']] <=> [$b['tanggal'], $b['nama']]);
+        if ($grup === 'pst') {
+            usort($items, function ($a, $b) {
+                if ($a['tanggal'] !== $b['tanggal']) {
+                    return $a['tanggal'] <=> $b['tanggal'];
+                }
+                if (($a['sesi'] ?? 0) !== ($b['sesi'] ?? 0)) {
+                    return ($a['sesi'] ?? 0) <=> ($b['sesi'] ?? 0);
+                }
+                $orderA = $a['urutan'] ?? ($a['is_frontliner'] ? 1 : 2);
+                $orderB = $b['urutan'] ?? ($b['is_frontliner'] ? 1 : 2);
+                if ($orderA !== $orderB) {
+                    return $orderA <=> $orderB;
+                }
+                return $a['nama'] <=> $b['nama'];
+            });
+        } else {
+            usort($items, fn ($a, $b) => [$a['tanggal'], $a['nama']] <=> [$b['tanggal'], $b['nama']]);
+        }
 
         return $items;
     }
@@ -481,41 +735,86 @@ class SimpatiJadwalController extends Controller
         }
         [$tahun, $bulan] = array_map('intval', explode('-', $bulanInput));
 
-        $petugas = \App\PetugasLayanan::grup($grup)->aktif()->orderBy('nama', 'asc')->get();
-        if ($petugas->isEmpty()) {
+        $rawPetugas = \App\PetugasLayanan::grup($grup)->aktif()->get();
+        if ($rawPetugas->isEmpty()) {
             return $this->backWithError($request, 'Tidak ada petugas aktif pada grup ' . SimpatiRoles::grupLabel($grup) . '. Tambahkan petugas terlebih dahulu.');
         }
 
-        $totalPetugas = $petugas->count();
-        $targetMonth  = Carbon::create($tahun, $bulan, 1);
-        $prevMonth    = $targetMonth->copy()->subMonthNoOverflow();
+        // Daftar Pengecualian Resmi PST (Exclusion List)
+        // 1. Pak Budi, 2. Pak Ardin Jani, 3. Pak Fatur, 4. Bu Ningsih, 5. Khaidir
+        $excludedKeywords = ['budi', 'ardin jani', 'ardin', 'fatur', 'fatchur', 'ningsih', 'khaidir'];
 
-        // Menggunakan data 1 bulan sebelumnya untuk rotasi bergiliran secara adil
-        $lastAssigned = JadwalLayanan::where('grup', $grup)
-            ->whereYear('tanggal', $prevMonth->year)
-            ->whereMonth('tanggal', $prevMonth->month)
-            ->orderByDesc('tanggal')
-            ->orderByDesc('sesi')
-            ->first();
-
-        $startIndex = 0;
-        if ($lastAssigned) {
-            $idx = $petugas->search(function ($p) use ($lastAssigned) {
-                return ($lastAssigned->user_id && $p->user_id === $lastAssigned->user_id)
-                    || (strcasecmp($p->nama, $lastAssigned->nama) === 0);
-            });
-            if ($idx !== false) {
-                $startIndex = ($idx + 1) % $totalPetugas;
+        $petugas = $rawPetugas->reject(function ($p) use ($grup, $excludedKeywords) {
+            if ($grup !== 'pst') {
+                return false;
             }
+            $namaLower = strtolower(trim($p->nama ?? ''));
+            foreach ($excludedKeywords as $kw) {
+                if (str_contains($namaLower, $kw)) {
+                    return true;
+                }
+            }
+            return false;
+        })->values();
+
+        if ($petugas->isEmpty()) {
+            return $this->backWithError($request, 'Semua petugas masuk daftar pengecualian atau tidak ada petugas aktif yang tersedia.');
         }
 
-        $rotIndex     = $startIndex;
+        // Prioritas Anggota Bagian IPDS sebagai urutan pertama
+        $ipdsNips = [];
+        if (Schema::hasTable('groups')) {
+            $ipdsNips = DB::table('groups')
+                ->where('grup', 'LIKE', '%IPDS%')
+                ->orWhere('grup', 'LIKE', '%Integrasi Pengolahan%')
+                ->pluck('niplama')
+                ->filter()
+                ->toArray();
+        }
+
+        // Hitung beban penugasan historis setiap petugas (Weighted Fair Rotation)
+        $historicalCounts = JadwalLayanan::where('grup', $grup)
+            ->where(function($q) use ($tahun) {
+                $q->whereYear('tanggal', $tahun)
+                  ->orWhereNull('tanggal');
+            })
+            ->select('nama', DB::raw('count(*) as total'))
+            ->groupBy('nama')
+            ->pluck('total', 'nama')
+            ->all();
+
+        // Tandai properti IPDS dan bobot penugasan pada koleksi petugas
+        $petugasPool = $petugas->map(function ($p) use ($ipdsNips, $historicalCounts) {
+            $isIpds = (!empty($p->niplama) && in_array($p->niplama, $ipdsNips, true))
+                || str_contains(strtolower($p->jabatan ?? ''), 'ipds')
+                || str_contains(strtolower($p->catatan ?? ''), 'ipds');
+            
+            $assignedCount = $historicalCounts[$p->nama] ?? 0;
+
+            return (object) [
+                'model'          => $p,
+                'id'             => $p->id,
+                'user_id'        => $p->user_id,
+                'niplama'        => $p->niplama,
+                'nama'           => $p->nama,
+                'is_ipds'        => $isIpds,
+                'assigned_count' => $assignedCount,
+            ];
+        });
+
+        $targetMonth  = Carbon::create($tahun, $bulan, 1);
         $totalCreated = 0;
         $daysInMonth  = $targetMonth->daysInMonth;
 
         $holidays = Schema::hasTable('holidays')
             ? DB::table('holidays')->whereYear('holiday_date', $tahun)->whereMonth('holiday_date', $bulan)->pluck('holiday_date')->all()
             : [];
+
+        // Counter dinamis selama iterasi generate agar pembagian jadwal berimbang merata
+        $dynamicCounts = [];
+        foreach ($petugasPool as $p) {
+            $dynamicCounts[$p->nama] = $p->assigned_count;
+        }
 
         for ($day = 1; $day <= $daysInMonth; $day++) {
             $currentDate = Carbon::create($tahun, $bulan, $day);
@@ -532,57 +831,240 @@ class SimpatiJadwalController extends Controller
             }
 
             $officersPerSession = ($grup === 'pst') ? 4 : 1;
+            $dailyAssignedNames = [];
 
-            // Sesi 1: Pagi (08:00 - 12:00)
+            // Helper untuk memilih petugas: Prioritaskan IPDS, kemudian yang penugasannya paling sedikit
+            $pickCandidate = function() use (&$petugasPool, &$dynamicCounts, &$dailyAssignedNames) {
+                // Filter kandidat yang belum bertugas di hari yang sama
+                $available = $petugasPool->reject(function ($p) use ($dailyAssignedNames) {
+                    return in_array($p->nama, $dailyAssignedNames, true);
+                });
+
+                if ($available->isEmpty()) {
+                    $available = $petugasPool;
+                }
+
+                // Urutkan: IPDS terlebih dahulu (is_ipds DESC), lalu beban tugas terendah (assigned_count ASC), lalu nama
+                $sorted = $available->sort(function ($a, $b) use ($dynamicCounts) {
+                    // IPDS prioritas utama jika bobot penugasan belum jauh melampaui
+                    if ($a->is_ipds !== $b->is_ipds) {
+                        return $a->is_ipds ? -1 : 1;
+                    }
+                    $countA = $dynamicCounts[$a->nama] ?? 0;
+                    $countB = $dynamicCounts[$b->nama] ?? 0;
+                    if ($countA !== $countB) {
+                        return $countA <=> $countB;
+                    }
+                    return strcasecmp($a->nama, $b->nama);
+                })->values();
+
+                $chosen = $sorted->first();
+                if ($chosen) {
+                    $dailyAssignedNames[] = $chosen->nama;
+                    $dynamicCounts[$chosen->nama] = ($dynamicCounts[$chosen->nama] ?? 0) + 1;
+                }
+                return $chosen;
+            };
+
+            // Sesi 1: Pagi (08:00 - 11:30 WITA)
             for ($s = 1; $s <= $officersPerSession; $s++) {
-                $p1 = $petugas->get($rotIndex % $totalPetugas);
-                $rotIndex++;
+                $cand = $pickCandidate();
+                if (!$cand) break;
 
                 JadwalLayanan::updateOrCreate(
                     [
                         'grup'    => $grup,
                         'tanggal' => $dateStr,
                         'sesi'    => 1,
-                        'user_id' => $p1->user_id,
+                        'user_id' => $cand->user_id,
                     ],
                     [
                         'jam_mulai'   => '08:00:00',
-                        'jam_selesai' => '12:00:00',
-                        'niplama'     => $p1->niplama,
-                        'nama'        => $p1->nama,
+                        'jam_selesai' => '11:30:00',
+                        'niplama'     => $cand->niplama,
+                        'nama'        => $cand->nama,
                         'status'      => 'Terjadwal',
                         'sumber'      => 'auto',
+                        'keterangan'  => 'Sesi 1 (Pagi 08:00 - 11:30 WITA)' . ($cand->is_ipds ? ' [IPDS]' : ''),
                     ]
                 );
                 $totalCreated++;
             }
 
-            // Sesi 2: Siang (13:00 - 16:00)
+            // Sesi 2: Siang (13:00 - 15:30 WITA)
             for ($s = 1; $s <= $officersPerSession; $s++) {
-                $p2 = $petugas->get($rotIndex % $totalPetugas);
-                $rotIndex++;
+                $cand = $pickCandidate();
+                if (!$cand) break;
 
                 JadwalLayanan::updateOrCreate(
                     [
                         'grup'    => $grup,
                         'tanggal' => $dateStr,
                         'sesi'    => 2,
-                        'user_id' => $p2->user_id,
+                        'user_id' => $cand->user_id,
                     ],
                     [
                         'jam_mulai'   => '13:00:00',
-                        'jam_selesai' => ($grup === 'pst' ? '16:00:00' : '15:30:00'),
-                        'niplama'     => $p2->niplama,
-                        'nama'        => $p2->nama,
+                        'jam_selesai' => '15:30:00',
+                        'niplama'     => $cand->niplama,
+                        'nama'        => $cand->nama,
                         'status'      => 'Terjadwal',
                         'sumber'      => 'auto',
+                        'keterangan'  => 'Sesi 2 (Siang 13:00 - 15:30 WITA)' . ($cand->is_ipds ? ' [IPDS]' : ''),
                     ]
                 );
                 $totalCreated++;
             }
         }
 
-        return $this->backWithSuccess($request, "Berhasil membuat {$totalCreated} jadwal penugasan " . SimpatiRoles::grupLabel($grup) . " untuk bulan " . $targetMonth->translatedFormat('F Y') . " secara merata bergiliran alfabetis.");
+        return $this->backWithSuccess($request, "Berhasil membuat {$totalCreated} jadwal penugasan " . SimpatiRoles::grupLabel($grup) . " untuk bulan " . $targetMonth->translatedFormat('F Y') . " dengan memprioritaskan IPDS, mempertimbangkan beban tugas adil merata, serta mengecualikan nama yang dibebastugaskan.");
+    }
+
+    /**
+     * Endpoint API Filter Petugas Pengganti yang Memungkinkan
+     * Mengecualikan petugas yang sudah memiliki jadwal pada hari/sesi yang sama.
+     * Sesuai aturan BPS:
+     * - Jika Frontliner terkendala -> Pengganti WAJIB sesama Frontliner
+     * - Jika Petugas Layanan Biasa terkendala -> Pengganti WAJIB sesama Petugas Layanan Biasa
+     */
+    public function getEligiblePengganti(Request $request)
+    {
+        $user = $this->authorizeSimpati();
+
+        $tanggal     = $request->input('tanggal', now()->toDateString());
+        $sesi        = $request->input('sesi');
+        $grup        = $request->input('grup', 'pst');
+        $excludeNama = $request->input('exclude_nama');
+        $excludeNip  = $request->input('exclude_nip');
+        $rowId       = $request->input('row_id');
+
+        $targetJadwal = null;
+        if ($rowId) {
+            $targetJadwal = JadwalLayanan::find($rowId);
+            if ($targetJadwal) {
+                $tanggal     = $targetJadwal->tanggal;
+                $sesi        = $targetJadwal->sesi;
+                $grup        = $targetJadwal->grup;
+                $excludeNama = $excludeNama ?: $targetJadwal->nama;
+                $excludeNip  = $excludeNip ?: $targetJadwal->niplama;
+            }
+        }
+
+        // Deteksi apakah yang digantikan adalah Frontliner resmi
+        $isFrontliner = false;
+        if ($grup === 'pst') {
+            $isFrontliner = \App\Support\PstRotationHelper::isOfficialFrontliner($excludeNip, $excludeNama);
+            if (!$isFrontliner && $targetJadwal) {
+                $isFrontliner = \App\Support\PstRotationHelper::isOfficialFrontliner($targetJadwal->niplama, $targetJadwal->nama);
+            }
+        }
+
+        // Petugas yang sudah terjadwal pada hari dan sesi yang sama
+        $busyQuery = JadwalLayanan::where('tanggal', $tanggal)->where('grup', $grup);
+        if ($sesi) {
+            $busyQuery->where('sesi', $sesi);
+        }
+        $busyNames = $busyQuery->pluck('nama')->toArray();
+        $busyNips  = $busyQuery->whereNotNull('niplama')->pluck('niplama')->toArray();
+        $busyUserIds = $busyQuery->whereNotNull('user_id')->pluck('user_id')->toArray();
+
+        // Pastikan seluruh 10 Frontliner & 53 Petugas PST / 6 CS / 7 Satpam tersinkronisasi
+        if (class_exists(\App\Support\PstRotationHelper::class)) {
+            \App\Support\PstRotationHelper::ensureDatabaseSeeded();
+        }
+
+        // Ambil seluruh petugas aktif pada grup
+        $allPetugas = \App\PetugasLayanan::grup($grup)->aktif()->get();
+
+        // Pastikan seluruh 10 Frontliner resmi (termasuk Rian) selalu tersedia saat memilih pengganti Frontliner
+        if ($grup === 'pst' && $isFrontliner && class_exists(\App\Support\PstRotationHelper::class)) {
+            $existingNips = $allPetugas->pluck('niplama')->filter()->map(fn($n) => trim((string)$n))->all();
+            $existingNames = $allPetugas->pluck('nama')->filter()->map(fn($n) => strtolower(trim((string)$n)))->all();
+            $allUsers = User::all();
+            foreach (\App\Support\PstRotationHelper::PST_MASTER as $m) {
+                if (($m['role'] ?? '') !== 'frontliner') {
+                    continue;
+                }
+                $mNip = trim((string)$m['niplama']);
+                $mNameLower = strtolower(trim($m['nama']));
+                $alreadyIn = in_array($mNip, $existingNips, true) || in_array($mNameLower, $existingNames, true);
+                if (!$alreadyIn) {
+                    $firstTwo = implode(' ', array_slice(explode(' ', trim(explode(',', $m['nama'])[0])), 0, 2));
+                    $alreadyIn = $allPetugas->contains(fn($p) => stripos($p->nama ?? '', $firstTwo) !== false);
+                }
+                if (!$alreadyIn) {
+                    $uMatch = $allUsers->first(fn($u) => trim((string)$u->niplama) === $mNip || stripos($u->nama_lengkap ?? '', explode(' ', $m['nama'])[0]) !== false);
+                    $allPetugas->push((object)[
+                        'id'       => null,
+                        'user_id'  => $uMatch ? $uMatch->id : null,
+                        'nama'     => $m['nama'],
+                        'niplama'  => $uMatch && !empty($uMatch->niplama) ? $uMatch->niplama : $mNip,
+                        'jabatan'  => 'Frontliner PST',
+                    ]);
+                }
+            }
+        }
+
+        $allUsersForMap = Schema::hasTable('users') ? User::all() : collect();
+        $eligible = $allPetugas->reject(function ($p) use ($busyNames, $busyNips, $busyUserIds, $excludeNama, $excludeNip, $grup, $isFrontliner) {
+            // Tolak petugas yang sama
+            if ($excludeNama && strcasecmp(trim($p->nama), trim($excludeNama)) === 0) {
+                return true;
+            }
+            if ($excludeNip && $p->niplama && trim($p->niplama) === trim($excludeNip)) {
+                return true;
+            }
+
+            // Tolak petugas yang sedang bertugas di hari & sesi yang sama
+            if (in_array($p->nama, $busyNames, true)) {
+                return true;
+            }
+            if ($p->niplama && in_array($p->niplama, $busyNips, true)) {
+                return true;
+            }
+            if ($p->user_id && in_array($p->user_id, $busyUserIds, true)) {
+                return true;
+            }
+
+            // Aturan Frontliner vs Non-Frontliner untuk PST:
+            if ($grup === 'pst') {
+                $pIsFrontliner = \App\Support\PstRotationHelper::isOfficialFrontliner($p->niplama, $p->nama);
+                if ($isFrontliner && !$pIsFrontliner) {
+                    return true; // Jika yang diganti Frontliner, tolak yang bukan frontliner
+                }
+                if (!$isFrontliner && $pIsFrontliner) {
+                    return true; // Jika yang diganti Petugas Biasa, tolak frontliner
+                }
+            }
+
+            return false;
+        })->map(function ($p) use ($allUsersForMap) {
+            $fl = \App\Support\PstRotationHelper::isOfficialFrontliner($p->niplama, $p->nama);
+            $resolvedU = class_exists(\App\Support\PstRotationHelper::class)
+                ? \App\Support\PstRotationHelper::resolveUserByOfficer($p->user_id, $p->niplama, $p->nama, $allUsersForMap)
+                : null;
+            return [
+                'id'            => $p->id,
+                'user_id'       => $resolvedU ? $resolvedU->id : $p->user_id,
+                'nama'          => $p->nama,
+                'nama_lengkap'  => $p->nama,
+                'niplama'       => $p->niplama,
+                'jabatan'       => $p->jabatan,
+                'is_frontliner' => $fl,
+                'role_label'    => $fl ? 'Frontliner' : 'Petugas Layanan',
+            ];
+        })->values();
+
+        $categoryLabel = $isFrontliner ? 'Frontliner PST' : 'Petugas Layanan Biasa';
+
+        return response()->json([
+            'success'        => true,
+            'is_frontliner'  => $isFrontliner,
+            'category'       => $categoryLabel,
+            'data'           => $eligible,
+            'eligible'       => $eligible,
+            'count'          => $eligible->count(),
+        ]);
     }
 
     public function rekap(Request $request)
@@ -607,30 +1089,70 @@ class SimpatiJadwalController extends Controller
 
         $records = $query->get();
 
-        $rekapPerPetugas = $records->groupBy(function ($item) {
-            return ($item->user_id ? ('uid_' . $item->user_id) : ('nama_' . $item->nama)) . '___' . $item->grup;
-        })->map(function ($items) {
-            $first = $items->first();
-            $total = $items->count();
-            $hadir = $items->where('status', 'Hadir')->count();
-            $izin = $items->whereIn('status', ['Izin', 'Cuti', 'Sakit', 'Tugas Luar'])->count();
-            $diganti = $items->where('status', 'Diganti')->count();
-            $terjadwal = $items->where('status', 'Terjadwal')->count();
-            $persentase = $total > 0 ? round(($hadir / $total) * 100, 1) : 0;
+        // Rekap per petugas dengan akumulasi kehadiran bagi petugas pengganti
+        $rekapMap = [];
 
-            return [
-                'nama'       => $first->nama,
-                'niplama'    => $first->niplama,
-                'user_id'    => $first->user_id,
-                'grup'       => $first->grup,
-                'grup_label' => SimpatiRoles::grupLabel($first->grup),
-                'total'      => $total,
-                'hadir'      => $hadir,
-                'izin'       => $izin,
-                'diganti'    => $diganti,
-                'terjadwal'  => $terjadwal,
-                'persentase' => $persentase,
-            ];
+        foreach ($records as $item) {
+            $key = ($item->user_id ? ('uid_' . $item->user_id) : ('nama_' . $item->nama)) . '___' . $item->grup;
+            if (!isset($rekapMap[$key])) {
+                $rekapMap[$key] = [
+                    'nama'         => $item->nama,
+                    'niplama'      => $item->niplama,
+                    'user_id'      => $item->user_id,
+                    'grup'         => $item->grup,
+                    'grup_label'   => SimpatiRoles::grupLabel($item->grup),
+                    'total'        => 0,
+                    'hadir'        => 0,
+                    'izin'         => 0,
+                    'diganti'      => 0,
+                    'menggantikan' => 0,
+                    'terjadwal'    => 0,
+                ];
+            }
+
+            $rekapMap[$key]['total']++;
+
+            if ($item->status === 'Hadir') {
+                $rekapMap[$key]['hadir']++;
+            } elseif ($item->status === 'Diganti') {
+                $rekapMap[$key]['diganti']++;
+                $rekapMap[$key]['izin']++;
+
+                // Jika ada petugas pengganti, kehadiran resmi masuk ke rekap petugas pengganti
+                if (!empty($item->pengganti_nama)) {
+                    $pKey = ($item->pengganti_user_id ? ('uid_' . $item->pengganti_user_id) : ('nama_' . $item->pengganti_nama)) . '___' . $item->grup;
+                    if (!isset($rekapMap[$pKey])) {
+                        $petugasModel = \App\PetugasLayanan::where('nama', $item->pengganti_nama)->first();
+                        $rekapMap[$pKey] = [
+                            'nama'         => $item->pengganti_nama,
+                            'niplama'      => $petugasModel ? $petugasModel->niplama : null,
+                            'user_id'      => $item->pengganti_user_id ?: ($petugasModel ? $petugasModel->user_id : null),
+                            'grup'         => $item->grup,
+                            'grup_label'   => SimpatiRoles::grupLabel($item->grup),
+                            'total'        => 0,
+                            'hadir'        => 0,
+                            'izin'         => 0,
+                            'diganti'      => 0,
+                            'menggantikan' => 0,
+                            'terjadwal'    => 0,
+                        ];
+                    }
+                    $rekapMap[$pKey]['total']++;
+                    $rekapMap[$pKey]['hadir']++;
+                    $rekapMap[$pKey]['menggantikan']++;
+                }
+            } elseif (in_array($item->status, ['Izin', 'Cuti', 'Sakit', 'Tugas Luar'])) {
+                $rekapMap[$key]['izin']++;
+            } elseif ($item->status === 'Terjadwal') {
+                $rekapMap[$key]['terjadwal']++;
+            }
+        }
+
+        $rekapPerPetugas = collect($rekapMap)->map(function ($row) {
+            $total = $row['total'];
+            $hadir = $row['hadir'];
+            $row['persentase'] = $total > 0 ? round(($hadir / $total) * 100, 1) : 0;
+            return $row;
         })->sortBy('nama')->values();
 
         return view('admin.simpati.rekap', [
@@ -641,6 +1163,358 @@ class SimpatiJadwalController extends Controller
             'grups'       => SimpatiRoles::GRUPS,
             'prevBulan'   => $firstDay->copy()->subMonthNoOverflow()->format('Y-m'),
             'nextBulan'   => $firstDay->copy()->addMonthNoOverflow()->format('Y-m'),
+        ]);
+    }
+
+    /**
+     * Pegawai PST melapor berhalangan -> broadcast notifikasi ke seluruh rekan se-kategori
+     * (Frontliner -> semua Frontliner; Petugas biasa -> semua Petugas biasa)
+     */
+    public function laporBerhalangan(Request $request, $id)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user, 401);
+
+        $jadwal = JadwalLayanan::findOrFail($id);
+        $isOwner = ((int)$jadwal->user_id === (int)$user->id)
+            || (!empty($jadwal->niplama) && !empty($user->niplama) && trim($jadwal->niplama) === trim($user->niplama))
+            || (stripos($jadwal->nama ?? '', explode(',', $user->nama_lengkap ?? '')[0]) !== false);
+        $isAdmin = $user->isAdmin() || SimpatiRoles::canManageGrup($user, $jadwal->grup);
+
+        if (!$isOwner && !$isAdmin) {
+            return response()->json(['success' => false, 'message' => 'Anda hanya dapat melaporkan berhalangan untuk jadwal Anda sendiri atau sebagai Admin.'], 403);
+        }
+
+        if (!empty($jadwal->pengganti_nama)) {
+            return response()->json(['success' => false, 'message' => 'Jadwal ini sudah digantikan oleh ' . $jadwal->pengganti_nama . '.'], 409);
+        }
+
+        $alasan = trim((string) $request->input('alasan', 'Berhalangan hadir'));
+        $jadwal->status = 'Berhalangan';
+        $jadwal->keterangan = $alasan;
+        if (Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+            $jadwal->klaim_dibuka = true;
+        }
+        $jadwal->save();
+
+        $sent = 0;
+        if ($jadwal->grup === 'pst' && class_exists(\App\Support\PstRotationHelper::class)) {
+            $sent = \App\Support\PstRotationHelper::notifyPstReplacementNeeded($jadwal, $alasan);
+        }
+
+        return response()->json([
+            'success'  => true,
+            'notified' => $sent,
+            'message'  => "Status diperbarui menjadi Berhalangan. Notifikasi permintaan pengganti telah dikirim ke {$sent} rekan petugas.",
+        ]);
+    }
+
+    /**
+     * Cek status klaim pengganti PST secara live (untuk pop-up konfirmasi notifikasi)
+     */
+    public function claimStatus(Request $request, $id)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user, 401);
+
+        $jadwal = JadwalLayanan::find($id);
+        if (!$jadwal) {
+            return response()->json(['success' => false, 'available' => false, 'message' => 'Data jadwal tidak ditemukan.'], 404);
+        }
+
+        $isFl = class_exists(\App\Support\PstRotationHelper::class)
+            ? \App\Support\PstRotationHelper::isOfficialFrontliner($jadwal->niplama, $jadwal->nama)
+            : false;
+        $userIsFl = class_exists(\App\Support\PstRotationHelper::class)
+            ? \App\Support\PstRotationHelper::isOfficialFrontliner($user->niplama, $user->nama_lengkap)
+            : false;
+
+        $alreadyClaimed = !empty($jadwal->pengganti_nama);
+        $isSelf = ((int)$jadwal->user_id === (int)$user->id)
+            || (!empty($jadwal->niplama) && !empty($user->niplama) && trim($jadwal->niplama) === trim($user->niplama));
+
+        $canClaim = !$alreadyClaimed && !$isSelf;
+        $reasonBlocked = null;
+        if ($alreadyClaimed) {
+            $reasonBlocked = 'Sudah diisi / digantikan oleh ' . $jadwal->pengganti_nama . '.';
+        } elseif ($isSelf) {
+            $reasonBlocked = 'Anda adalah petugas asal yang berhalangan pada jadwal ini.';
+        } elseif ($jadwal->grup === 'pst' && !$user->isAdmin() && $isFl !== $userIsFl) {
+            $canClaim = false;
+            $reasonBlocked = $isFl
+                ? 'Pengganti Frontliner PST hanya dapat diambil oleh sesama petugas Frontliner.'
+                : 'Pengganti Petugas PST biasa hanya dapat diambil oleh sesama Petugas PST (non-Frontliner).';
+        }
+
+        return response()->json([
+            'success'        => true,
+            'jadwal_id'      => $jadwal->id,
+            'available'      => !$alreadyClaimed,
+            'can_claim'      => $canClaim,
+            'reason_blocked' => $reasonBlocked,
+            'nama_asal'      => $jadwal->nama,
+            'pengganti_nama' => $jadwal->pengganti_nama,
+            'status'         => $jadwal->status,
+            'tanggal'        => $jadwal->tanggal ? Carbon::parse($jadwal->tanggal)->translatedFormat('l, d F Y') : '-',
+            'sesi'           => $jadwal->sesi ? ('Sesi ' . $jadwal->sesi . ($jadwal->sesi == 1 ? ' (08:00 - 12:00 WITA)' : ' (13:00 - 15:30 WITA)')) : 'Jadwal Harian',
+            'kategori'       => $isFl ? 'Frontliner PST' : 'Petugas Layanan PST',
+            'is_frontliner'  => $isFl,
+            'alasan'         => $jadwal->keterangan ?: 'Berhalangan hadir',
+        ]);
+    }
+
+    /**
+     * Klaim menggantikan petugas PST (Atomic First-Come-First-Served dengan DB lockForUpdate)
+     */
+    public function claimReplacement(Request $request, $id)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user, 401);
+
+        $notifId = $request->input('notification_id');
+
+        $result = DB::transaction(function () use ($id, $user) {
+            $jadwal = JadwalLayanan::where('id', $id)->lockForUpdate()->first();
+            if (!$jadwal) {
+                return ['code' => 404, 'success' => false, 'message' => 'Data jadwal tidak ditemukan.'];
+            }
+
+            // Siapa cepat dia dapat: jika sudah terisi, langsung tolak!
+            if (!empty($jadwal->pengganti_nama) || !empty($jadwal->pengganti_user_id)) {
+                return [
+                    'code'           => 409,
+                    'success'        => false,
+                    'already_filled' => true,
+                    'pengganti_nama' => $jadwal->pengganti_nama,
+                    'message'        => 'Maaf, jadwal pengganti ini sudah lebih dulu diisi oleh ' . ($jadwal->pengganti_nama ?: 'petugas lain') . '.',
+                ];
+            }
+
+            $isSelf = ((int)$jadwal->user_id === (int)$user->id)
+                || (!empty($jadwal->niplama) && !empty($user->niplama) && trim($jadwal->niplama) === trim($user->niplama));
+            if ($isSelf) {
+                return ['code' => 422, 'success' => false, 'message' => 'Anda tidak dapat menggantikan jadwal Anda sendiri.'];
+            }
+
+            if ($jadwal->grup === 'pst' && !$user->isAdmin() && class_exists(\App\Support\PstRotationHelper::class)) {
+                $isFl = \App\Support\PstRotationHelper::isOfficialFrontliner($jadwal->niplama, $jadwal->nama);
+                $userIsFl = \App\Support\PstRotationHelper::isOfficialFrontliner($user->niplama, $user->nama_lengkap);
+                if ($isFl !== $userIsFl) {
+                    return [
+                        'code'    => 403,
+                        'success' => false,
+                        'message' => $isFl
+                            ? 'Hanya sesama petugas Frontliner yang dapat menggantikan Frontliner.'
+                            : 'Hanya sesama petugas PST biasa yang dapat menggantikan slot ini.',
+                    ];
+                }
+            }
+
+            $jadwal->status            = 'Diganti';
+            $jadwal->pengganti_user_id = $user->id;
+            $jadwal->pengganti_nama    = $user->nama_lengkap;
+            if (Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                $jadwal->klaim_dibuka = false;
+            }
+            $jadwal->keterangan = 'Digantikan oleh ' . $user->nama_lengkap;
+            $jadwal->save();
+
+            // Kirim notifikasi konfirmasi ke petugas asal, pengganti, & info ke rekan se-kategori
+            if (Schema::hasTable('notifications') && class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::notifyPstReplacementAssigned($jadwal, $user, true, true);
+            }
+
+            return [
+                'code'           => 200,
+                'success'        => true,
+                'pengganti_nama' => $user->nama_lengkap,
+                'message'        => 'Terima kasih! Anda resmi menggantikan ' . $jadwal->nama . '. Nama Anda kini otomatis tampil di Dashboard Pelayanan PST.',
+            ];
+        });
+
+        // Tandai notifikasi sebagai terbaca untuk user yang mengklaim
+        if ($notifId && Schema::hasTable('notifications')) {
+            DB::table('notifications')->where('id', $notifId)->update(['read_at' => now(), 'updated_at' => now()]);
+        }
+
+        return response()->json($result, $result['code']);
+    }
+
+    /**
+     * Absensi Satpam Shift 12 Jam (Masuk / Pulang) untuk mencegah bolos
+     */
+    public function satpamAbsen(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user, 401);
+
+        $request->validate([
+            'jadwal_id' => 'required|integer|exists:jadwal_layanans,id',
+            'tipe'      => 'required|in:masuk,pulang,tidak_hadir',
+            'catatan'   => 'nullable|string|max:255',
+        ]);
+
+        $jadwal = JadwalLayanan::findOrFail($request->input('jadwal_id'));
+        if ($jadwal->grup !== 'satpam') {
+            return response()->json(['success' => false, 'message' => 'Data bukan jadwal Satpam.'], 422);
+        }
+
+        $tipe = $request->input('tipe');
+        $nowWita = Carbon::now('Asia/Makassar');
+
+        if ($tipe === 'masuk') {
+            if (Schema::hasColumn('jadwal_layanans', 'absen_masuk_at')) {
+                $jadwal->absen_masuk_at = $nowWita;
+            }
+            $jadwal->status = 'Hadir';
+            $note = 'Absen Masuk ' . $nowWita->format('H:i') . ' WITA';
+            if ($request->filled('catatan')) {
+                $note .= ' — ' . trim($request->input('catatan'));
+            }
+            if (Schema::hasColumn('jadwal_layanans', 'absen_catatan')) {
+                $jadwal->absen_catatan = $note;
+            }
+            $jadwal->keterangan = $note;
+        } elseif ($tipe === 'pulang') {
+            if (Schema::hasColumn('jadwal_layanans', 'absen_pulang_at')) {
+                $jadwal->absen_pulang_at = $nowWita;
+            }
+            $jadwal->status = 'Selesai';
+            $note = ($jadwal->keterangan ? $jadwal->keterangan . ' | ' : '') . 'Absen Pulang ' . $nowWita->format('H:i') . ' WITA';
+            if (Schema::hasColumn('jadwal_layanans', 'absen_catatan')) {
+                $jadwal->absen_catatan = $note;
+            }
+            $jadwal->keterangan = $note;
+        } else {
+            // Admin menandai tidak hadir / bolos
+            abort_unless($user->isAdmin() || SimpatiRoles::canManageGrup($user, 'satpam'), 403);
+            $jadwal->status = 'Tidak Hadir';
+            $note = trim($request->input('catatan', 'Tidak hadir / tanpa keterangan'));
+            if (Schema::hasColumn('jadwal_layanans', 'absen_catatan')) {
+                $jadwal->absen_catatan = $note;
+            }
+            $jadwal->keterangan = $note;
+        }
+
+        $jadwal->save();
+
+        return response()->json([
+            'success'         => true,
+            'status'          => $jadwal->status,
+            'absen_masuk_at'  => $jadwal->absen_masuk_at ? Carbon::parse($jadwal->absen_masuk_at)->format('H:i') : null,
+            'absen_pulang_at' => $jadwal->absen_pulang_at ? Carbon::parse($jadwal->absen_pulang_at)->format('H:i') : null,
+            'message'         => 'Absensi Satpam (' . $jadwal->nama . ') berhasil dicatat: ' . $jadwal->status . '.',
+        ]);
+    }
+
+    /**
+     * Daftar & Simpan Evaluasi Kinerja / Kedisiplinan Satpam
+     */
+    public function satpamEvaluasiIndex(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user, 401);
+
+        if (!Schema::hasTable('satpam_evaluasis')) {
+            return response()->json(['success' => true, 'data' => []]);
+        }
+
+        $query = \App\SatpamEvaluasi::orderByDesc('tanggal')->orderByDesc('id');
+        if ($request->filled('nama_satpam')) {
+            $query->where('nama_satpam', $request->input('nama_satpam'));
+        }
+        $rows = $query->take(30)->get()->map(function ($e) {
+            return [
+                'id'             => $e->id,
+                'nama_satpam'    => $e->nama_satpam,
+                'tanggal'        => $e->tanggal ? Carbon::parse($e->tanggal)->translatedFormat('d M Y') : '-',
+                'shift'          => $e->shift == 1 ? 'Shift 1 (08:00-20:00)' : 'Shift 2 (20:00-08:00)',
+                'kategori'       => $e->kategori,
+                'skor'           => $e->skor,
+                'catatan'        => $e->catatan,
+                'tindak_lanjut'  => $e->tindak_lanjut ?: '-',
+                'evaluator_nama' => $e->evaluator_nama ?: 'Admin Satpam',
+            ];
+        });
+
+        return response()->json(['success' => true, 'data' => $rows]);
+    }
+
+    public function satpamEvaluasiStore(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user && ($user->isAdmin() || SimpatiRoles::canManageGrup($user, 'satpam')), 403, 'Hanya Admin Satpam atau Super Admin yang dapat mengisi evaluasi Satpam.');
+
+        if (!Schema::hasTable('satpam_evaluasis')) {
+            return response()->json(['success' => false, 'message' => 'Tabel evaluasi Satpam belum dimigrasi. Jalankan php artisan migrate terlebih dahulu.'], 500);
+        }
+
+        $request->validate([
+            'jadwal_layanan_id' => 'nullable|integer',
+            'nama_satpam'       => 'required|string|max:200',
+            'tanggal'           => 'nullable|date',
+            'shift'             => 'nullable|integer|in:1,2',
+            'kategori'          => 'required|string|max:80',
+            'skor'              => 'required|integer|min:1|max:5',
+            'catatan'           => 'required|string|max:1000',
+            'tindak_lanjut'     => 'nullable|string|max:255',
+        ]);
+
+        $eval = \App\SatpamEvaluasi::create([
+            'jadwal_layanan_id' => $request->input('jadwal_layanan_id'),
+            'nama_satpam'       => $request->input('nama_satpam'),
+            'tanggal'           => $request->input('tanggal', Carbon::today('Asia/Makassar')->toDateString()),
+            'shift'             => (int) $request->input('shift', 1),
+            'kategori'          => $request->input('kategori'),
+            'skor'              => (int) $request->input('skor', 3),
+            'catatan'           => trim($request->input('catatan')),
+            'tindak_lanjut'     => $request->input('tindak_lanjut'),
+            'evaluator_id'      => $user->id,
+            'evaluator_nama'    => $user->nama_lengkap ?: ($user->username ?: 'Admin'),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data'    => $eval,
+            'message' => 'Evaluasi Satpam untuk ' . $eval->nama_satpam . ' berhasil disimpan.',
+        ]);
+    }
+
+    /**
+     * Ganti Petugas Cleaning Service (CS) per lantai oleh rekan CS lain
+     */
+    public function csGanti(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user, 401);
+
+        $request->validate([
+            'jadwal_id'      => 'required|integer|exists:jadwal_layanans,id',
+            'pengganti_nama' => 'required|string|max:200',
+            'alasan'         => 'nullable|string|max:255',
+        ]);
+
+        $jadwal = JadwalLayanan::findOrFail($request->input('jadwal_id'));
+        if ($jadwal->grup !== 'cs') {
+            return response()->json(['success' => false, 'message' => 'Data bukan jadwal Cleaning Service.'], 422);
+        }
+
+        $penggantiNama = trim($request->input('pengganti_nama'));
+        $penggantiRow = \App\PetugasLayanan::where('grup', 'cs')
+            ->whereRaw('LOWER(TRIM(nama)) = ?', [strtolower($penggantiNama)])
+            ->first();
+
+        $jadwal->status = 'Diganti';
+        $jadwal->pengganti_nama = $penggantiRow ? $penggantiRow->nama : $penggantiNama;
+        $jadwal->pengganti_user_id = $penggantiRow ? $penggantiRow->user_id : null;
+        $alasan = trim((string)$request->input('alasan', ''));
+        $jadwal->keterangan = 'Digantikan oleh ' . $jadwal->pengganti_nama . ($alasan ? " ({$alasan})" : '');
+        $jadwal->save();
+
+        return response()->json([
+            'success'        => true,
+            'pengganti_nama' => $jadwal->pengganti_nama,
+            'message'        => 'Petugas CS ' . ($jadwal->area_tugas ?: '') . ' berhasil digantikan oleh ' . $jadwal->pengganti_nama . '.',
         ]);
     }
 
@@ -658,7 +1532,7 @@ class SimpatiJadwalController extends Controller
 
     protected function authorizeSimpati()
     {
-        $user = Auth::user();
+        $user = \App\Support\SsoAuth::user();
         abort_unless($user && $user->canAccessSimpati(), 403, 'Akses terbatas! Halaman ini hanya untuk Administrator, Ketua Tim/PJ, dan role admin SIMPATI.');
 
         return $user;

@@ -10,17 +10,27 @@ class JadwalLayanan extends Model
 
     protected $fillable = [
         'grup', 'tanggal', 'sesi', 'jam_mulai', 'jam_selesai',
-        'user_id', 'niplama', 'nama', 'status', 'sumber', 'keterangan',
+        'user_id', 'pengganti_user_id', 'niplama', 'nama', 'pengganti_nama',
+        'area_tugas', 'absen_masuk_at', 'absen_pulang_at', 'absen_catatan',
+        'klaim_dibuka', 'status', 'sumber', 'keterangan',
     ];
 
     protected $casts = [
-        'tanggal' => 'date:Y-m-d',
-        'sesi' => 'integer',
+        'tanggal'         => 'date:Y-m-d',
+        'sesi'            => 'integer',
+        'klaim_dibuka'    => 'boolean',
+        'absen_masuk_at'  => 'datetime',
+        'absen_pulang_at' => 'datetime',
     ];
 
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function pengganti()
+    {
+        return $this->belongsTo(User::class, 'pengganti_user_id');
     }
 
     public function scopeGrup($query, string $grup)

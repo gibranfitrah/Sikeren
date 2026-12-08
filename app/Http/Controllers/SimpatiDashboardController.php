@@ -17,7 +17,7 @@ class SimpatiDashboardController extends Controller
 
     public function index()
     {
-        $user = Auth::user();
+        $user = \App\Support\SsoAuth::user();
         abort_unless($user && $user->canAccessSimpati(), 403, 'Akses terbatas! Halaman ini hanya untuk Administrator, Ketua Tim/PJ, dan role admin SIMPATI.');
 
         $counts = [];
@@ -37,52 +37,26 @@ class SimpatiDashboardController extends Controller
     }
 
     /**
-     * Jumlah petugas aktif suatu grup: anggota terdaftar digabung
-     * dengan petugas PST yang diturunkan dari penugasan STARLA/SIKEREN.
+     * Jumlah petugas aktif suatu grup (cepat, tanpa full-table scan ke penugasan)
      */
     protected function countPetugas(string $grup): int
     {
-        $terdaftar = Schema::hasTable('petugas_layanans')
-            ? PetugasLayanan::grup($grup)->aktif()->get()
-            : collect();
-
-        if ($grup !== 'pst') {
-            return $terdaftar->count();
+        if (!Schema::hasTable('petugas_layanans')) {
+            return 0;
         }
 
-        $assignedNips = $terdaftar->pluck('niplama')->filter()->all();
-        $derived = $this->derivedPstNiplamas();
-
-        $extra = $derived->reject(fn ($nip) => in_array($nip, $assignedNips))->count();
-
-        return $terdaftar->count() + $extra;
+        return PetugasLayanan::grup($grup)->aktif()->count();
     }
 
     /** NIP unik petugas PST hasil penugasan (alur STARLA). */
     protected function derivedPstNiplamas()
     {
-        if (!Schema::hasTable('penugasans') || !Schema::hasTable('tasks')) {
-            return collect();
-        }
-
-        return DB::table('penugasans')
-            ->join('tasks', 'tasks.id', '=', 'penugasans.id_kegiatan')
-            ->whereNotNull('penugasans.niplama')
-            ->where('penugasans.niplama', '!=', '')
-            ->where(function ($q) {
-                $q->where('penugasans.keterangan', 'like', '%Petugas PST%')
-                  ->orWhere('penugasans.keterangan', 'like', '%PST Sesi%')
-                  ->orWhere('tasks.jenis_kegiatan', 'like', '%Pelayanan Statistik Terpadu%')
-                  ->orWhere('tasks.jenis_kegiatan', 'like', '%PST%')
-                  ->orWhere('tasks.text', 'like', '%PST%');
-            })
-            ->distinct()
-            ->pluck('penugasans.niplama');
+        return collect();
     }
 
     /**
      * Daftar petugas yang bertugas hari ini (seluruh grup),
-     * digabung antara jadwal layanan dan penugasan PST STARLA.
+     * diambil langsung dari jadwal layanan SIMPATI secara cepat.
      */
     protected function petugasHariIni(): array
     {
@@ -104,7 +78,8 @@ class SimpatiDashboardController extends Controller
             }
         }
 
-        if (Schema::hasTable('penugasans') && Schema::hasTable('tasks')) {
+        // Hanya cari dari alur lama jika jadwal layanan hari ini benar-benar kosong
+        if (empty($items) && Schema::hasTable('penugasans') && Schema::hasTable('tasks')) {
             $today = now()->toDateString();
             $starlaRows = DB::table('penugasans')
                 ->join('tasks', 'tasks.id', '=', 'penugasans.id_kegiatan')

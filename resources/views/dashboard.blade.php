@@ -39,6 +39,23 @@
         gap: 0.375rem !important;
     }
 
+    /* Layout 2 Kolom Petugas Bertugas Hari Ini: Kiri = Petugas Layanan, Kanan = Satpam & CS */
+    .petugas-hari-ini-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.5rem;
+        align-items: start;
+    }
+    .petugas-hari-ini-kiri,
+    .petugas-hari-ini-kanan {
+        min-width: 0;
+    }
+    @media (min-width: 1024px) {
+        .petugas-hari-ini-grid {
+            grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        }
+    }
+
     .fc .fc-button-group > .fc-button {
         margin: 0 !important;
         border-radius: 0.75rem !important;
@@ -306,7 +323,7 @@
             $timeIcon = 'moon';
         }
 
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         $userName = $currentUser->nama_lengkap ?: ($currentUser->username ?: 'Pegawai');
         $userRole = $currentUser->role_label ?? 'Pegawai BPS';
     @endphp
@@ -368,6 +385,115 @@
     </div>
 
     {{-- ========================================================
+        0.0. BANNER PENUGASAN PENGGANTI PST LANGSUNG (KHUSUS PETUGAS YANG DIPILIH)
+    ========================================================= --}}
+    @if(!empty($myPstReplacementAssignments) && $myPstReplacementAssignments->isNotEmpty())
+        <div class="space-y-2.5">
+            @foreach($myPstReplacementAssignments as $repItem)
+                <div class="p-3.5 sm:p-4 rounded-2xl text-white shadow-sm border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                     style="background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 55%, #7c3aed 100%); border-color: rgba(196, 181, 253, 0.55);">
+                    <div class="flex items-start sm:items-center gap-3 min-w-0">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
+                             style="background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.35);">
+                            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+                            </svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="text-[11px] font-extrabold uppercase tracking-wider text-purple-100">
+                                    Penugasan Pengganti {{ $repItem->kategori }}
+                                </span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-2xs"
+                                      style="{{ $repItem->is_today ? 'background:#10b981;color:#ffffff;' : 'background:#ffffff;color:#4c1d95;' }}">
+                                    {{ $repItem->is_today ? 'Bertugas Hari Ini' : $repItem->tanggal_label }}
+                                </span>
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold"
+                                      style="background:rgba(255,255,255,0.18);color:#ffffff;">
+                                    Sesi {{ $repItem->sesi }} ({{ $repItem->jam_label }})
+                                </span>
+                            </div>
+                            <p class="text-xs sm:text-sm text-white font-semibold mt-1 leading-snug">
+                                Anda ditunjuk untuk menggantikan <span class="underline font-extrabold text-yellow-200">{{ $repItem->nama_asal }}</span>
+                                pada <span class="font-bold">{{ $repItem->tanggal_label }}</span>.
+                            </p>
+                            @if(!empty($repItem->keterangan) && stripos($repItem->keterangan, 'Digantikan oleh') === false)
+                                <p class="text-[11px] text-purple-100/95 mt-0.5">Catatan: {{ $repItem->keterangan }}</p>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                        @if($repItem->is_today)
+                            <a href="#petugas-bertugas-hari-ini"
+                               class="px-3.5 py-2 rounded-xl text-xs font-extrabold transition inline-flex items-center gap-1.5 shadow-2xs"
+                               style="background:#ffffff;color:#4c1d95;">
+                                <span>Lihat Jadwal Hari Ini &darr;</span>
+                            </a>
+                        @endif
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @endif
+
+    @if(!empty($myPstReplacedSchedules) && $myPstReplacedSchedules->isNotEmpty())
+        <div class="space-y-2">
+            @foreach($myPstReplacedSchedules as $origItem)
+                <div class="p-3 sm:p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                     style="background:#fffbeb;border-color:#fcd34d;color:#78350f;">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background:#fef3c7;color:#b45309;">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        </div>
+                        <p class="text-xs font-medium leading-snug">
+                            Jadwal <strong>{{ $origItem->kategori }}</strong> Anda pada <strong>{{ $origItem->tanggal_label }} (Sesi {{ $origItem->sesi }})</strong> telah digantikan oleh <strong class="underline">{{ $origItem->pengganti_nama }}</strong>.
+                        </p>
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @endif
+
+    @php
+        $myPstToday = collect($petugasHariIni['pst'] ?? [])->first(function($p) use ($currentUser) {
+            if (!empty($p->pengganti_nama)) {
+                return false;
+            }
+            $pNama = strtolower($p->nama ?? ($p->user->nama_lengkap ?? ''));
+            $pNip  = trim((string)($p->niplama ?? ($p->user->niplama ?? '')));
+            $uNama = strtolower(trim(explode(',', $currentUser->nama_lengkap ?? '')[0]));
+            $uNip  = trim((string)($currentUser->niplama ?? ''));
+            return ($uNip !== '' && $pNip !== '' && $uNip === $pNip)
+                || ($uNama !== '' && (str_contains($pNama, $uNama) || str_contains($uNama, strtolower(trim(explode(',', $pNama)[0])))));
+        });
+    @endphp
+
+    @if($myPstToday)
+        <div class="p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white shadow-xs border border-emerald-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
+                    PST
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-extrabold uppercase tracking-wide text-emerald-100">Jadwal Tugas Anda Hari Ini:</span>
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-white text-emerald-900 shadow-2xs">
+                            Sesi {{ $myPstToday->sesi }} ({{ $myPstToday->sesi == 1 ? (\Carbon\Carbon::now('Asia/Makassar')->isFriday() ? '08:00 - 11:30' : '08:00 - 12:00') : '13:00 - 15:30' }} WITA)
+                        </span>
+                    </div>
+                    <p class="text-xs text-white/90 mt-0.5">
+                        Anda dijadwalkan melayani di Ruang Pelayanan Statistik Terpadu (PST) BPS Prov Sultra.
+                    </p>
+                </div>
+            </div>
+            <a href="{{ url('/admin/simpati/jadwal', [], false) }}" 
+               class="px-3.5 py-1.5 rounded-xl bg-white text-emerald-900 hover:bg-emerald-50 text-xs font-bold transition inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 shadow-2xs">
+                <span>Kelola Kehadiran &rarr;</span>
+            </a>
+        </div>
+    @endif
+
+    {{-- ========================================================
         0.1. PEMBERITAHUAN PAKAIAN DINAS HARI INI (DRESS CODE BPS)
     ========================================================= --}}
     @php
@@ -377,186 +503,259 @@
         $todayDc = $dressCode['today'] ?? null;
     @endphp
 
-    @if($todayDc)
-    <div x-data="{ showModalWeekly: false }" class="w-full mt-1">
-        <div class="relative overflow-hidden rounded-2xl border transition-all duration-300 shadow-xs {{ $todayDc['is_korpri'] ? 'bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 border-amber-400/40 text-white' : 'bg-white border-blue-100/90 text-gray-800' }}">
-            {{-- Top Accent Line --}}
-            <div class="h-1.5 w-full {{ $todayDc['is_korpri'] ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500' : ($todayDc['is_jumat'] ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-blue-500' : 'bg-gradient-to-r from-blue-600 via-indigo-500 to-orange-500') }}"></div>
+    <div class="w-full mt-1 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-stretch">
+        {{-- SISI KIRI: PEMBERITAHUAN PAKAIAN DINAS HARI INI (DRESS CODE BPS) --}}
+        @php
+            $weeklyRules = $dressCode['weekly_rules'] ?? \App\Support\DressCodeHelper::getWeeklySummary();
+            $canManagePakaian = \App\Support\SsoAuth::user() && \App\Support\SimpatiRoles::canManageSdm(\App\Support\SsoAuth::user());
+        @endphp
 
-            <div class="p-4 sm:p-5">
-                {{-- Header Row --}}
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b {{ $todayDc['is_korpri'] ? 'border-white/10' : 'border-gray-100' }}">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-2xs {{ $todayDc['is_korpri'] ? 'bg-amber-400/20 text-yellow-300 border border-yellow-400/30' : ($todayDc['is_jumat'] ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-blue-50 text-blue-600 border border-blue-100') }}">
-                            @if($todayDc['is_korpri'])
-                                {{-- KORPRI Emblem Icon --}}
-                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21l-8-4.5v-9L12 3l8 4.5v9l-8 4.5zM12 8v8m-4-4h8" />
-                                </svg>
-                            @elseif($todayDc['is_olahraga_now'])
-                                {{-- Running / Sports Icon --}}
-                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                                </svg>
-                            @else
-                                {{-- Shirt Icon --}}
-                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 4.5v2.25M15 4.5v2.25M3.75 8.25L7.5 4.5h9l3.75 3.75-2.25 3.75-2.25-1.5v9.75H8.25v-9.75l-2.25 1.5L3.75 8.25z" />
-                                </svg>
-                            @endif
-                        </div>
-                        <div>
-                            <div class="flex items-center gap-2 flex-wrap">
-                                <h3 class="text-sm sm:text-base font-bold tracking-tight {{ $todayDc['is_korpri'] ? 'text-white' : 'text-gray-900' }}">
-                                    Pemberitahuan Pakaian Dinas Hari Ini
-                                </h3>
+        @if($todayDc)
+        <div x-data="{
+                showPakaianModal: false,
+                activePakaianTab: 'jadwal',
+                saving: false,
+                saveSuccessMsg: '',
+                saveErrorMsg: '',
+                days: {{ json_encode($weeklyRules) }},
+                selectedDayIndex: 0,
+                form: {
+                    id: {{ isset($weeklyRules[0]['id']) ? $weeklyRules[0]['id'] : 'null' }},
+                    hari: '{{ addslashes($weeklyRules[0]['hari'] ?? '') }}',
+                    hari_kode: {{ $weeklyRules[0]['hari_kode'] ?? 1 }},
+                    atasan: '{{ addslashes($weeklyRules[0]['atasan'] ?? '') }}',
+                    bawahan: '{{ addslashes($weeklyRules[0]['bawahan'] ?? '') }}',
+                    deskripsi: '{{ addslashes($weeklyRules[0]['deskripsi'] ?? '') }}',
+                    logo: '{{ addslashes($weeklyRules[0]['logo'] ?? 'bps') }}'
+                },
+                openModal(tab = 'jadwal', dayIndex = null) {
+                    this.activePakaianTab = tab;
+                    this.saveSuccessMsg = '';
+                    this.saveErrorMsg = '';
+                    if (dayIndex !== null && this.days && this.days[dayIndex]) {
+                        this.selectDay(dayIndex);
+                    } else if (!this.form.hari && this.days && this.days.length > 0) {
+                        this.selectDay(0);
+                    }
+                    this.showPakaianModal = true;
+                },
+                selectDay(idx) {
+                    this.selectedDayIndex = idx;
+                    const d = this.days[idx];
+                    if (!d) return;
+                    this.form.id = d.id || null;
+                    this.form.hari = d.hari || '';
+                    this.form.hari_kode = d.hari_kode || (idx + 1);
+                    this.form.atasan = d.atasan || '';
+                    this.form.bawahan = d.bawahan || '';
+                    this.form.deskripsi = d.deskripsi || '';
+                    this.form.logo = d.logo || 'bps';
+                },
+                async submitForm() {
+                    if (!this.form.id) {
+                        this.saveErrorMsg = 'ID data pakaian dinas tidak ditemukan.';
+                        return;
+                    }
+                    this.saving = true;
+                    this.saveSuccessMsg = '';
+                    this.saveErrorMsg = '';
+                    try {
+                        const formData = new FormData();
+                        formData.append('_token', '{{ csrf_token() }}');
+                        formData.append('nama_hari', this.form.hari);
+                        formData.append('hari_kode', this.form.hari_kode);
+                        formData.append('atasan', this.form.atasan);
+                        formData.append('bawahan', this.form.bawahan);
+                        formData.append('deskripsi', this.form.deskripsi);
+                        formData.append('logo', this.form.logo);
+
+                        const response = await fetch('{{ url('/admin/pakaian-dinas/update') }}/' + this.form.id, {
+                            method: 'POST',
+                            headers: {
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'Accept': 'application/json'
+                            },
+                            body: formData
+                        });
+
+                        const result = await response.json();
+                        if (response.ok && result.success) {
+                            this.saveSuccessMsg = result.message || 'Pakaian dinas berhasil disimpan!';
+                            setTimeout(() => {
+                                window.location.reload();
+                            }, 700);
+                        } else {
+                            this.saveErrorMsg = result.message || 'Gagal menyimpan perubahan pakaian.';
+                        }
+                    } catch (err) {
+                        this.saveErrorMsg = 'Gagal terhubung ke server atau terjadi error.';
+                    } finally {
+                        this.saving = false;
+                    }
+                }
+             }" 
+             class="lg:col-span-5 flex flex-col">
+            <div class="relative overflow-hidden rounded-2xl border border-blue-400/30 transition-all duration-300 shadow-sm bg-gradient-to-br from-[#1e51db] via-[#1c4cd4] to-[#1643ba] text-white flex-1 flex flex-col justify-between">
+                {{-- Top Accent Line --}}
+                <div class="h-1.5 w-full {{ $todayDc['is_korpri'] ? 'bg-gradient-to-r from-blue-600 via-indigo-500 to-amber-500' : ($todayDc['is_jumat'] ? 'bg-gradient-to-r from-emerald-500 via-teal-400 to-blue-500' : 'bg-gradient-to-r from-blue-600 via-indigo-500 to-orange-500') }}"></div>
+
+                <div class="p-4 sm:p-5 flex-1 flex flex-col">
+                    {{-- Header Row --}}
+                    <div class="flex items-center justify-between gap-2 pb-3.5 border-b border-white/15 shrink-0">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 shadow-sm transition-transform hover:scale-105 {{ $todayDc['is_korpri'] ? 'bg-gradient-to-tr from-amber-500 to-yellow-400 text-blue-950 ring-2 ring-amber-300' : ($todayDc['is_jumat'] ? 'bg-gradient-to-tr from-emerald-500 to-teal-400 text-white shadow-emerald-500/20' : 'bg-gradient-to-tr from-blue-600 via-indigo-600 to-blue-700 text-white shadow-blue-500/20') }}" title="Ikon Resmi Pakaian Dinas BPS">
                                 @if($todayDc['is_korpri'])
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-400 text-blue-950 border border-amber-300 shadow-2xs">
-                                        Wajib Batik KORPRI
-                                    </span>
+                                    <svg class="w-5 h-5 drop-shadow-xs" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 21l-8-4.5v-9L12 3l8 4.5v9l-8 4.5zM12 8v8m-4-4h8" />
+                                    </svg>
                                 @elseif($todayDc['is_olahraga_now'])
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 animate-pulse">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                                        Jam Olahraga Bebas
-                                    </span>
+                                    <svg class="w-5 h-5 drop-shadow-xs" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                    </svg>
                                 @else
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $todayDc['badge_bg'] ?? 'bg-blue-100 text-blue-800' }}">
-                                        {{ $todayDc['badge_label'] }}
-                                    </span>
+                                    <svg class="w-5 h-5 drop-shadow-xs" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3h12l3 5-3 3-2-1v11H8V10L6 11 3 8l3-5z" />
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3a3 3 0 0 0 6 0" />
+                                    </svg>
                                 @endif
                             </div>
-                            <p class="text-[11px] {{ $todayDc['is_korpri'] ? 'text-blue-200' : 'text-gray-500' }} font-medium">
-                                {{ $todayDc['tanggal_formatted'] }}
-                            </p>
-                        </div>
-                    </div>
-
-                    <div class="flex items-center gap-2 self-start sm:self-auto shrink-0">
-                        <button type="button" 
-                                @click="showModalWeekly = true" 
-                                class="px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-2xs {{ $todayDc['is_korpri'] ? 'bg-white/10 hover:bg-white/20 text-yellow-300 border border-white/20' : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80' }}">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                            </svg>
-                            <span>Jadwal Lengkap Sepekan</span>
-                        </button>
-                    </div>
-                </div>
-
-                {{-- Dress Code Cards Grid --}}
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-4">
-                    {{-- 1. Kartu Atasan --}}
-                    <div class="p-3.5 sm:p-4 rounded-xl border transition {{ $todayDc['is_korpri'] ? 'bg-white/5 border-white/15' : 'bg-gradient-to-br from-blue-50/50 to-white border-blue-100' }}">
-                        <div class="flex items-start justify-between gap-2">
-                            <div class="space-y-1">
-                                <div class="flex items-center gap-1.5">
-                                    <span class="w-2 h-2 rounded-full {{ $todayDc['is_korpri'] ? 'bg-yellow-400' : 'bg-blue-600' }}"></span>
-                                    <span class="text-[10px] font-bold uppercase tracking-wider {{ $todayDc['is_korpri'] ? 'text-blue-200' : 'text-gray-500' }}">
-                                        Baju / Atasan
-                                    </span>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <h3 class="text-xs sm:text-sm font-black tracking-tight text-white">
+                                        {{ $todayDc['tanggal_formatted'] }}
+                                    </h3>
+                                    @if($todayDc['is_korpri'])
+                                        <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wider bg-amber-400 text-blue-950 border border-amber-300 shadow-2xs">
+                                            Wajib KORPRI
+                                        </span>
+                                    @elseif($todayDc['is_olahraga_now'])
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 animate-pulse">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                                            Olahraga
+                                        </span>
+                                    @endif
                                 </div>
-                                <h4 class="text-base sm:text-lg font-extrabold tracking-tight {{ $todayDc['is_korpri'] ? 'text-yellow-300' : 'text-gray-900' }}">
-                                    {{ $todayDc['atasan'] }}
-                                </h4>
+                                <p class="text-[10.5px] text-blue-100 font-semibold mt-0.5">
+                                    Pakaian Dinas BPS Hari Ini
+                                </p>
                             </div>
-                            <span class="px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 {{ $todayDc['is_korpri'] ? 'bg-yellow-400/20 text-yellow-300 border border-yellow-400/30' : 'bg-blue-100 text-blue-800' }}">
-                                Atasan
-                            </span>
                         </div>
-                    </div>
 
-                    {{-- 2. Kartu Celana / Bawahan --}}
-                    <div class="p-3.5 sm:p-4 rounded-xl border transition {{ $todayDc['is_korpri'] ? 'bg-white/5 border-white/15' : 'bg-gradient-to-br from-slate-50/70 to-white border-slate-200/80' }}">
-                        <div class="flex items-start justify-between gap-2">
-                            <div class="space-y-1">
-                                <div class="flex items-center gap-1.5">
-                                    <span class="w-2 h-2 rounded-full {{ $todayDc['is_korpri'] ? 'bg-amber-300' : 'bg-slate-700' }}"></span>
-                                    <span class="text-[10px] font-bold uppercase tracking-wider {{ $todayDc['is_korpri'] ? 'text-blue-200' : 'text-gray-500' }}">
-                                        Celana / Bawahan
-                                    </span>
-                                </div>
-                                <h4 class="text-base sm:text-lg font-extrabold tracking-tight {{ $todayDc['is_korpri'] ? 'text-white' : 'text-gray-900' }}">
-                                    {{ $todayDc['bawahan'] }}
-                                </h4>
-                            </div>
-                            <span class="px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 {{ $todayDc['is_korpri'] ? 'bg-white/10 text-blue-100 border border-white/20' : 'bg-slate-100 text-slate-800' }}">
-                                Bawahan
-                            </span>
-                        </div>
-                    </div>
-                </div>
-
-                {{-- Special Condition Notes (diberi margin lebih longgar agar tidak mepet) --}}
-                <div class="mt-5 sm:mt-6 space-y-3 pt-1">
-                    {{-- Alert Khusus Hari Jumat --}}
-                    @if($todayDc['is_jumat'])
-                        <div class="p-3.5 sm:p-4 rounded-xl border flex items-start gap-3 text-xs shadow-2xs {{ $todayDc['is_olahraga_now'] ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50/90 border-amber-200 text-amber-900' }}">
-                            <div class="w-5 h-5 rounded-md flex items-center justify-center shrink-0 mt-0.5 {{ $todayDc['is_olahraga_now'] ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white' }}">
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            @if($canManagePakaian)
+                                <button type="button" 
+                                        @click="openModal('kelola')" 
+                                        class="p-1.5 sm:px-2.5 sm:py-1 rounded-xl text-[11px] font-bold transition flex items-center gap-1 shadow-xs bg-amber-400 hover:bg-amber-300 text-blue-950 border border-amber-300 cursor-pointer"
+                                        title="Kelola & Edit Pakaian Dinas">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                                    <span class="hidden sm:inline">Kelola</span>
+                                </button>
+                            @endif
+                            <button type="button" 
+                                    @click="openModal('jadwal')" 
+                                    class="p-1.5 sm:px-2.5 sm:py-1 rounded-xl text-[11px] font-bold transition flex items-center gap-1 shadow-xs bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-sm cursor-pointer"
+                                    title="Jadwal Lengkap Sepekan">
                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                                 </svg>
+                                <span class="hidden sm:inline">Jadwal</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {{-- Area Tengah: Icon Baju & Celana beserta Catatan/Pengingat (Jarak Presisi & Tidak Berjauhan) --}}
+                    <div class="my-auto py-2.5 flex flex-col items-center justify-center space-y-3.5">
+                        {{-- Dress Code: Tampilan Icon Baju, Celana, dan Atribut Khusus (Kampurui untuk Adat / Peci di atas Baju KORPRI) --}}
+                        <div class="flex items-center justify-center gap-3.5 sm:gap-4">
+                            @if(\App\Support\DressCodeHelper::isAdatDressCode($todayDc))
+                                {{-- Icon Atribut Kampurui (Khusus Pakaian Adat Tradisional Sultra) --}}
+                                <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 bg-white shadow-md border border-amber-300 p-2 overflow-hidden transition-transform hover:scale-105" title="Atribut Adat: Kampurui">
+                                    {!! \App\Support\DressCodeHelper::renderKampuruiSvg('w-10 h-10 sm:w-11 sm:h-11') !!}
+                                </div>
+                            @endif
+                            {{-- Icon Baju (Atasan — sudah termasuk Peci Hitam di atas baju bila KORPRI) --}}
+                            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 bg-white shadow-md border border-white/60 p-2 overflow-hidden transition-transform hover:scale-105" title="Atasan: {{ $todayDc['atasan'] }}{{ !empty($todayDc['is_korpri']) ? ' (dengan Peci Hitam)' : '' }}">
+                                {!! \App\Support\DressCodeHelper::renderShirtSvg($todayDc, 'w-10 h-10 sm:w-11 sm:h-11') !!}
                             </div>
-                            <div class="space-y-1 flex-1">
-                                <div class="flex items-center gap-2 flex-wrap">
-                                    <strong class="font-bold text-xs sm:text-sm">Ketentuan Khusus Hari Jumat:</strong>
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-white/90 border border-amber-300 shadow-2xs">
-                                        Pagi 07.30 - 10.00 WITA
+                            {{-- Icon Celana (Bawahan) --}}
+                            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 bg-white shadow-md border border-white/60 p-2 overflow-hidden transition-transform hover:scale-105" title="Bawahan: {{ $todayDc['bawahan'] }}">
+                                {!! \App\Support\DressCodeHelper::renderPantsSvg($todayDc, 'w-10 h-10 sm:w-11 sm:h-11') !!}
+                            </div>
+                        </div>
+
+                        {{-- Special Condition Notes (Jarak pas & menyatu dengan ikon) --}}
+                        <div class="w-full space-y-2">
+                            {{-- Alert Khusus Hari Jumat --}}
+                            @if($todayDc['is_jumat'])
+                                <div class="p-2.5 sm:p-3 rounded-xl border flex items-start gap-2.5 text-xs shadow-2xs {{ $todayDc['is_olahraga_now'] ? 'bg-emerald-500/20 border-emerald-300/40 text-emerald-100' : 'bg-amber-400/20 border-amber-300/40 text-amber-100' }}">
+                                    <div class="w-5 h-5 rounded-md flex items-center justify-center shrink-0 mt-0.5 {{ $todayDc['is_olahraga_now'] ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white' }}">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                        </svg>
+                                    </div>
+                                    <div class="space-y-1 flex-1 min-w-0">
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <strong class="font-bold text-[11px] sm:text-xs">Ketentuan Jumat:</strong>
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold shadow-xs border {{ $todayDc['is_olahraga_now'] ? 'bg-emerald-400 text-slate-950 border-emerald-300' : 'bg-amber-400 text-blue-950 border-amber-300' }}">
+                                                <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                                <span>07.30 - 10.00 WITA</span>
+                                            </span>
+                                        </div>
+                                        <p class="text-[11px] leading-relaxed">
+                                            Pagi bebas olahraga. Setelah pukul 10.00 WITA berganti seragam kerja <strong>atasan batik dan celana hitam</strong>.
+                                        </p>
+                                    </div>
+                                </div>
+                            @endif
+
+                            {{-- Alert Peringatan Tanggal 17 / Hari Besar --}}
+                            @if($todayDc['is_korpri'])
+                                <div class="p-2.5 sm:p-3 rounded-xl bg-amber-400/20 border border-amber-300/50 backdrop-blur-sm text-white text-xs flex items-center gap-2.5 shadow-xs">
+                                    <span class="relative flex h-4 w-4 shrink-0">
+                                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-80"></span>
+                                        <span class="relative inline-flex rounded-full h-4 w-4 bg-amber-400 text-blue-950 font-black text-[10px] items-center justify-center shadow-xs">!</span>
+                                    </span>
+                                    <div class="flex-1 text-[11px] leading-snug">
+                                        <strong class="font-extrabold text-amber-300">{{ $todayDc['badge_label'] ?? 'Hari Besar' }}:</strong>
+                                        <span class="text-white/95 ml-1">Wajib mengenakan seragam <strong>Batik KORPRI</strong> lengkap.</span>
+                                    </div>
+                                </div>
+                            @else
+                                <div class="flex items-center gap-2 text-[11px] px-3 py-2 rounded-xl bg-white/95 text-slate-800 border border-white/40 shadow-xs">
+                                    <div class="w-4 h-4 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[10px] shrink-0" title="Pengingat">
+                                        !
+                                    </div>
+                                    <span class="leading-snug">
+                                        <strong class="text-blue-900">Pengingat:</strong> Wajib <strong>Batik KORPRI</strong> tiap <strong>tanggal 17</strong> & Hari Besar Nasional.
                                     </span>
                                 </div>
-                                <p class="text-[11.5px] leading-relaxed">
-                                    Pada pagi hari pukul <strong>07.30 s.d. 10.00 WITA</strong> bebas berolahraga (mengenakan pakaian olahraga). Setelah pukul 10.00 WITA berganti mengenakan seragam kerja <strong>atasan batik dan celana hitam</strong>.
-                                </p>
-                            </div>
+                            @endif
                         </div>
-                    @endif
-
-                    {{-- Alert Peringatan Tanggal 17 --}}
-                    @if($todayDc['is_korpri'])
-                        <div class="p-3.5 sm:p-4 rounded-xl bg-amber-400/10 border border-amber-400/30 text-amber-200 text-xs flex items-start gap-3 shadow-2xs">
-                            <span class="text-lg shrink-0">🏛️</span>
-                            <div class="space-y-1 flex-1">
-                                <strong class="font-bold text-amber-300 text-xs sm:text-sm">Peringatan Hari KORPRI (Tanggal 17):</strong>
-                                <p class="text-[11.5px] leading-relaxed text-blue-100">
-                                    {{ $todayDc['catatan'] }}
-                                </p>
-                            </div>
-                        </div>
-                    @else
-                        {{-- Info Pengingat Tanggal 17 jika hari ini bukan tanggal 17 --}}
-                        <div class="flex items-center gap-2.5 text-[11px] px-3.5 py-2.5 rounded-xl {{ $todayDc['is_korpri'] ? 'bg-white/5 text-blue-200' : 'bg-gray-50 text-gray-600 border border-gray-100' }}">
-                            <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                            <span>
-                                <strong>Pengingat Seragam:</strong> Di setiap <strong>tanggal 17</strong> seluruh pegawai mengenakan seragam <strong>Baju Batik KORPRI</strong> lengkap.
-                            </span>
-                        </div>
-                    @endif
+                    </div>
                 </div>
             </div>
-        </div>
 
         {{-- ========================================================
-            MODAL JADWAL LENGKAP SERAGAM SEPEKAN
+            MODAL POP-UP TERPADU: JADWAL & FORM KELOLA PAKAIAN DINAS
         ========================================================= --}}
-        <div x-show="showModalWeekly" 
+        <div x-show="showPakaianModal" 
              x-cloak 
              class="fixed inset-0 z-50 overflow-y-auto" 
              style="display: none;">
             {{-- Backdrop --}}
-            <div x-show="showModalWeekly"
+            <div x-show="showPakaianModal"
                  x-transition:enter="transition ease-out duration-200"
                  x-transition:enter-start="opacity-0"
                  x-transition:enter-end="opacity-100"
                  x-transition:leave="transition ease-in duration-150"
                  x-transition:leave-start="opacity-100"
                  x-transition:leave-end="opacity-0"
-                 @click="showModalWeekly = false"
+                 @click="showPakaianModal = false"
                  class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"></div>
 
             {{-- Dialog Panel --}}
-            <div class="flex min-h-full items-center justify-center p-4 text-center">
-                <div x-show="showModalWeekly"
+            <div class="flex min-h-full items-center justify-center p-3 sm:p-4 text-center">
+                <div x-show="showPakaianModal"
                      x-transition:enter="transition ease-out duration-200"
                      x-transition:enter-start="opacity-0 scale-95"
                      x-transition:enter-end="opacity-100 scale-100"
@@ -564,36 +763,99 @@
                      x-transition:leave-start="opacity-100 scale-100"
                      x-transition:leave-end="opacity-0 scale-95"
                      @click.stop
-                     class="w-full max-w-2xl transform overflow-hidden rounded-2xl bg-white text-left align-middle shadow-xl transition-all border border-gray-100">
+                     class="w-full max-w-2xl transform overflow-hidden rounded-2xl bg-white text-left align-middle shadow-2xl transition-all border border-gray-100">
                     
-                    {{-- Modal Header --}}
-                    <div class="px-6 py-4 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center text-white">
+                    {{-- Modal Header with Tabs (Background Solid Navy Blue BPS #1e3a8a Anti-Pudar/Putih) --}}
+                    <div class="px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap shadow-md"
+                         style="background-color: #1e3a8a !important; color: #ffffff !important; border-bottom: 2px solid #172554 !important;">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                                 style="background-color: rgba(255, 255, 255, 0.18) !important; color: #ffffff !important;">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                                 </svg>
                             </div>
                             <div>
-                                <h3 class="text-sm sm:text-base font-bold">Panduan Ketentuan Pakaian Dinas BPS</h3>
-                                <p class="text-[11px] text-blue-200">Jadwal seragam kerja harian Senin s.d. Jumat & Peringatan Tanggal 17</p>
+                                <h3 class="text-sm sm:text-base font-bold tracking-tight" style="color: #ffffff !important;">Pakaian Dinas BPS</h3>
+                                <p class="text-[10.5px]" style="color: #bfdbfe !important;">Panduan seragam harian &amp; formulir pengelolaan</p>
                             </div>
                         </div>
-                        <button type="button" @click="showModalWeekly = false" class="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                        </button>
+
+                        {{-- Tab Switcher in Header --}}
+                        <div class="flex items-center gap-1.5">
+                            <div class="inline-flex p-1 rounded-xl text-xs"
+                                 style="background-color: rgba(15, 23, 42, 0.35) !important; border: 1px solid rgba(255, 255, 255, 0.25) !important;">
+                                <button type="button" 
+                                        @click="activePakaianTab = 'jadwal'"
+                                        :style="activePakaianTab === 'jadwal' 
+                                            ? 'background-color: #ffffff !important; color: #1e3a8a !important; font-weight: 800 !important; box-shadow: 0 1px 3px rgba(0,0,0,0.2) !important;' 
+                                            : 'background-color: transparent !important; color: #e2e8f0 !important; font-weight: 600 !important;'"
+                                        class="px-2.5 py-1 rounded-lg transition text-[11px] cursor-pointer flex items-center gap-1">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                                    <span>Jadwal Sepekan</span>
+                                </button>
+                                @if($canManagePakaian)
+                                    <button type="button" 
+                                            @click="openModal('kelola')"
+                                            :style="activePakaianTab === 'kelola' 
+                                                ? 'background-color: #f59e0b !important; color: #0f172a !important; font-weight: 800 !important; box-shadow: 0 1px 3px rgba(0,0,0,0.2) !important;' 
+                                                : 'background-color: transparent !important; color: #e2e8f0 !important; font-weight: 600 !important;'"
+                                            class="px-2.5 py-1 rounded-lg transition text-[11px] cursor-pointer flex items-center gap-1">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                                        <span>Kelola / Edit</span>
+                                    </button>
+                                @endif
+                            </div>
+                            <button type="button" @click="showPakaianModal = false" 
+                                    style="color: #ffffff !important;"
+                                    class="p-1 rounded-lg hover:bg-white/15 transition cursor-pointer">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                            </button>
+                        </div>
                     </div>
 
-                    {{-- Modal Body: List of Days --}}
-                    <div class="p-6 space-y-3 max-h-[70vh] overflow-y-auto">
+                    {{-- TAB 1: JADWAL SEPEKAN --}}
+                    <div x-show="activePakaianTab === 'jadwal'" class="p-5 space-y-3 max-h-[70vh] overflow-y-auto">
                         @foreach($dressCode['weekly_rules'] ?? [] as $rule)
                             @php
                                 $isCurrentDay = ($todayDc['is_korpri'] && $rule['hari_kode'] === 17) || (!$todayDc['is_korpri'] && isset($rule['hari']) && $rule['hari'] === $todayDc['hari']);
+                                
+                                $ruleName = strtolower(trim($rule['hari'] ?? ''));
+                                $badgeLetter = mb_strtoupper(mb_substr($rule['hari'] ?? 'P', 0, 1));
+                                
+                                if (str_contains($ruleName, 'senin')) {
+                                    $bgBadgeColor = '#1e3a8a';
+                                    $badgeLetter = 'S';
+                                } elseif (str_contains($ruleName, 'selasa')) {
+                                    $bgBadgeColor = '#0f172a';
+                                    $badgeLetter = 'S';
+                                } elseif (str_contains($ruleName, 'rabu')) {
+                                    $bgBadgeColor = '#c2410c';
+                                    $badgeLetter = 'R';
+                                } elseif (str_contains($ruleName, 'kamis')) {
+                                    $bgBadgeColor = '#78350f';
+                                    $badgeLetter = 'K';
+                                } elseif (str_contains($ruleName, 'jumat')) {
+                                    $bgBadgeColor = '#065f46';
+                                    $badgeLetter = 'J';
+                                } elseif (str_contains($ruleName, 'korpri')) {
+                                    $bgBadgeColor = '#1e3a8a';
+                                    $badgeLetter = 'H';
+                                } elseif (str_contains($ruleName, 'adat')) {
+                                    $bgBadgeColor = '#881337';
+                                    $badgeLetter = 'B';
+                                } elseif (str_contains($ruleName, 'khusus') || str_contains($ruleName, 'lapangan')) {
+                                    $bgBadgeColor = '#0f172a';
+                                    $badgeLetter = 'P';
+                                } else {
+                                    $bgBadgeColor = (!empty($rule['dot_color']) && str_starts_with($rule['dot_color'], '#')) ? $rule['dot_color'] : '#1e3a8a';
+                                }
                             @endphp
                             <div class="p-3.5 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 {{ $isCurrentDay ? 'bg-blue-50/70 border-blue-300 ring-2 ring-blue-500/20' : 'bg-gray-50/60 border-gray-200/80 hover:bg-gray-50' }}">
                                 <div class="flex items-start gap-3">
-                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 text-xs font-bold {{ $rule['badge_class'] ?? 'bg-blue-900 text-white' }}">
-                                        {{ substr($rule['hari'], 0, 1) }}
+                                    <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 text-xs font-black text-white shadow-xs"
+                                         style="background-color: {{ $bgBadgeColor }}; color: #ffffff;">
+                                        {{ $badgeLetter }}
                                     </div>
                                     <div class="space-y-0.5">
                                         <div class="flex items-center gap-2">
@@ -615,31 +877,372 @@
                                             </p>
                                         @elseif($rule['hari_kode'] === 17)
                                             <p class="text-[10px] text-amber-800 font-semibold bg-amber-50 px-2 py-0.5 rounded-md inline-block mt-0.5">
-                                                🏛️ Setiap tanggal 17 seluruh pegawai mengenakan seragam Batik KORPRI
+                                                🏛️ Tanggal 17, Hari Pahlawan (10 Nov), HUT KORPRI (29 Nov) & Hari Besar Nasional: Batik KORPRI + Peci Hitam
+                                            </p>
+                                        @elseif(\App\Support\DressCodeHelper::isAdatDressCode($rule))
+                                            <p class="text-[10px] text-rose-800 font-semibold bg-rose-50 px-2 py-0.5 rounded-md inline-block mt-0.5 border border-rose-200">
+                                                Atribut Wajib Adat Sultra: Kampurui (Ikat Kepala Adat)
                                             </p>
                                         @endif
                                     </div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                                    @if(\App\Support\DressCodeHelper::isAdatDressCode($rule))
+                                        {{-- Icon Kampurui (Atribut Adat Tradisional) --}}
+                                        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white border border-rose-200 p-1 flex items-center justify-center shadow-2xs" title="Atribut Adat: Kampurui">
+                                            {!! \App\Support\DressCodeHelper::renderKampuruiSvg('w-6 h-6 sm:w-7 sm:h-7') !!}
+                                        </div>
+                                    @endif
+                                    {{-- Icon Baju (Atasan — sudah dengan Peci di atas baju untuk KORPRI) --}}
+                                    <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white border border-slate-200/90 p-1 flex items-center justify-center shadow-2xs" title="Atasan: {{ $rule['atasan'] }}">
+                                        {!! \App\Support\DressCodeHelper::renderShirtSvg($rule, 'w-6 h-6 sm:w-7 sm:h-7') !!}
+                                    </div>
+                                    {{-- Icon Celana (Bawahan) --}}
+                                    <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white border border-slate-200/90 p-1 flex items-center justify-center shadow-2xs" title="Bawahan: {{ $rule['bawahan'] }}">
+                                        {!! \App\Support\DressCodeHelper::renderPantsSvg($rule, 'w-6 h-6 sm:w-7 sm:h-7') !!}
+                                    </div>
+                                    {{-- Quick Edit Button --}}
+                                    @if($canManagePakaian)
+                                        <button type="button" 
+                                                @click="openModal('kelola', {{ $loop->index }})"
+                                                class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                                                title="Edit Pakaian {{ $rule['hari'] }}">
+                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                                            <span>Edit</span>
+                                        </button>
+                                    @endif
                                 </div>
                             </div>
                         @endforeach
                     </div>
 
+                    {{-- TAB 2: FORM KELOLA / EDIT PAKAIAN --}}
+                    @if($canManagePakaian)
+                    <div x-show="activePakaianTab === 'kelola'" class="p-4 sm:p-5 space-y-4 max-h-[72vh] overflow-y-auto">
+                        {{-- Dropdown Pemilihan Hari / Ketentuan yang Ingin Diatur (Gambar 3 Diganti Dropdown) --}}
+                        <div class="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-2">
+                            <div class="flex items-center justify-between">
+                                <label class="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                    <svg class="w-4 h-4 text-blue-700 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                                    <span>Pilih Hari / Ketentuan yang Ingin Diatur:</span>
+                                </label>
+                                <span class="text-[11px] font-bold text-blue-900 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200 shadow-2xs">
+                                    Aktif: <span x-text="form.hari"></span>
+                                </span>
+                            </div>
+                            
+                            <select x-model.number="selectedDayIndex" 
+                                    @change="selectDay(selectedDayIndex)"
+                                    style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
+                                    class="w-full text-xs font-bold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-600 transition">
+                                <template x-for="(d, idx) in days" :key="'day-opt-'+idx">
+                                    <option :value="idx" 
+                                            :selected="selectedDayIndex === idx"
+                                            x-text="(d.hari_kode >= 1 && d.hari_kode <= 5 ? '📅 ' : '⭐ ') + d.hari + ' — [' + (d.atasan || '-') + ' / ' + (d.bawahan || '-') + ']'">
+                                    </option>
+                                </template>
+                            </select>
+                        </div>
+
+                        {{-- Alert Feedback --}}
+                        <div x-show="saveSuccessMsg" x-cloak class="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold flex items-center gap-2">
+                            <svg class="w-4 h-4 shrink-0 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                            <span x-text="saveSuccessMsg"></span>
+                        </div>
+                        <div x-show="saveErrorMsg" x-cloak class="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-2">
+                            <svg class="w-4 h-4 shrink-0 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                            <span x-text="saveErrorMsg"></span>
+                        </div>
+
+                        {{-- Form Inputs Berbentuk Card Nyata & Berwarna Jelas --}}
+                        <form @submit.prevent="submitForm()" class="space-y-3.5">
+                            <input type="hidden" x-model="form.id">
+                            <input type="hidden" x-model="form.hari">
+                            <input type="hidden" x-model="form.hari_kode">
+                            <input type="hidden" x-model="form.logo">
+
+                            {{-- Card 2: Pakaian Atasan (Dropdown Rekomendasi & Input Kustom) --}}
+                            <div class="p-3.5 sm:p-4 rounded-2xl bg-blue-50/70 border border-blue-200 shadow-2xs space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                                        <span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
+                                        <span>Pakaian Atasan</span>
+                                    </label>
+                                    <span class="text-[10.5px] text-blue-800 font-medium">Pilih dari dropdown atau ketik</span>
+                                </div>
+                                
+                                {{-- Dropdown Pilihan Atasan --}}
+                                <div>
+                                    <select @change="if($event.target.value && $event.target.value !== 'custom') { 
+                                                form.atasan = $event.target.value; 
+                                                if($event.target.value.includes('KORPRI')) form.logo = 'korpri';
+                                                else if($event.target.value.includes('Olahraga')) form.logo = 'olahraga';
+                                                else if($event.target.value.includes('Batik')) form.logo = 'batik';
+                                                else if($event.target.value.includes('Kemeja')) form.logo = 'bps';
+                                            }"
+                                            style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
+                                            class="w-full text-xs font-bold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-500 transition mb-2">
+                                        <option value="">-- Rekomendasi Dropdown Pakaian Atasan --</option>
+                                        <option value="Kemeja Navy">Kemeja Navy</option>
+                                        <option value="Kemeja Putih">Kemeja Putih</option>
+                                        <option value="Kemeja Orange">Kemeja Orange</option>
+                                        <option value="Batik Nusantara">Batik Nusantara</option>
+                                        <option value="Batik Nusantara (Pagi Olahraga)">Batik Nusantara (Pagi Olahraga)</option>
+                                        <option value="Batik KORPRI Lengkap">Batik KORPRI Lengkap</option>
+                                        <option value="custom">Kustom / Ketik Manual Sendiri</option>
+                                    </select>
+                                </div>
+
+                                <input type="text" 
+                                       x-model="form.atasan" 
+                                       placeholder="Ketik pakaian atasan (misal: Kemeja Navy, Batik Nusantara, dll)" 
+                                       style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
+                                       class="w-full text-xs font-bold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-500 transition" 
+                                       required>
+
+                                {{-- Quick Presets Atasan --}}
+                                <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                    <button type="button" @click="form.atasan = 'Kemeja Navy'; form.logo = 'bps'" 
+                                            style="background-color: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Kemeja Navy</button>
+                                    <button type="button" @click="form.atasan = 'Kemeja Putih'; form.logo = 'bps'" 
+                                            style="background-color: #f8fafc; color: #334155; border: 1px solid #cbd5e1;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Kemeja Putih</button>
+                                    <button type="button" @click="form.atasan = 'Kemeja Orange'; form.logo = 'bps'" 
+                                            style="background-color: #fff7ed; color: #c2410c; border: 1px solid #fed7aa;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Kemeja Orange</button>
+                                    <button type="button" @click="form.atasan = 'Batik Nusantara'; form.logo = 'batik'" 
+                                            style="background-color: #fefce8; color: #854d0e; border: 1px solid #fef08a;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Batik Nusantara</button>
+                                    <button type="button" @click="form.atasan = 'Batik Nusantara (Pagi Olahraga)'; form.logo = 'olahraga'" 
+                                            style="background-color: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Batik + Olahraga</button>
+                                    <button type="button" @click="form.atasan = 'Batik KORPRI Lengkap'; form.logo = 'korpri'" 
+                                            style="background-color: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Batik KORPRI</button>
+                                </div>
+                            </div>
+
+                            {{-- Card 3: Pakaian Bawahan / Celana (Dropdown Rekomendasi & Input Kustom) --}}
+                            <div class="p-3.5 sm:p-4 rounded-2xl bg-amber-50/60 border border-amber-200 shadow-2xs space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                                        <span class="w-2.5 h-2.5 rounded-full bg-amber-600"></span>
+                                        <span>Pakaian Bawahan / Celana</span>
+                                    </label>
+                                    <span class="text-[10.5px] text-amber-800 font-medium">Pilih dari dropdown atau ketik</span>
+                                </div>
+                                
+                                {{-- Dropdown Pilihan Bawahan --}}
+                                <div>
+                                    <select @change="if($event.target.value && $event.target.value !== 'custom') { form.bawahan = $event.target.value; }"
+                                            style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
+                                            class="w-full text-xs font-bold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-amber-500 transition mb-2">
+                                        <option value="">-- Rekomendasi Dropdown Pakaian Bawahan --</option>
+                                        <option value="Celana Hitam">Celana Hitam</option>
+                                        <option value="Celana Cream / Khaki">Celana Cream / Khaki</option>
+                                        <option value="Celana Bebas Rapi">Celana Bebas Rapi</option>
+                                        <option value="Celana Olahraga">Celana Olahraga</option>
+                                        <option value="custom">Kustom / Ketik Manual Sendiri</option>
+                                    </select>
+                                </div>
+
+                                <input type="text" 
+                                       x-model="form.bawahan" 
+                                       placeholder="Contoh: Celana Hitam, Celana Cream / Khaki" 
+                                       style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
+                                       class="w-full text-xs font-bold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-amber-500 transition" 
+                                       required>
+
+                                {{-- Quick Presets Bawahan --}}
+                                <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                    <button type="button" @click="form.bawahan = 'Celana Hitam'" 
+                                            style="background-color: #f1f5f9; color: #0f172a; border: 1px solid #cbd5e1;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Celana Hitam</button>
+                                    <button type="button" @click="form.bawahan = 'Celana Cream / Khaki'" 
+                                            style="background-color: #fefce8; color: #854d0e; border: 1px solid #fef08a;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Celana Cream / Khaki</button>
+                                    <button type="button" @click="form.bawahan = 'Celana Bebas Rapi'" 
+                                            style="background-color: #f8fafc; color: #334155; border: 1px solid #cbd5e1;"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Celana Bebas Rapi</button>
+                                </div>
+                            </div>
+
+                            {{-- Card 4: Catatan Tambahan (Card Terpisah) --}}
+                            <div class="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-2xs space-y-2">
+                                <label class="block text-xs font-bold text-slate-800">Catatan Tambahan / Jam Berlaku (Opsional)</label>
+                                <textarea x-model="form.deskripsi" 
+                                          rows="2" 
+                                          placeholder="Contoh: Pagi 07.30 - 10.00 WITA bebas berolahraga; lanjut seragam kerja batik dan celana hitam..." 
+                                          style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
+                                          class="w-full text-xs font-semibold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-500 transition"></textarea>
+                            </div>
+
+                            <div class="pt-2 flex items-center justify-end gap-2">
+                                <button type="button" 
+                                        @click="activePakaianTab = 'jadwal'" 
+                                        class="px-4 py-2 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-100 text-xs font-bold transition cursor-pointer">
+                                    Batal / Lihat Jadwal
+                                </button>
+                                <button type="submit" 
+                                        :disabled="saving"
+                                        class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer">
+                                    <svg x-show="saving" class="animate-spin w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
+                                    <span x-text="saving ? 'Menyimpan...' : 'Simpan Perubahan'"></span>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                    @endif
+
                     {{-- Modal Footer --}}
-                    <div class="px-6 py-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
+                    <div class="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between flex-wrap gap-2">
                         <span class="text-[11px] text-gray-500">
                             Ketentuan berpakaian dinas BPS Provinsi Sulawesi Tenggara
                         </span>
-                        <button type="button" 
-                                @click="showModalWeekly = false" 
-                                class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs">
-                            Mengerti & Tutup
-                        </button>
+                        <div class="flex items-center gap-2">
+                            @if($canManagePakaian)
+                                <template x-if="activePakaianTab === 'jadwal'">
+                                    <button type="button" 
+                                            @click="openModal('kelola')" 
+                                            class="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                                        <span>Kelola / Edit Form</span>
+                                    </button>
+                                </template>
+                            @endif
+                            <button type="button" 
+                                    @click="showPakaianModal = false" 
+                                    class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs cursor-pointer">
+                                Tutup
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
     </div>
     @endif
+
+        {{-- SISI KANAN: PAPAN NARASI & MAKLUMAT PELAYANAN BPS PROV. SULTRA --}}
+        <div x-data="{ activeNarasiTab: 'kinerja' }" class="{{ $todayDc ? 'lg:col-span-7' : 'lg:col-span-12' }} flex flex-col">
+            <div class="w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex-1 flex flex-col justify-between">
+                <div>
+                    {{-- Header Tab Bar --}}
+                    <div class="px-4 sm:px-5 py-3 bg-slate-50/90 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/>
+                                </svg>
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-xs sm:text-sm font-extrabold text-slate-800 tracking-tight truncate">
+                                    Papan Narasi & Maklumat Pelayanan
+                                </h3>
+                                <p class="text-[10px] sm:text-[10.5px] text-slate-500 truncate">BPS Provinsi Sulawesi Tenggara</p>
+                            </div>
+                        </div>
+
+                        {{-- Tab Selectors --}}
+                        <div class="flex items-center gap-1 p-1 bg-white rounded-xl border border-slate-200/80 shadow-2xs shrink-0 self-start sm:self-auto">
+                            <button type="button" 
+                                    @click="activeNarasiTab = 'kinerja'"
+                                    :class="activeNarasiTab === 'kinerja' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                                    class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
+                                Narasi Kinerja
+                            </button>
+                            <button type="button" 
+                                    @click="activeNarasiTab = 'maklumat'"
+                                    :class="activeNarasiTab === 'maklumat' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                                    class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
+                                Maklumat
+                            </button>
+                            <button type="button" 
+                                    @click="activeNarasiTab = 'berakhlak'"
+                                    :class="activeNarasiTab === 'berakhlak' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                                    class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
+                                Core Values
+                            </button>
+                        </div>
+                    </div>
+
+                    {{-- Tab Content --}}
+                    <div class="p-4 sm:p-5">
+                        {{-- Tab 1: Narasi Kinerja & Fokus Kerja --}}
+                        <div x-show="activeNarasiTab === 'kinerja'" class="space-y-3">
+                            <div class="flex items-start gap-2.5">
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-blue-50 text-blue-700 border border-blue-200 shrink-0 mt-0.5">
+                                    Visi BPS
+                                </span>
+                                <p class="text-xs sm:text-[12.5px] text-slate-700 leading-relaxed font-medium">
+                                    <strong>"Penyedia Data Statistik Berkualitas untuk Indonesia Maju."</strong> Seluruh tim kerja BPS Provinsi Sulawesi Tenggara diimbau untuk senantiasa mengawal integritas metodologi sensus/survei, ketepatan waktu pengumpulan data lapangan, serta percepatan penyelesaian notulen rapat dan administrasi penugasan via SIKEREN.
+                                </p>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100 text-xs">
+                                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                                    <span class="text-[10px] text-slate-400 font-bold uppercase block">Fokus Layanan</span>
+                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate">PST Terpadu</strong>
+                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed">8 petugas/hari bersiaga melayani konsultasi statistik, rekomendasi data, dan perpustakaan digital.</p>
+                                </div>
+                                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                                    <span class="text-[10px] text-slate-400 font-bold uppercase block">Satu Data Indonesia</span>
+                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate">Metadata & Sektoral</strong>
+                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed">Memperkuat pembinaan statistik sektoral bagi OPD/instansi di seluruh Sulawesi Tenggara.</p>
+                                </div>
+                                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                                    <span class="text-[10px] text-slate-400 font-bold uppercase block">Disiplin Administrasi</span>
+                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate">Notulen & SPJ Tepat</strong>
+                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed">Agenda rapat & kegiatan selesai wajib diunggah notulen, presensi QR, dan laporan kegiatan.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Tab 2: Maklumat Pelayanan PST BPS --}}
+                        <div x-show="activeNarasiTab === 'maklumat'" style="display: none;" class="space-y-3">
+                            <div class="p-3.5 sm:p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-950">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+                                    <strong class="text-xs sm:text-sm font-bold uppercase tracking-wide text-emerald-900">Maklumat Pelayanan BPS Prov. Sultra:</strong>
+                                </div>
+                                <p class="text-xs sm:text-[12px] leading-relaxed text-emerald-900/90 italic">
+                                    "Dengan ini, kami seluruh pimpinan dan pegawai BPS Provinsi Sulawesi Tenggara menyatakan sanggup menyelenggarakan pelayanan statistik sesuai standar pelayanan yang telah ditetapkan, dan apabila tidak menepati janji ini, kami siap menerima sanksi sesuai ketentuan peraturan perundang-undangan yang berlaku."
+                                </p>
+                            </div>
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 pt-0.5">
+                                <span>📍 Ruang Pelayanan Statistik Terpadu (PST) Lantai 1 BPS Prov Sultra</span>
+                                <a href="{{ url('/admin/simpati/jadwal', [], false) }}" class="text-blue-600 hover:underline font-bold text-[11px] inline-flex items-center gap-1">
+                                    <span>Lihat Jadwal Piket Petugas PST Hari Ini</span>
+                                    <span>&rarr;</span>
+                                </a>
+                            </div>
+                        </div>
+
+                        {{-- Tab 3: Core Values ASN BerAKHLAK & Nilai Inti BPS --}}
+                        <div x-show="activeNarasiTab === 'berakhlak'" style="display: none;" class="space-y-3">
+                            <div class="flex items-start gap-2.5">
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0 mt-0.5">
+                                    Nilai Inti
+                                </span>
+                                <p class="text-xs sm:text-[12.5px] text-slate-700 leading-relaxed font-medium">
+                                    Insan BPS memegang teguh nilai inti <strong>PIA (Profesional, Integritas, Amanah)</strong> serta berorientasi pada <strong>ASN BerAKHLAK</strong>:
+                                </p>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5 pt-1">
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>Ber</strong>orientasi Pelayanan</span>
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>A</strong>kuntabel</span>
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>K</strong>ompeten</span>
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>H</strong>armonis</span>
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>L</strong>oyal</span>
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>A</strong>daptif</span>
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>K</strong>olaboratif</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 
     {{-- ========================================================
         1. STATS METRICS (4 COMPACT SLEEK CARDS)
@@ -673,7 +1276,7 @@
                     <span x-text="current">{{ $jumlah_kegiatan }}</span>
                 </h3>
                 <p class="text-[10px] text-blue-600 font-semibold bg-blue-50 px-2 py-0.5 rounded-md inline-block">
-                    Semua Kegiatan & Rapat
+                    {{ $jumlah_kegiatan_tim ?? 80 }} Kegiatan &bull; {{ $jumlah_rapat ?? 19 }} Rapat
                 </p>
             </div>
             <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
@@ -2076,9 +2679,9 @@
 
 
 
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3.5 border-b border-gray-100" style="column-gap: 2rem;">
 
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3 min-w-0 flex-1">
 
                 <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0 font-bold shadow-2xs">
 
@@ -2090,11 +2693,25 @@
 
                 </div>
 
-                <div>
+                <div class="min-w-0">
 
-                    <h3 class="text-sm sm:text-base font-bold text-gray-900 leading-tight">Kalender Bulanan Agenda BPS</h3>
+                    <div class="flex items-center gap-2 flex-wrap">
 
-                    <p class="text-[11px] text-gray-400">Pantau seluruh agenda rapat dan kegiatan bulanan BPS Provinsi Sulawesi Tenggara</p>
+                        <h3 class="text-sm sm:text-base font-bold text-gray-900 leading-tight">Kalender Bulanan Agenda BPS</h3>
+
+                        @if(!empty($agendaRoleLabel))
+
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+
+                                {{ $agendaRoleLabel }}
+
+                            </span>
+
+                        @endif
+
+                    </div>
+
+                    <p class="text-[11px] text-gray-400 mt-0.5">Pantau seluruh agenda rapat dan kegiatan bulanan BPS Provinsi Sulawesi Tenggara sesuai hak akses role Anda</p>
 
                 </div>
 
@@ -2102,11 +2719,11 @@
 
 
 
-            {{-- Filter Toolbar untuk Kalender Bulanan --}}
+            {{-- Filter Toolbar untuk Kalender Bulanan (Rata Kanan agar tidak dempet dengan judul/deskripsi) --}}
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-col items-end gap-2 shrink-0" style="margin-left: auto;">
 
-                <div class="flex items-center gap-1 bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs">
+                <div class="flex flex-wrap items-center gap-1 bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs">
 
                     <button type="button" 
 
@@ -2144,11 +2761,27 @@
 
                     </button>
 
+                    @if($canViewKepalaBpsTab ?? false)
+
+                        <button type="button" 
+
+                                @click="setCalFilter('kepala_bps')"
+
+                                :class="calFilter === 'kepala_bps' ? 'bg-white text-amber-800 font-bold shadow-xs ring-1 ring-amber-300' : 'text-slate-600 hover:text-amber-800'"
+
+                                class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
+
+                            Agenda Kepala BPS
+
+                        </button>
+
+                    @endif
+
                 </div>
 
 
 
-                <div class="hidden sm:flex items-center gap-3 text-[11px] font-semibold text-slate-500 pl-2">
+                <div class="hidden sm:flex items-center justify-end gap-3 text-[11px] font-semibold text-slate-500">
 
                     <div class="flex items-center gap-1.5">
 
@@ -2165,6 +2798,18 @@
                         <span>Kegiatan</span>
 
                     </div>
+
+                    @if($canViewKepalaBpsTab ?? false)
+
+                        <div class="flex items-center gap-1.5">
+
+                            <span class="w-2.5 h-2.5 rounded-full inline-block" style="background-color: #b45309;"></span>
+
+                            <span>Kepala BPS</span>
+
+                        </div>
+
+                    @endif
 
                 </div>
 
@@ -2188,7 +2833,7 @@
 
     ========================================================= --}}
 
-    <div class="w-full bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-6">
+    <div id="petugas-bertugas-hari-ini" class="w-full bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-6">
 
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-gray-100">
 
@@ -2230,7 +2875,7 @@
 
             <div class="flex items-center gap-2">
 
-                @if(Auth::check() && Auth::user()->canAccessSimpati())
+                @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
 
                     <a href="{{ route('simpati.jadwal.index') }}" 
 
@@ -2248,444 +2893,642 @@
 
 
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="petugas-hari-ini-grid">
 
-            {{-- 1. PELAYANAN STATISTIK TERPADU (PST) --}}
-
-            <div class="rounded-2xl border border-blue-200/80 bg-blue-50/20 p-4 sm:p-5 space-y-4">
-
+            {{-- =====================================================================
+                KOLOM KIRI (7/12): PETUGAS LAYANAN (GABUNGAN PST SESI 1 & 2 + PPID)
+            ====================================================================== --}}
+            <div class="petugas-hari-ini-kiri rounded-2xl border border-blue-200/80 bg-blue-50/20 p-4 sm:p-5 space-y-4">
                 <div class="flex items-center justify-between pb-3 border-b border-blue-100">
-
-                    <div class="flex items-center gap-2">
-
-                        <div class="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs">
-
-                            PST
-
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-extrabold text-[11px] shadow-xs">
+                            PL
                         </div>
-
                         <div>
-
-                            <h4 class="text-sm font-bold text-gray-900">Pelayanan Statistik Terpadu (PST)</h4>
-
-                            <p class="text-[11px] text-gray-500">8 Petugas / Hari &bull; Sesi Pagi & Siang</p>
-
+                            <h4 class="text-sm font-black text-gray-900">Petugas Layanan</h4>
+                            <p class="text-[11px] text-gray-500">Pelayanan Statistik Terpadu (PST 2 Sesi) &amp; Petugas PPID</p>
                         </div>
-
                     </div>
-
-                    <span class="text-[11px] font-bold text-blue-700 bg-blue-100 px-2.5 py-1 rounded-lg">
-
-                        {{ count($petugasHariIni['pst'] ?? []) }} Terjadwal
-
-                    </span>
-
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[10.5px] font-bold text-blue-700 bg-blue-100 px-2.5 py-1 rounded-lg">
+                            {{ count($petugasHariIni['pst'] ?? []) }} PST
+                        </span>
+                        <span class="text-[10.5px] font-bold text-indigo-700 bg-indigo-100 px-2.5 py-1 rounded-lg">
+                            {{ count($petugasHariIni['ppid'] ?? []) }} PPID
+                        </span>
+                    </div>
                 </div>
 
+                {{-- Sesi 1 & Sesi 2 Berdampingan (Sesuai Sketsa: Kiri Sesi 1 + PPID di bawah, Kanan Sesi 2) --}}
+                <div x-data="{
+                    getTimeStr() {
+                        const d = new Date();
+                        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+                    },
+                    curTime: '',
+                    isFriday: (new Date()).getDay() === 5,
+                    init() {
+                        this.curTime = this.getTimeStr();
+                        this.isFriday = (new Date()).getDay() === 5;
+                        setInterval(() => {
+                            this.curTime = this.getTimeStr();
+                            this.isFriday = (new Date()).getDay() === 5;
+                        }, 10000);
+                    },
+                    get s1End() { return this.isFriday ? '11:30' : '12:00'; },
+                    get isS1Active() { return this.curTime >= '08:00' && this.curTime < this.s1End; },
+                    get isS1Done() { return this.curTime >= this.s1End; },
+                    get isS2Active() { return this.curTime >= '13:00' && this.curTime <= '15:30'; },
+                    get isS2Done() { return this.curTime > '15:30'; }
+                }" class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    @php
+                        $sortPstOfficers = function($collection) {
+                            return $collection->sort(function($a, $b) {
+                                $nipA = $a->niplama ?? ($a->petugas_bertugas->niplama ?? ($a->user->niplama ?? ''));
+                                $namaA = $a->petugas_bertugas->nama_lengkap ?? ($a->nama ?? ($a->user->nama_lengkap ?? ''));
+                                $nipB = $b->niplama ?? ($b->petugas_bertugas->niplama ?? ($b->user->niplama ?? ''));
+                                $namaB = $b->petugas_bertugas->nama_lengkap ?? ($b->nama ?? ($b->user->nama_lengkap ?? ''));
+                                
+                                $isFlA = class_exists(\App\Support\PstRotationHelper::class)
+                                    ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipA, $namaA)
+                                    : false;
+                                $isFlB = class_exists(\App\Support\PstRotationHelper::class)
+                                    ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipB, $namaB)
+                                    : false;
+                                if ($isFlA !== $isFlB) {
+                                    return $isFlA ? -1 : 1;
+                                }
+                                return strcasecmp($namaA, $namaB);
+                            })->values();
+                        };
 
+                        $rawS1 = collect($petugasHariIni['pst'] ?? [])->filter(fn($p) => ($p->sesi ?? 1) == 1)->values();
+                        $rawS2 = collect($petugasHariIni['pst'] ?? [])->filter(fn($p) => ($p->sesi ?? 1) == 2)->values();
+                        $pstSesi1 = $sortPstOfficers($rawS1);
+                        $pstSesi2 = $sortPstOfficers($rawS2);
+                        $ppidOfficer = collect($petugasHariIni['ppid'] ?? [])->first();
+                        $authUser = \App\Support\SsoAuth::user();
+                        $authUid = $authUser ? (int)$authUser->id : 0;
+                        $authNip = $authUser ? trim((string)($authUser->niplama ?? '')) : '';
+                        $authNamaFirst = $authUser ? trim(explode(',', $authUser->nama_lengkap ?? '')[0]) : '';
+                        $isAdminPstOrSuper = $canManagePst ?? ($authUser && $authUser->isAdmin());
+                    @endphp
 
-                {{-- Sesi 1 & Sesi 2 --}}
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-
-                    {{-- Sesi 1 --}}
-
-                    <div class="bg-white rounded-xl p-3 border border-gray-100 shadow-2xs space-y-2">
-
-                        <div class="flex items-center justify-between border-b border-gray-100 pb-1.5">
-
-                            <span class="text-[11px] font-bold text-blue-700 uppercase">Sesi 1 (Pagi)</span>
-
-                            <span class="text-[10px] font-mono text-gray-400">08:00 - 12:00</span>
-
-                        </div>
-
-                        @php
-
-                            $pstSesi1 = collect($petugasHariIni['pst'] ?? [])->filter(fn($p) => ($p->sesi ?? 1) == 1);
-
-                        @endphp
-
-                        @forelse($pstSesi1 as $p)
-
-                            @php
-
-                                $u = $p->petugas_bertugas ?? $p->user ?? null;
-
-                                $status = $p->status_ketersediaan ?? 'Tersedia';
-
-                                $isBerhalangan = (strtolower($status) === 'berhalangan');
-
-                            @endphp
-
-                            <div class="p-2 rounded-lg {{ $isBerhalangan ? 'bg-rose-50/60 border border-rose-100' : 'bg-gray-50/70' }} space-y-1">
-
-                                <div class="flex items-start justify-between gap-1">
-
-                                    <div class="truncate">
-
-                                        <p class="text-xs font-bold text-gray-900 truncate {{ $isBerhalangan && !empty($p->pengganti) ? 'line-through text-gray-400' : '' }}">
-
-                                            {{ $u->nama_lengkap ?? ($p->nama ?? 'Petugas') }}
-
-                                        </p>
-
-                                        <p class="text-[10px] text-gray-400 truncate">{{ $u->role_label ?? 'Petugas PST' }}</p>
-
-                                    </div>
-
-                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 {{ $isBerhalangan ? 'bg-rose-100 text-rose-700' : (strtolower($status) === 'hadir' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700') }}">
-
-                                        {{ ucfirst($status) }}
-
-                                    </span>
-
+                    {{-- KOLOM 1: SESI 1 (PAGI) — PST + PPID DI BAWAH --}}
+                    <div :class="isS1Active ? 'bg-emerald-50/50 border-emerald-500 ring-2 ring-emerald-500/25 shadow-sm' : 'bg-white border-slate-200 shadow-2xs'"
+                         class="rounded-2xl p-3.5 border transition-all duration-300 flex flex-col justify-between space-y-3">
+                        <div class="space-y-2.5">
+                            <div :class="isS1Active ? 'border-emerald-200' : 'border-slate-100'"
+                                 class="border-b pb-2.5">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <template x-if="isS1Active">
+                                        <span class="px-2.5 py-1 rounded-lg text-[10.5px] font-black uppercase tracking-wider bg-emerald-600 text-white border border-emerald-600 shadow-xs shrink-0">
+                                            Sesi 1 (Pagi)
+                                        </span>
+                                    </template>
+                                    <template x-if="!isS1Active">
+                                        <span class="px-2.5 py-1 rounded-lg text-[10.5px] font-black uppercase tracking-wider bg-slate-100 text-slate-800 border border-slate-300 shadow-2xs shrink-0">
+                                            Sesi 1 (Pagi)
+                                        </span>
+                                    </template>
+                                    <template x-if="isS1Active">
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0 animate-pulse">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                                            Aktif
+                                        </span>
+                                    </template>
+                                    <template x-if="!isS1Active && isS1Done">
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-600 text-white shrink-0">
+                                            Selesai
+                                        </span>
+                                    </template>
+                                    <template x-if="!isS1Active && !isS1Done">
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300 shrink-0">
+                                            Mulai 08:00
+                                        </span>
+                                    </template>
                                 </div>
-
-                                @if(!empty($p->pengganti))
-
-                                    <div class="text-[10px] text-amber-800 font-semibold bg-amber-50 p-1 rounded border border-amber-200">
-
-                                        &bull; Digantikan: {{ $p->pengganti->nama_lengkap ?? 'Pengganti' }}
-
-                                    </div>
-
-                                @endif
-
-                            </div>
-
-                        @empty
-
-                            <p class="text-xs text-gray-400 italic py-2 text-center">Belum ada petugas Sesi 1</p>
-
-                        @endforelse
-
-                    </div>
-
-
-
-                    {{-- Sesi 2 --}}
-
-                    <div class="bg-white rounded-xl p-3 border border-gray-100 shadow-2xs space-y-2">
-
-                        <div class="flex items-center justify-between border-b border-gray-100 pb-1.5">
-
-                            <span class="text-[11px] font-bold text-blue-700 uppercase">Sesi 2 (Siang)</span>
-
-                            <span class="text-[10px] font-mono text-gray-400">13:00 - 16:00</span>
-
-                        </div>
-
-                        @php
-
-                            $pstSesi2 = collect($petugasHariIni['pst'] ?? [])->filter(fn($p) => ($p->sesi ?? 1) == 2);
-
-                        @endphp
-
-                        @forelse($pstSesi2 as $p)
-
-                            @php
-
-                                $u = $p->petugas_bertugas ?? $p->user ?? null;
-
-                                $status = $p->status_ketersediaan ?? 'Tersedia';
-
-                                $isBerhalangan = (strtolower($status) === 'berhalangan');
-
-                            @endphp
-
-                            <div class="p-2 rounded-lg {{ $isBerhalangan ? 'bg-rose-50/60 border border-rose-100' : 'bg-gray-50/70' }} space-y-1">
-
-                                <div class="flex items-start justify-between gap-1">
-
-                                    <div class="truncate">
-
-                                        <p class="text-xs font-bold text-gray-900 truncate {{ $isBerhalangan && !empty($p->pengganti) ? 'line-through text-gray-400' : '' }}">
-
-                                            {{ $u->nama_lengkap ?? ($p->nama ?? 'Petugas') }}
-
-                                        </p>
-
-                                        <p class="text-[10px] text-gray-400 truncate">{{ $u->role_label ?? 'Petugas PST' }}</p>
-
-                                    </div>
-
-                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 {{ $isBerhalangan ? 'bg-rose-100 text-rose-700' : (strtolower($status) === 'hadir' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700') }}">
-
-                                        {{ ucfirst($status) }}
-
-                                    </span>
-
+                                <div :class="isS1Active ? 'text-emerald-800 font-bold' : 'text-slate-600 font-semibold'"
+                                     class="flex items-center gap-1.5 text-[11px] font-mono">
+                                    <svg :class="isS1Active ? 'text-emerald-600' : 'text-slate-500'"
+                                         class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                    <span x-text="isFriday ? '08:00 - 11:30 WITA' : '08:00 - 12:00 WITA'">{{ \Carbon\Carbon::now('Asia/Makassar')->isFriday() ? '08:00 - 11:30 WITA' : '08:00 - 12:00 WITA' }}</span>
                                 </div>
+                            </div>
 
-                                @if(!empty($p->pengganti))
-
-                                    <div class="text-[10px] text-amber-800 font-semibold bg-amber-50 p-1 rounded border border-amber-200">
-
-                                        &bull; Digantikan: {{ $p->pengganti->nama_lengkap ?? 'Pengganti' }}
-
+                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-blue-700 px-0.5">Petugas PST (Sesi 1)</p>
+                            <div class="space-y-2">
+                                @forelse($pstSesi1 as $p)
+                                    @php
+                                        $u = $p->petugas_bertugas ?? $p->user ?? null;
+                                        $namaP = $u->nama_lengkap ?? ($p->nama ?? 'Petugas');
+                                        $nipP = trim((string)($p->niplama ?? ($u->niplama ?? '')));
+                                        $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
+                                            ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipP, $namaP)
+                                            : false;
+                                        $status = $p->status_ketersediaan ?? ($p->status ?? 'Bertugas');
+                                        $statusLower = strtolower(trim($status));
+                                        $isDiganti = in_array($statusLower, ['diganti', 'digantikan']);
+                                        $isBerhalangan = in_array($statusLower, ['berhalangan', 'izin', 'cuti', 'sakit']);
+                                        $isHadir = in_array($statusLower, ['hadir', 'selesai']);
+                                        $penggantiNama = $p->pengganti_nama
+                                            ?? (is_object($p->pengganti ?? null) ? ($p->pengganti->nama_lengkap ?? ($p->pengganti->nama ?? null)) : (is_string($p->pengganti ?? null) ? $p->pengganti : null));
+                                        if ($isDiganti && empty($penggantiNama) && !empty($p->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $p->keterangan, $mPeng)) {
+                                            $penggantiNama = trim($mPeng[1]);
+                                        }
+                                        $isOwnRow = ($authUid > 0 && (int)($p->user_id ?? 0) === $authUid)
+                                            || ($authNip !== '' && $nipP !== '' && $authNip === $nipP)
+                                            || ($authNamaFirst !== '' && stripos($namaP, $authNamaFirst) !== false);
+                                        $hasReplacement = !empty($penggantiNama);
+                                        $displayNama = $hasReplacement ? $penggantiNama : $namaP;
+                                        $isMeReplacement = $hasReplacement && (
+                                            ($authUid > 0 && (int)($p->pengganti_user_id ?? 0) === $authUid)
+                                            || ($authNamaFirst !== '' && stripos($penggantiNama, $authNamaFirst) !== false)
+                                        );
+                                        $canReportAbsent = !empty($p->id) && !$hasReplacement && !$isBerhalangan && ($isOwnRow || $isAdminPstOrSuper);
+                                        $canOpenClaim = !empty($p->id) && !$hasReplacement && ($isBerhalangan || !empty($p->klaim_dibuka)) && !$isOwnRow;
+                                    @endphp
+                                    <div class="p-2.5 rounded-xl transition border {{ $hasReplacement ? 'bg-amber-50/70 border-amber-300 ring-1 ring-amber-300/40' : (!$hasReplacement && $isBerhalangan ? 'bg-rose-50/80 border-rose-200' : ($isFrontliner ? 'bg-purple-50/80 border-purple-200 ring-1 ring-purple-300/30' : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300')) }}">
+                                        <div class="flex items-start justify-between gap-2">
+                                            <div class="min-w-0 flex-1">
+                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                    <p class="text-xs font-black truncate text-slate-900">
+                                                        {{ $displayNama }}
+                                                    </p>
+                                                    @if($isFrontliner)
+                                                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-extrabold uppercase tracking-wider shadow-2xs shrink-0" style="background-color: #7c3aed; color: #ffffff; border: 1px solid #6d28d9;">FRONTLINER</span>
+                                                    @endif
+                                                    @if($isMeReplacement)
+                                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-extrabold uppercase shrink-0" style="background-color: #2563eb; color: #ffffff;">Tugas Anda</span>
+                                                    @endif
+                                                </div>
+                                                <p class="text-[10px] font-medium {{ $isFrontliner ? 'text-purple-700 font-semibold' : 'text-slate-600' }} truncate mt-0.5">
+                                                    {{ $isFrontliner ? 'Baris 1: Petugas Frontliner PST' : ($u->role_label ?? 'Petugas Layanan PST') }}
+                                                </p>
+                                                @if($hasReplacement)
+                                                    <p class="text-[10px] font-bold text-amber-800 truncate mt-0.5">
+                                                        Menggantikan: {{ $namaP }}
+                                                    </p>
+                                                @endif
+                                            </div>
+                                            @if($hasReplacement)
+                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border"
+                                                      style="background-color: #fef3c7; color: #92400e; border-color: #f59e0b;">
+                                                    Pengganti
+                                                </span>
+                                            @elseif($isBerhalangan)
+                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border bg-rose-100 text-rose-700 border-rose-300">
+                                                    {{ ucfirst($status) }}
+                                                </span>
+                                            @else
+                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border"
+                                                      :style="isS1Active ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;'">
+                                                    {{ ucfirst($status) }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                        @if(!$hasReplacement && $canOpenClaim)
+                                            <div class="mt-2 flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-rose-100/80 border border-rose-200">
+                                                <span class="text-[10px] font-bold text-rose-800">Butuh pengganti!</span>
+                                                <button type="button" onclick="window.openPstClaimPopup({{ (int)$p->id }}, null)"
+                                                        class="px-2.5 py-1 rounded-md text-[10px] font-extrabold text-white transition cursor-pointer" style="background-color: #059669;">
+                                                    Gantikan Sekarang
+                                                </button>
+                                            </div>
+                                        @elseif(!$hasReplacement && $canReportAbsent)
+                                            <div class="mt-1.5 flex justify-end">
+                                                <button type="button" onclick="window.laporBerhalanganPst({{ (int)$p->id }}, '{{ addslashes($namaP) }}')"
+                                                        class="text-[10px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer">
+                                                    Berhalangan? Cari Pengganti &rarr;
+                                                </button>
+                                            </div>
+                                        @endif
                                     </div>
+                                @empty
+                                    <p class="text-xs text-slate-400 italic py-2 text-center">Belum ada petugas Sesi 1</p>
+                                @endforelse
+                            </div>
+                        </div>
 
-                                @endif
+                        {{-- PPID di Bagian Bawah Kolom 1 (Sesuai Sketsa Gambar 2) --}}
+                        <div class="border-t border-indigo-100" style="margin-top: 1.25rem; padding-top: 1rem;">
+                            <div class="flex items-center justify-between" style="margin-bottom: 0.75rem;">
+                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">Petugas PPID</span>
+                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold bg-indigo-100 text-indigo-700">Resepsionis</span>
+                            </div>
+                            @if($ppidOfficer)
+                                @php
+                                    $uPpid = $ppidOfficer->petugas_bertugas ?? $ppidOfficer->user ?? null;
+                                    $stPpid = $ppidOfficer->status_ketersediaan ?? 'Bertugas';
+                                    $nowWitaHour = (int) \Carbon\Carbon::now('Asia/Makassar')->format('H');
+                                    $isPpidActiveNow = ($nowWitaHour >= 8 && $nowWitaHour < 16);
+                                @endphp
+                                <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between gap-2.5">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-black text-indigo-950 truncate">{{ $uPpid->nama_lengkap ?? ($ppidOfficer->nama ?? 'Petugas PPID') }}</p>
+                                        <p class="text-[10px] text-indigo-700/80 truncate mt-0.5">Layanan Informasi Publik (08:00–16:00)</p>
+                                    </div>
+                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border shrink-0"
+                                          style="{{ $isPpidActiveNow ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;' }}">
+                                        {{ ucfirst($stPpid) }}
+                                    </span>
+                                </div>
+                            @else
+                                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-400 italic text-center">
+                                    Jadwal PPID mengikuti jam kantor.
+                                </div>
+                            @endif
+                        </div>
+                    </div>
 
+                    {{-- KOLOM 2: SESI 2 (SIANG) — PST --}}
+                    <div :class="isS2Active ? 'bg-amber-50/50 border-amber-500 ring-2 ring-amber-500/25 shadow-sm' : 'bg-white border-slate-200 shadow-2xs'"
+                         class="rounded-2xl p-3.5 border transition-all duration-300 flex flex-col justify-between space-y-3">
+                        <div class="space-y-2.5">
+                            <div :class="isS2Active ? 'border-amber-200' : 'border-slate-100'"
+                                 class="border-b pb-2.5">
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <template x-if="isS2Active">
+                                        <span class="px-2.5 py-1 rounded-lg text-[10.5px] font-black uppercase tracking-wider bg-amber-500 text-white border border-amber-500 shadow-xs shrink-0">
+                                            Sesi 2 (Siang)
+                                        </span>
+                                    </template>
+                                    <template x-if="!isS2Active">
+                                        <span class="px-2.5 py-1 rounded-lg text-[10.5px] font-black uppercase tracking-wider bg-slate-100 text-slate-800 border border-slate-300 shadow-2xs shrink-0">
+                                            Sesi 2 (Siang)
+                                        </span>
+                                    </template>
+                                    <template x-if="isS2Active">
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 shrink-0 animate-pulse">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
+                                            Aktif
+                                        </span>
+                                    </template>
+                                    <template x-if="!isS2Active && isS2Done">
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-600 text-white shrink-0">
+                                            Selesai
+                                        </span>
+                                    </template>
+                                    <template x-if="!isS2Active && !isS2Done">
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300 shrink-0">
+                                            Mulai 13:00
+                                        </span>
+                                    </template>
+                                </div>
+                                <div :class="isS2Active ? 'text-amber-800 font-bold' : 'text-slate-600 font-semibold'"
+                                     class="flex items-center gap-1.5 text-[11px] font-mono">
+                                    <svg :class="isS2Active ? 'text-amber-600' : 'text-slate-500'"
+                                         class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                    <span>13:00 - 15:30 WITA</span>
+                                </div>
                             </div>
 
+                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-blue-700 px-0.5">Petugas PST (Sesi 2)</p>
+                            <div class="space-y-2">
+                                @forelse($pstSesi2 as $p)
+                                    @php
+                                        $u = $p->petugas_bertugas ?? $p->user ?? null;
+                                        $namaP = $u->nama_lengkap ?? ($p->nama ?? 'Petugas');
+                                        $nipP = trim((string)($p->niplama ?? ($u->niplama ?? '')));
+                                        $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
+                                            ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipP, $namaP)
+                                            : false;
+                                        $status = $p->status_ketersediaan ?? ($p->status ?? 'Bertugas');
+                                        $statusLower = strtolower(trim($status));
+                                        $isDiganti = in_array($statusLower, ['diganti', 'digantikan']);
+                                        $isBerhalangan = in_array($statusLower, ['berhalangan', 'izin', 'cuti', 'sakit']);
+                                        $isHadir = in_array($statusLower, ['hadir', 'selesai']);
+                                        $penggantiNama = $p->pengganti_nama
+                                            ?? (is_object($p->pengganti ?? null) ? ($p->pengganti->nama_lengkap ?? ($p->pengganti->nama ?? null)) : (is_string($p->pengganti ?? null) ? $p->pengganti : null));
+                                        if ($isDiganti && empty($penggantiNama) && !empty($p->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $p->keterangan, $mPeng)) {
+                                            $penggantiNama = trim($mPeng[1]);
+                                        }
+                                        $isOwnRow = ($authUid > 0 && (int)($p->user_id ?? 0) === $authUid)
+                                            || ($authNip !== '' && $nipP !== '' && $authNip === $nipP)
+                                            || ($authNamaFirst !== '' && stripos($namaP, $authNamaFirst) !== false);
+                                        $hasReplacement = !empty($penggantiNama);
+                                        $displayNama = $hasReplacement ? $penggantiNama : $namaP;
+                                        $isMeReplacement = $hasReplacement && (
+                                            ($authUid > 0 && (int)($p->pengganti_user_id ?? 0) === $authUid)
+                                            || ($authNamaFirst !== '' && stripos($penggantiNama, $authNamaFirst) !== false)
+                                        );
+                                        $canReportAbsent = !empty($p->id) && !$hasReplacement && !$isBerhalangan && ($isOwnRow || $isAdminPstOrSuper);
+                                        $canOpenClaim = !empty($p->id) && !$hasReplacement && ($isBerhalangan || !empty($p->klaim_dibuka)) && !$isOwnRow;
+                                    @endphp
+                                    <div class="p-2.5 rounded-xl transition border {{ $hasReplacement ? 'bg-amber-50/70 border-amber-300 ring-1 ring-amber-300/40' : (!$hasReplacement && $isBerhalangan ? 'bg-rose-50/80 border-rose-200' : ($isFrontliner ? 'bg-purple-50/80 border-purple-200 ring-1 ring-purple-300/30' : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300')) }}">
+                                        <div class="flex items-start justify-between gap-2">
+                                            <div class="min-w-0 flex-1">
+                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                    <p class="text-xs font-black truncate text-slate-900">
+                                                        {{ $displayNama }}
+                                                    </p>
+                                                    @if($isFrontliner)
+                                                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-extrabold uppercase tracking-wider shadow-2xs shrink-0" style="background-color: #7c3aed; color: #ffffff; border: 1px solid #6d28d9;">FRONTLINER</span>
+                                                    @endif
+                                                    @if($isMeReplacement)
+                                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-extrabold uppercase shrink-0" style="background-color: #2563eb; color: #ffffff;">Tugas Anda</span>
+                                                    @endif
+                                                </div>
+                                                <p class="text-[10px] font-medium {{ $isFrontliner ? 'text-purple-700 font-semibold' : 'text-slate-600' }} truncate mt-0.5">
+                                                    {{ $isFrontliner ? 'Baris 1: Petugas Frontliner PST' : ($u->role_label ?? 'Petugas Layanan PST') }}
+                                                </p>
+                                                @if($hasReplacement)
+                                                    <p class="text-[10px] font-bold text-amber-800 truncate mt-0.5">
+                                                        Menggantikan: {{ $namaP }}
+                                                    </p>
+                                                @endif
+                                            </div>
+                                            @if($hasReplacement)
+                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border"
+                                                      style="background-color: #fef3c7; color: #92400e; border-color: #f59e0b;">
+                                                    Pengganti
+                                                </span>
+                                            @elseif($isBerhalangan)
+                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border bg-rose-100 text-rose-700 border-rose-300">
+                                                    {{ ucfirst($status) }}
+                                                </span>
+                                            @else
+                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border"
+                                                      :style="isS2Active ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;'">
+                                                    {{ ucfirst($status) }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                        @if(!$hasReplacement && $canOpenClaim)
+                                            <div class="mt-2 flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-rose-100/80 border border-rose-200">
+                                                <span class="text-[10px] font-bold text-rose-800">Butuh pengganti!</span>
+                                                <button type="button" onclick="window.openPstClaimPopup({{ (int)$p->id }}, null)"
+                                                        class="px-2.5 py-1 rounded-md text-[10px] font-extrabold text-white transition cursor-pointer" style="background-color: #059669;">
+                                                    Gantikan Sekarang
+                                                </button>
+                                            </div>
+                                        @elseif(!$hasReplacement && $canReportAbsent)
+                                            <div class="mt-1.5 flex justify-end">
+                                                <button type="button" onclick="window.laporBerhalanganPst({{ (int)$p->id }}, '{{ addslashes($namaP) }}')"
+                                                        class="text-[10px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer">
+                                                    Berhalangan? Cari Pengganti &rarr;
+                                                </button>
+                                            </div>
+                                        @endif
+                                    </div>
+                                @empty
+                                    <p class="text-xs text-slate-400 italic py-2 text-center">Belum ada petugas Sesi 2</p>
+                                @endforelse
+                            </div>
+                        </div>
+
+                        <div class="border-t border-slate-100" style="margin-top: 1.25rem; padding-top: 1rem;">
+                            <p class="text-[10px] text-slate-500 leading-relaxed bg-slate-50 rounded-xl px-2.5 py-2 border border-slate-200/70">
+                                <strong class="text-slate-700">Info Penggantian:</strong> Jika berhalangan, klik <em>Cari Pengganti</em> — notifikasi otomatis terkirim ke rekan se-kategori (siapa cepat dia dapat).
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- =====================================================================
+                KOLOM KANAN (5/12): ATAS = SATPAM 2 SHIFT (12 JAM + ABSEN & EVALUASI)
+                                    BAWAH = CLEANING SERVICE STANDBY PER LANTAI 1-4 & HALAMAN
+            ====================================================================== --}}
+            <div class="petugas-hari-ini-kanan space-y-5">
+
+                {{-- 1. JADWAL SATPAM (2 SHIFT x 12 JAM + ABSENSI + EVALUASI) --}}
+                @php
+                    $satpamAll = collect($petugasHariIni['satpam'] ?? []);
+                    $satpamShift1 = $satpamAll->filter(fn($s) => ($s->sesi ?? 1) == 1)->values();
+                    $satpamShift2 = $satpamAll->filter(fn($s) => ($s->sesi ?? 1) == 2)->values();
+                    $satpamHourNow = (int) \Carbon\Carbon::now('Asia/Makassar')->format('H');
+                    $isSatpamShift1Active = ($satpamHourNow >= 8 && $satpamHourNow < 20);
+                    $isSatpamShift2Active = ($satpamHourNow >= 20 || $satpamHourNow < 8);
+                @endphp
+                <div class="rounded-2xl border border-amber-200/90 bg-amber-50/25 p-4 sm:p-5 space-y-3.5">
+                    <div class="flex items-center justify-between gap-2 pb-3 border-b border-amber-100">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                                </svg>
+                            </div>
+                            <div class="min-w-0">
+                                <h4 class="text-sm font-black text-gray-900 truncate">Jadwal Satpam (Shift 12 Jam)</h4>
+                                <p class="text-[10.5px] text-gray-500">08:00–20:00 &amp; 20:00–08:00 WITA &bull; Wajib Absen</p>
+                            </div>
+                        </div>
+                        @if($canManageSatpam ?? false)
+                            <button type="button" onclick="window.openSatpamEvaluasiModal()"
+                                    class="px-2.5 py-1.5 rounded-xl text-[10.5px] font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-xs transition shrink-0 cursor-pointer">
+                                Evaluasi Satpam
+                            </button>
+                        @endif
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {{-- KOTAK 1: SHIFT 1 (08:00 - 20:00) --}}
+                        <div class="rounded-xl bg-white border border-amber-200 p-3 space-y-2 shadow-2xs">
+                            <div class="flex items-center justify-between pb-1.5 border-b border-amber-100">
+                                <span class="text-[10.5px] font-black uppercase tracking-wider text-amber-900">Shift 1</span>
+                                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">08:00 - 20:00</span>
+                            </div>
+                            <div class="space-y-2">
+                                @forelse($satpamShift1 as $sp)
+                                    @php
+                                        $stSp = $sp->status_ketersediaan ?? ($sp->status ?? 'Bertugas');
+                                        $hasMasuk = !empty($sp->absen_masuk_at);
+                                        $hasPulang = !empty($sp->absen_pulang_at);
+                                    @endphp
+                                    <div class="p-2 rounded-lg bg-slate-50/80 border border-slate-200/80 space-y-1.5">
+                                        <div class="flex items-start justify-between gap-1.5">
+                                            <div class="min-w-0">
+                                                <p class="text-xs font-black text-slate-900 truncate">{{ $sp->nama }}</p>
+                                                @if(!empty($sp->wa_link))
+                                                    <a href="{{ $sp->wa_link }}" target="_blank" class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:underline mt-0.5">
+                                                        <span>&#128222; {{ $sp->no_wa }}</span>
+                                                    </a>
+                                                @else
+                                                    <p class="text-[10px] text-slate-500">{{ $sp->no_wa ?? '-' }}</p>
+                                                @endif
+                                            </div>
+                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 border"
+                                                  style="{{ $stSp === 'Tidak Hadir' ? 'background-color: #ffe4e6; color: #be123c; border-color: #fda4af;' : ($isSatpamShift1Active && $stSp !== 'Selesai' ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;') }}">
+                                                {{ $stSp }}
+                                            </span>
+                                        </div>
+                                        @if(!empty($sp->id))
+                                            <div class="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
+                                                <span class="text-[9.5px] text-slate-500 font-mono">
+                                                    @if($hasMasuk)
+                                                        M: {{ \Carbon\Carbon::parse($sp->absen_masuk_at)->format('H:i') }}
+                                                        @if($hasPulang) | P: {{ \Carbon\Carbon::parse($sp->absen_pulang_at)->format('H:i') }} @endif
+                                                    @else
+                                                        Belum absen
+                                                    @endif
+                                                </span>
+                                                <div class="flex items-center gap-1">
+                                                    @if(!$hasMasuk)
+                                                        <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
+                                                                class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
+                                                            Absen Masuk
+                                                        </button>
+                                                    @elseif(!$hasPulang)
+                                                        <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
+                                                                class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
+                                                            Absen Pulang
+                                                        </button>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+                                    </div>
+                                @empty
+                                    <p class="text-[11px] text-slate-400 italic text-center py-2">Belum ada jadwal Shift 1</p>
+                                @endforelse
+                            </div>
+                        </div>
+
+                        {{-- KOTAK 2: SHIFT 2 (20:00 - 08:00) --}}
+                        <div class="rounded-xl bg-white border border-slate-300 p-3 space-y-2 shadow-2xs">
+                            <div class="flex items-center justify-between pb-1.5 border-b border-slate-200">
+                                <span class="text-[10.5px] font-black uppercase tracking-wider text-slate-900">Shift 2</span>
+                                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-white">20:00 - 08:00</span>
+                            </div>
+                            <div class="space-y-2">
+                                @forelse($satpamShift2 as $sp)
+                                    @php
+                                        $stSp = $sp->status_ketersediaan ?? ($sp->status ?? 'Bertugas');
+                                        $hasMasuk = !empty($sp->absen_masuk_at);
+                                        $hasPulang = !empty($sp->absen_pulang_at);
+                                    @endphp
+                                    <div class="p-2 rounded-lg bg-slate-50/80 border border-slate-200/80 space-y-1.5">
+                                        <div class="flex items-start justify-between gap-1.5">
+                                            <div class="min-w-0">
+                                                <p class="text-xs font-black text-slate-900 truncate">{{ $sp->nama }}</p>
+                                                @if(!empty($sp->wa_link))
+                                                    <a href="{{ $sp->wa_link }}" target="_blank" class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:underline mt-0.5">
+                                                        <span>&#128222; {{ $sp->no_wa }}</span>
+                                                    </a>
+                                                @else
+                                                    <p class="text-[10px] text-slate-500">{{ $sp->no_wa ?? '-' }}</p>
+                                                @endif
+                                            </div>
+                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 border"
+                                                  style="{{ $stSp === 'Tidak Hadir' ? 'background-color: #ffe4e6; color: #be123c; border-color: #fda4af;' : ($isSatpamShift2Active && $stSp !== 'Selesai' ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;') }}">
+                                                {{ $stSp }}
+                                            </span>
+                                        </div>
+                                        @if(!empty($sp->id))
+                                            <div class="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
+                                                <span class="text-[9.5px] text-slate-500 font-mono">
+                                                    @if($hasMasuk)
+                                                        M: {{ \Carbon\Carbon::parse($sp->absen_masuk_at)->format('H:i') }}
+                                                        @if($hasPulang) | P: {{ \Carbon\Carbon::parse($sp->absen_pulang_at)->format('H:i') }} @endif
+                                                    @else
+                                                        Belum absen
+                                                    @endif
+                                                </span>
+                                                <div class="flex items-center gap-1">
+                                                    @if(!$hasMasuk)
+                                                        <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
+                                                                class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
+                                                            Absen Masuk
+                                                        </button>
+                                                    @elseif(!$hasPulang)
+                                                        <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
+                                                                class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
+                                                            Absen Pulang
+                                                        </button>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+                                    </div>
+                                @empty
+                                    <p class="text-[11px] text-slate-400 italic text-center py-2">Belum ada jadwal Shift 2</p>
+                                @endforelse
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- 2. JADWAL CLEANING SERVICE (CS) STANDBY PER LANTAI (LANTAI 1-4 & HALAMAN) --}}
+                @php
+                    $csTodayList = collect($petugasHariIni['cs'] ?? []);
+                    $areaOrder = [
+                        'Lantai 1'        => 1,
+                        'Lantai 2'        => 2,
+                        'Lantai 3'        => 3,
+                        'Lantai 2 & 3'    => 4,
+                        'Lantai 4'        => 5,
+                        'Halaman & Taman' => 6,
+                        'Halaman / Taman' => 6,
+                    ];
+                    $csTodaySorted = $csTodayList->sortBy(fn($c) => $areaOrder[$c->area_tugas ?? ''] ?? 99)->values();
+                @endphp
+                <div class="rounded-2xl border border-teal-200/90 bg-teal-50/25 p-4 sm:p-5 space-y-3.5">
+                    <div class="flex items-center justify-between gap-2 pb-3 border-b border-teal-100">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-15l1.5 1.5L14 8l-1.5-1.5L11 5zm5 5l1.5 1.5L19 12l-1.5-1.5L16 10zM9 15l1.5 1.5L12 18l-1.5-1.5L9 15z"/>
+                                </svg>
+                            </div>
+                            <div class="min-w-0">
+                                <h4 class="text-sm font-black text-gray-900 truncate">Jadwal Cleaning Service (CS)</h4>
+                                <p class="text-[10.5px] text-gray-500">Penempatan Tetap Lantai 1–4 &amp; Halaman</p>
+                            </div>
+                        </div>
+                        <span class="text-[10.5px] font-bold text-teal-800 bg-teal-100 px-2.5 py-1 rounded-lg shrink-0">
+                            {{ $csTodaySorted->count() }} Area
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        @forelse($csTodaySorted as $csItem)
+                            @php
+                                $csActiveName = !empty($csItem->pengganti_nama) ? $csItem->pengganti_nama : ($csItem->nama ?? 'Petugas CS');
+                                $csActiveWa   = !empty($csItem->pengganti_nama) ? ($csItem->pengganti_wa ?: $csItem->no_wa) : ($csItem->no_wa ?? '-');
+                                $csActiveLink = !empty($csItem->pengganti_nama) ? ($csItem->pengganti_wa_link ?: $csItem->wa_link) : ($csItem->wa_link ?? null);
+                                $isCsDiganti  = !empty($csItem->pengganti_nama);
+                            @endphp
+                            <div class="p-2.5 rounded-xl bg-white border {{ $isCsDiganti ? 'border-amber-300 bg-amber-50/40' : 'border-teal-200/70' }} shadow-2xs space-y-1.5">
+                                <div class="flex items-center justify-between gap-1.5">
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-teal-100 text-teal-900 border border-teal-200">
+                                        {{ $csItem->area_tugas ?? 'Area Gedung' }}
+                                    </span>
+                                    @if(!empty($csItem->id))
+                                        <button type="button"
+                                                onclick="window.openCsGantiModal({{ (int)$csItem->id }}, '{{ addslashes($csItem->area_tugas ?? 'Area') }}', '{{ addslashes($csItem->nama ?? '') }}')"
+                                                class="text-[10px] font-bold text-slate-500 hover:text-teal-700 hover:underline cursor-pointer"
+                                                title="Ganti dengan rekan CS lain">
+                                            Ganti
+                                        </button>
+                                    @endif
+                                </div>
+                                <div>
+                                    <p class="text-xs font-black text-slate-900 truncate">{{ $csActiveName }}</p>
+                                    @if($isCsDiganti)
+                                        <p class="text-[9.5px] text-amber-800 truncate">Menggantikan: {{ $csItem->nama }}</p>
+                                    @endif
+                                </div>
+                                <div class="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100">
+                                    @if(!empty($csActiveLink))
+                                        <a href="{{ $csActiveLink }}" target="_blank"
+                                           class="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline truncate">
+                                            <span>&#128222; {{ $csActiveWa }}</span>
+                                        </a>
+                                    @else
+                                        <span class="text-[10px] text-slate-400">{{ $csActiveWa }}</span>
+                                    @endif
+                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold {{ $isCsDiganti ? 'bg-amber-100 text-amber-800' : 'bg-teal-50 text-teal-700' }}">
+                                        {{ $isCsDiganti ? 'Diganti' : 'Standby' }}
+                                    </span>
+                                </div>
+                            </div>
                         @empty
-
-                            <p class="text-xs text-gray-400 italic py-2 text-center">Belum ada petugas Sesi 2</p>
-
+                            <div class="sm:col-span-2 bg-white rounded-xl p-4 text-center border border-gray-100 text-xs text-gray-400 italic">
+                                Petugas Cleaning Service standby Lantai 1–4 dan Halaman.
+                            </div>
                         @endforelse
-
                     </div>
-
-                </div>
-
-            </div>
-
-
-
-            {{-- 2. PETUGAS PPID --}}
-
-            <div class="rounded-2xl border border-indigo-200/80 bg-indigo-50/20 p-4 sm:p-5 space-y-4">
-
-                <div class="flex items-center justify-between pb-3 border-b border-indigo-100">
-
-                    <div class="flex items-center gap-2">
-
-                        <div class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-xs">
-
-                            PPID
-
-                        </div>
-
-                        <div>
-
-                            <h4 class="text-sm font-bold text-gray-900">Petugas Layanan PPID</h4>
-
-                            <p class="text-[11px] text-gray-500">Pejabat Pengelola Informasi & Dokumentasi</p>
-
-                        </div>
-
-                    </div>
-
-                    <span class="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-2.5 py-1 rounded-lg">
-
-                        {{ count($petugasHariIni['ppid'] ?? []) }} Bertugas
-
-                    </span>
-
-                </div>
-
-
-
-                <div class="space-y-2">
-
-                    @forelse($petugasHariIni['ppid'] ?? [] as $p)
-
-                        @php
-
-                            $u = $p->petugas_bertugas ?? $p->user ?? null;
-
-                            $status = $p->status_ketersediaan ?? 'Tersedia';
-
-                        @endphp
-
-                        <div class="p-3 bg-white rounded-xl border border-gray-100 shadow-2xs flex items-center justify-between gap-3">
-
-                            <div>
-
-                                <h5 class="text-xs font-bold text-gray-900">{{ $u->nama_lengkap ?? ($p->nama ?? 'Petugas PPID') }}</h5>
-
-                                <p class="text-[10px] text-gray-400">{{ $u->role_label ?? 'Layanan Informasi Publik' }}</p>
-
-                            </div>
-
-                            <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ strtolower($status) === 'berhalangan' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700' }}">
-
-                                {{ ucfirst($status) }}
-
-                            </span>
-
-                        </div>
-
-                    @empty
-
-                        <div class="bg-white rounded-xl p-4 text-center border border-gray-100 text-xs text-gray-400 italic">
-
-                            Jadwal PPID mengikuti jam operasional kantor atau penugasan berkala.
-
-                        </div>
-
-                    @endforelse
-
-                </div>
-
-            </div>
-
-
-
-            {{-- 3. PETUGAS PENJAGA KANTOR --}}
-
-            <div class="rounded-2xl border border-amber-200/80 bg-amber-50/20 p-4 sm:p-5 space-y-4">
-
-                <div class="flex items-center justify-between pb-3 border-b border-amber-100">
-
-                    <div class="flex items-center gap-2">
-
-                        <div class="w-7 h-7 rounded-lg bg-amber-600 text-white flex items-center justify-center font-bold text-xs">
-
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
-
-                            </svg>
-
-                        </div>
-
-                        <div>
-
-                            <h4 class="text-sm font-bold text-gray-900">Petugas Penjaga Kantor</h4>
-
-                            <p class="text-[11px] text-gray-500">Piket keamanan & operasional gedung kantor BPS</p>
-
-                        </div>
-
-                    </div>
-
-                    <span class="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-1 rounded-lg">
-
-                        {{ count($petugasHariIni['penjaga_kantor'] ?? []) }} Petugas
-
-                    </span>
-
-                </div>
-
-
-
-                <div class="space-y-2">
-
-                    @forelse($petugasHariIni['penjaga_kantor'] ?? [] as $p)
-
-                        @php
-
-                            $u = $p->petugas_bertugas ?? $p->user ?? null;
-
-                            $status = $p->status_ketersediaan ?? 'Tersedia';
-
-                        @endphp
-
-                        <div class="p-3 bg-white rounded-xl border border-gray-100 shadow-2xs flex items-center justify-between gap-3">
-
-                            <div>
-
-                                <h5 class="text-xs font-bold text-gray-900">{{ $u->nama_lengkap ?? ($p->nama ?? 'Petugas Penjaga') }}</h5>
-
-                                <p class="text-[10px] text-gray-400">Piket Penjagaan Kantor Hari Ini</p>
-
-                            </div>
-
-                            <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ strtolower($status) === 'berhalangan' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700' }}">
-
-                                {{ ucfirst($status) }}
-
-                            </span>
-
-                        </div>
-
-                    @empty
-
-                        <div class="bg-white rounded-xl p-4 text-center border border-gray-100 text-xs text-gray-400 italic">
-
-                            Jadwal piket penjaga kantor diatur sesuai giliran dinas mingguan.
-
-                        </div>
-
-                    @endforelse
-
-                </div>
-
-            </div>
-
-
-
-            {{-- 4. SATPAM & CLEANING SERVICE --}}
-
-            <div class="rounded-2xl border border-teal-200/80 bg-teal-50/20 p-4 sm:p-5 space-y-4">
-
-                <div class="flex items-center justify-between pb-3 border-b border-teal-100">
-
-                    <div class="flex items-center gap-2">
-
-                        <div class="w-7 h-7 rounded-lg bg-teal-600 text-white flex items-center justify-center font-bold text-xs">
-
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
-
-                            </svg>
-
-                        </div>
-
-                        <div>
-
-                            <h4 class="text-sm font-bold text-gray-900">Satpam & Cleaning Service</h4>
-
-                            <p class="text-[11px] text-gray-500">Status Tugas: Bertugas Aktif / Standby Sesuai Shift</p>
-
-                        </div>
-
-                    </div>
-
-                    <span class="text-[11px] font-bold text-teal-800 bg-teal-100 px-2.5 py-1 rounded-lg">
-
-                        {{ count($petugasHariIni['satpam_cs'] ?? []) }} Personel
-
-                    </span>
-
-                </div>
-
-
-
-                <div class="space-y-2">
-
-                    @forelse($petugasHariIni['satpam_cs'] ?? [] as $p)
-
-                        @php
-
-                            $u = $p->petugas_bertugas ?? $p->user ?? null;
-
-                            $tipe = $p->tipe_tugas ?? 'bertugas';
-
-                        @endphp
-
-                        <div class="p-3 bg-white rounded-xl border border-gray-100 shadow-2xs flex items-center justify-between gap-3">
-
-                            <div>
-
-                                <h5 class="text-xs font-bold text-gray-900">{{ $u->nama_lengkap ?? ($p->nama ?? 'Personel Satpam/CS') }}</h5>
-
-                                <p class="text-[10px] text-gray-400">{{ $u->role_label ?? 'Keamanan & Kebersihan' }}</p>
-
-                            </div>
-
-                            <span class="px-2 py-0.5 rounded text-[10px] font-bold {{ $tipe === 'standby' ? 'bg-gray-100 text-gray-600' : 'bg-teal-100 text-teal-800' }}">
-
-                                {{ $tipe === 'standby' ? 'STANDBY' : 'BERTUGAS' }}
-
-                            </span>
-
-                        </div>
-
-                    @empty
-
-                        <div class="bg-white rounded-xl p-4 text-center border border-gray-100 text-xs text-gray-400 italic">
-
-                            Personel Satpam dan CS aktif bertugas sesuai shift kerja harian.
-
-                        </div>
-
-                    @endforelse
-
                 </div>
 
             </div>
@@ -2806,6 +3649,22 @@
 
                     </div>
 
+                    <div class="bg-amber-50/70 p-3 rounded-xl border border-amber-200">
+
+                        <p class="text-[10px] font-bold uppercase tracking-wider text-amber-700 mb-1">Ditunjuk Oleh (PJ)</p>
+
+                        <p class="font-bold text-amber-950 truncate" id="modalEventAssigner">-</p>
+
+                    </div>
+
+                    <div class="bg-gray-50/70 p-3 rounded-xl border border-gray-100">
+
+                        <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">Dibuat Oleh</p>
+
+                        <p class="font-bold text-gray-800 truncate" id="modalEventCreator">-</p>
+
+                    </div>
+
                 </div>
 
 
@@ -2913,6 +3772,12 @@ function openCalendarModal(event) {
     document.getElementById('modalEventPj').textContent = props.pj || '-';
 
     document.getElementById('modalEventTim').textContent = props.tim || '-';
+
+    var assignerEl = document.getElementById('modalEventAssigner');
+    if (assignerEl) assignerEl.textContent = props.ditunjuk_oleh || props.pj || '-';
+
+    var creatorEl = document.getElementById('modalEventCreator');
+    if (creatorEl) creatorEl.textContent = props.dibuat_oleh || props.pj || '-';
 
     document.getElementById('modalEventStatus').textContent = props.status || 'Terjadwal';
 
@@ -3024,24 +3889,32 @@ document.addEventListener("DOMContentLoaded", function() {
 
             var filter = window.currentCalendarFilter || 'spesifik';
 
+            // Tentukan bulan aktif yang sedang ditampilkan (midpoint fetchInfo selalu berada di tengah bulan aktif)
+            var midDate = new Date((fetchInfo.start.getTime() + fetchInfo.end.getTime()) / 2);
+            var activeYm = midDate.getFullYear() + '-' + String(midDate.getMonth() + 1).padStart(2, '0');
+
             var filtered = all.filter(function(ev) {
 
                 var props = ev.extendedProps || {};
+                var evStartYm = props.start_ym || (typeof ev.start === 'string' ? ev.start.slice(0, 7) : '');
 
-                if (filter === 'rapat') {
+                if (filter === 'kepala_bps') {
 
-                    return props.jenis === 'Rapat';
+                    // Tampilkan hanya agenda Kepala BPS (Rapat & Kegiatan) yang dimulai di bulan aktif (tidak mengambil kegiatan lintas/bulan kemarin)
+                    return !!props.is_kepala_bps && !props.is_tahunan && evStartYm === activeYm;
+
+                } else if (filter === 'rapat') {
+
+                    return props.jenis === 'Rapat' && evStartYm === activeYm;
 
                 } else if (filter === 'spesifik') {
 
-                    // Sembunyikan proyek tahunan 2026 agar kalender tidak penuh/meluber
-
-                    return !props.is_tahunan;
+                    // Hanya tampilkan agenda yang benar-benar dimulai pada bulan ini (jangan masukkan kegiatan dari bulan kemarin / proyek tahunan)
+                    return !props.is_tahunan && evStartYm === activeYm;
 
                 } else {
 
-                    // Tampilkan semua termasuk proyek tahunan
-
+                    // Tab "Termasuk Proyek 2026": tampilkan semua termasuk proyek lintas bulan / tahunan
                     return true;
 
                 }
@@ -3064,7 +3937,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
             var props = info.event.extendedProps;
 
-            var tip = info.event.title + '\nPJ: ' + (props.pj || '-') + '\nTim: ' + (props.tim || '-') + '\nStatus: ' + (props.status || '-');
+            var tip = info.event.title + '\nPJ: ' + (props.pj || '-') + '\nDibuat Oleh: ' + (props.dibuat_oleh || props.pj || '-') + '\nTim: ' + (props.tim || '-') + '\nTempat: ' + (props.tempat || '-') + '\nStatus: ' + (props.status || '-');
 
             info.el.setAttribute('title', tip);
 
@@ -3109,6 +3982,247 @@ document.addEventListener("DOMContentLoaded", function() {
     });
 
 });
+
+// =========================================================================
+// INTERAKSI PETUGAS HARI INI: PST BERHALANGAN, ABSEN & EVALUASI SATPAM, CS
+// =========================================================================
+window.__csPoolList = @json($csPoolList ?? []);
+window.__satpamOfficialList = @json(\App\Support\PstRotationHelper::OFFICIAL_SATPAM);
+
+window.laporBerhalanganPst = async function(jadwalId, namaPetugas) {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    const res = await Swal.fire({
+        title: 'Lapor Berhalangan & Cari Pengganti',
+        html: '<p class="text-xs text-slate-600 mb-3">Notifikasi permintaan pengganti akan otomatis dikirim ke seluruh rekan se-kategori (<strong>Frontliner &rarr; Frontliner</strong> atau <strong>Petugas PST &rarr; Petugas PST</strong>). Siapa cepat dia yang menggantikan.</p>'
+            + '<input id="swalAlasanPst" class="swal2-input !text-xs !m-0 !w-full" placeholder="Alasan berhalangan (misal: Dinas luar / Izin / Sakit)">',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Kirim Notifikasi Pengganti',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: '#e11d48',
+        cancelButtonColor: '#64748b',
+        preConfirm: () => document.getElementById('swalAlasanPst')?.value?.trim() || 'Berhalangan hadir'
+    });
+    if (!res.isConfirmed) return;
+
+    Swal.fire({ title: 'Mengirim Notifikasi...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+        const r = await fetch('/api/simpati/jadwal/' + jadwalId + '/lapor-berhalangan', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ alasan: res.value })
+        });
+        const data = await r.json();
+        if (r.ok && data.success) {
+            await Swal.fire({ icon: 'success', title: 'Notifikasi Terkirim!', text: data.message, confirmButtonColor: '#059669' });
+            window.location.reload();
+        } else {
+            Swal.fire({ icon: 'error', title: 'Gagal', text: data.message || 'Gagal melaporkan berhalangan.' });
+        }
+    } catch (e) {
+        Swal.fire({ icon: 'error', title: 'Kesalahan', text: 'Gagal menghubungi server.' });
+    }
+};
+
+window.absenSatpam = async function(jadwalId, tipe, namaSatpam) {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    const label = tipe === 'masuk' ? 'Absen Masuk Shift' : 'Absen Pulang Shift';
+    const res = await Swal.fire({
+        title: label + ' — ' + namaSatpam,
+        html: '<p class="text-xs text-slate-600 mb-2">Waktu absen akan tercatat otomatis (WITA) untuk memastikan kehadiran shift 12 jam.</p>'
+            + '<input id="swalCatatanSatpam" class="swal2-input !text-xs !m-0 !w-full" placeholder="Catatan opsional (misal: Pos jaga aman / serah terima shift)">',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Catat ' + label,
+        cancelButtonText: 'Batal',
+        confirmButtonColor: tipe === 'masuk' ? '#059669' : '#2563eb',
+        preConfirm: () => document.getElementById('swalCatatanSatpam')?.value?.trim() || ''
+    });
+    if (!res.isConfirmed) return;
+
+    Swal.fire({ title: 'Menyimpan Absensi...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+        const r = await fetch('{{ route("simpati.satpam.absen", [], false) }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ jadwal_id: jadwalId, tipe: tipe, catatan: res.value })
+        });
+        const data = await r.json();
+        if (r.ok && data.success) {
+            await Swal.fire({ icon: 'success', title: 'Absensi Tercatat!', text: data.message, confirmButtonColor: '#059669' });
+            window.location.reload();
+        } else {
+            Swal.fire({ icon: 'error', title: 'Gagal', text: data.message || 'Gagal mencatat absensi.' });
+        }
+    } catch (e) {
+        Swal.fire({ icon: 'error', title: 'Kesalahan', text: 'Gagal menghubungi server.' });
+    }
+};
+
+window.openSatpamEvaluasiModal = async function() {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    let historyHtml = '<p class="text-[11px] text-slate-400 italic">Memuat riwayat evaluasi...</p>';
+    try {
+        const hRes = await fetch('{{ route("simpati.satpam.evaluasi.index", [], false) }}', {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        });
+        const hData = await hRes.json();
+        if (hData.success && Array.isArray(hData.data) && hData.data.length > 0) {
+            historyHtml = '<div class="max-h-36 overflow-y-auto space-y-1.5 text-left">' + hData.data.slice(0, 6).map(item =>
+                '<div class="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px]">'
+                + '<div class="flex items-center justify-between gap-2"><strong class="text-slate-900">' + item.nama_satpam + '</strong>'
+                + '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">' + item.kategori + ' (Skor ' + item.skor + '/5)</span></div>'
+                + '<p class="text-slate-600 mt-0.5">' + item.catatan + '</p>'
+                + '<p class="text-[10px] text-slate-400 mt-0.5">' + item.tanggal + ' • ' + item.shift + ' • Oleh: ' + item.evaluator_nama + '</p>'
+                + '</div>'
+            ).join('') + '</div>';
+        } else {
+            historyHtml = '<p class="text-[11px] text-slate-400 italic">Belum ada catatan evaluasi Satpam.</p>';
+        }
+    } catch (e) {}
+
+    const opts = (window.__satpamOfficialList || []).map(s => '<option value="' + s.nama + '">' + s.nama + ' (' + s.no_wa + ')</option>').join('');
+
+    const res = await Swal.fire({
+        title: 'Evaluasi Kinerja & Kedisiplinan Satpam',
+        width: 560,
+        html: '<div class="text-left space-y-2.5 text-xs">'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Pilih Satpam</label>'
+            + '<select id="evalSatpamNama" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">' + opts + '</select></div>'
+            + '<div class="grid grid-cols-2 gap-2">'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Shift</label>'
+            + '<select id="evalSatpamShift" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">'
+            + '<option value="1">Shift 1 (08:00 - 20:00)</option><option value="2">Shift 2 (20:00 - 08:00)</option></select></div>'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Kategori Evaluasi</label>'
+            + '<select id="evalSatpamKategori" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">'
+            + '<option value="Kedisiplinan">Kedisiplinan</option>'
+            + '<option value="Keterlambatan">Keterlambatan</option>'
+            + '<option value="Tidak Hadir / Bolos">Tidak Hadir / Bolos</option>'
+            + '<option value="Kelalaian Tugas">Kelalaian Tugas</option>'
+            + '<option value="Kinerja Positif">Kinerja Positif</option></select></div></div>'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Skor Penilaian (1 = Sangat Kurang, 5 = Sangat Baik)</label>'
+            + '<select id="evalSatpamSkor" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">'
+            + '<option value="5">5 — Sangat Baik</option><option value="4">4 — Baik</option><option value="3" selected>3 — Cukup</option><option value="2">2 — Kurang (Perlu Pembinaan)</option><option value="1">1 — Buruk (Peringatan)</option></select></div>'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Catatan / Temuan Evaluasi *</label>'
+            + '<textarea id="evalSatpamCatatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Tuliskan detail temuan, keterlambatan, atau catatan kinerja..."></textarea></div>'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Tindak Lanjut (Opsional)</label>'
+            + '<input id="evalSatpamTindak" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Misal: Teguran lisan / Pembinaan / Apresiasi"></div>'
+            + '<div class="pt-2 border-t border-slate-200"><p class="font-bold text-slate-700 mb-1.5">Riwayat Evaluasi Terbaru:</p>' + historyHtml + '</div>'
+            + '</div>',
+        showCancelButton: true,
+        confirmButtonText: 'Simpan Evaluasi',
+        cancelButtonText: 'Tutup',
+        confirmButtonColor: '#d97706',
+        preConfirm: () => {
+            const catatan = document.getElementById('evalSatpamCatatan')?.value?.trim() || '';
+            if (!catatan) {
+                Swal.showValidationMessage('Catatan evaluasi wajib diisi.');
+                return false;
+            }
+            return {
+                nama_satpam: document.getElementById('evalSatpamNama')?.value,
+                shift: document.getElementById('evalSatpamShift')?.value,
+                kategori: document.getElementById('evalSatpamKategori')?.value,
+                skor: document.getElementById('evalSatpamSkor')?.value,
+                catatan: catatan,
+                tindak_lanjut: document.getElementById('evalSatpamTindak')?.value?.trim() || ''
+            };
+        }
+    });
+
+    if (!res.isConfirmed) return;
+    Swal.fire({ title: 'Menyimpan Evaluasi...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+        const r = await fetch('{{ route("simpati.satpam.evaluasi.store", [], false) }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(res.value)
+        });
+        const data = await r.json();
+        if (r.ok && data.success) {
+            Swal.fire({ icon: 'success', title: 'Evaluasi Tersimpan!', text: data.message, confirmButtonColor: '#059669' });
+        } else {
+            Swal.fire({ icon: 'error', title: 'Gagal', text: data.message || 'Gagal menyimpan evaluasi.' });
+        }
+    } catch (e) {
+        Swal.fire({ icon: 'error', title: 'Kesalahan', text: 'Gagal menghubungi server.' });
+    }
+};
+
+window.openCsGantiModal = async function(jadwalId, areaLabel, namaAsal) {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    const csOptions = (window.__csPoolList || [])
+        .filter(c => (c.nama || '').toLowerCase() !== (namaAsal || '').toLowerCase())
+        .map(c => '<option value="' + c.nama + '">' + c.nama + (c.no_wa ? ' (' + c.no_wa + ')' : '') + '</option>')
+        .join('');
+
+    const res = await Swal.fire({
+        title: 'Ganti Petugas CS — ' + areaLabel,
+        html: '<div class="text-left space-y-2.5 text-xs">'
+            + '<p class="text-slate-600">Petugas terjadwal: <strong>' + namaAsal + '</strong></p>'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Pilih Rekan CS Pengganti</label>'
+            + '<select id="csPenggantiSelect" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">' + csOptions + '</select></div>'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Alasan (Opsional)</label>'
+            + '<input id="csPenggantiAlasan" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Misal: Izin / Sakit / Tukar shift"></div>'
+            + '</div>',
+        showCancelButton: true,
+        confirmButtonText: 'Simpan Pengganti CS',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: '#0d9488',
+        preConfirm: () => ({
+            pengganti_nama: document.getElementById('csPenggantiSelect')?.value,
+            alasan: document.getElementById('csPenggantiAlasan')?.value?.trim() || ''
+        })
+    });
+    if (!res.isConfirmed || !res.value.pengganti_nama) return;
+
+    Swal.fire({ title: 'Memperbarui Jadwal CS...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+        const r = await fetch('{{ route("simpati.cs.ganti", [], false) }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                jadwal_id: jadwalId,
+                pengganti_nama: res.value.pengganti_nama,
+                alasan: res.value.alasan
+            })
+        });
+        const data = await r.json();
+        if (r.ok && data.success) {
+            await Swal.fire({ icon: 'success', title: 'Berhasil Diganti!', text: data.message, confirmButtonColor: '#0d9488' });
+            window.location.reload();
+        } else {
+            Swal.fire({ icon: 'error', title: 'Gagal', text: data.message || 'Gagal mengganti petugas CS.' });
+        }
+    } catch (e) {
+        Swal.fire({ icon: 'error', title: 'Kesalahan', text: 'Gagal menghubungi server.' });
+    }
+};
 
 </script>
 

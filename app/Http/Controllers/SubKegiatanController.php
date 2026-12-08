@@ -41,7 +41,7 @@ class SubKegiatanController extends Controller
         $subKegiatans = $query->get();
 
         // Master data for modal / creation
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         $tasksQuery = Task::orderBy('id', 'desc');
         if ($currentUser && !$currentUser->isAdmin()) {
             $tasks = $tasksQuery->get()->filter(function ($t) use ($currentUser) {
@@ -60,8 +60,8 @@ class SubKegiatanController extends Controller
             ->get()
             ->groupBy('grup');
 
-        $notifications = Auth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif = Auth::user()->unreadNotifications()->count();
+        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
+        $jumlah_notif = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
         return view('sub_kegiatan.index', compact(
             'subKegiatans',
@@ -93,14 +93,14 @@ class SubKegiatanController extends Controller
             return redirect()->back()->with('error', 'Kegiatan induk tidak ditemukan.');
         }
 
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         if ($currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
             return redirect()->back()->with('error_access', 'Akses Ditolak: Anda tidak dapat menambahkan sub-kegiatan pada kegiatan tim lain, kecuali kegiatan yang menugaskan Anda.');
         }
 
         $taskName = $task->text ?? 'Kegiatan';
         $taskTim  = $task->tim ?: 'Umum';
-        $pjNama   = !empty($task->penanggung_jawab) ? $task->penanggung_jawab : (Auth::check() ? Auth::user()->nama_lengkap : 'Ketua Tim / PJ');
+        $pjNama   = !empty($task->penanggung_jawab) ? $task->penanggung_jawab : (\App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : 'Ketua Tim / PJ');
 
         $anggotaJson = $request->has('anggota') && is_array($request->anggota) 
             ? json_encode($request->anggota) 
@@ -126,7 +126,7 @@ class SubKegiatanController extends Controller
                     ->orWhere('username', $namaAnggota)
                     ->orWhere('niplama', $namaAnggota)
                     ->first();
-                if ($userAnggota && $userAnggota->id !== Auth::id()) {
+                if ($userAnggota && $userAnggota->id !== \App\Support\SsoAuth::id()) {
                     DB::table('notifications')->insert([
                         'id'              => (string) Str::uuid(),
                         'type'            => 'App\Notifications\PenugasanSubKegiatanNotification',
@@ -148,7 +148,7 @@ class SubKegiatanController extends Controller
         // Notifikasi ke PJ Sub Kegiatan jika orang lain
         if (!empty($request->pj)) {
             $userPjSub = User::where('nama_lengkap', $request->pj)->orWhere('username', $request->pj)->first();
-            if ($userPjSub && $userPjSub->id !== Auth::id()) {
+            if ($userPjSub && $userPjSub->id !== \App\Support\SsoAuth::id()) {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
                     'type'            => 'App\Notifications\PenugasanSubKegiatanNotification',
@@ -173,7 +173,7 @@ class SubKegiatanController extends Controller
     {
         $sub = SubKegiatan::findOrFail($id);
         $task = $sub->task;
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         if ($currentUser && $task && !$currentUser->canAccessDetailKegiatan($task)) {
             return redirect()->back()->with('error_access', 'Akses Ditolak: Anda tidak dapat mengubah sub-kegiatan dari tim lain.');
         }
@@ -210,8 +210,10 @@ class SubKegiatanController extends Controller
     {
         $sub = SubKegiatan::findOrFail($id);
         $task = $sub->task;
-        $currentUser = Auth::user();
-        if ($currentUser && $task && !$currentUser->canAccessDetailKegiatan($task)) {
+        $currentUser = \App\Support\SsoAuth::user();
+        $isSubPj = $currentUser && ($sub->pj == $currentUser->nama_lengkap || $sub->pj == $currentUser->username);
+        $isAdmin = $currentUser && (isset($currentUser->level) && strtolower($currentUser->level) === 'admin');
+        if ($currentUser && $task && !$currentUser->canAccessDetailKegiatan($task) && !$isSubPj && !$isAdmin) {
             return redirect()->back()->with('error_access', 'Akses Ditolak: Anda tidak dapat menghapus sub-kegiatan dari tim lain.');
         }
 
@@ -224,7 +226,7 @@ class SubKegiatanController extends Controller
     {
         $sub = SubKegiatan::findOrFail($id);
         $task = $sub->task;
-        $currentUser = Auth::user();
+        $currentUser = \App\Support\SsoAuth::user();
         if ($currentUser && $task && !$currentUser->canAccessDetailKegiatan($task)) {
             if ($request->ajax()) {
                 return response()->json(['success' => false, 'message' => 'Akses ditolak.'], 403);

@@ -29,7 +29,7 @@ class LoginController extends Controller
     public function login(Request $request)
     {
         try {
-            if (Auth::check()) {
+            if (Auth::check() || SsoController::isLoggedIn()) {
                 return redirect('/dashboard');
             }
         } catch (\Illuminate\Database\QueryException $e) {
@@ -84,7 +84,7 @@ class LoginController extends Controller
         }
 
         try {
-            // 1. Cari user di tabel users berdasarkan email, username, nama_lengkap, niplama, atau nipbaru
+            // 1. Cari user di tabel users berdasarkan email, username, nama_lengkap, niplama, atau nipbaru (Exact Match)
             $user = User::where('email', $loginInput)
                 ->orWhere('username', $loginInput)
                 ->orWhere('nama_lengkap', $loginInput)
@@ -92,7 +92,57 @@ class LoginController extends Controller
                 ->orWhere('nipbaru', $loginInput)
                 ->first();
 
-            // 1b. Jika login sebagai 'admin' tapi belum ada record admin di tabel users, buat otomatis!
+            // 1b. Jika input mengandung angka NIP (misal: "340056900" atau berformat "19901216 201410 2 001")
+            if (!$user) {
+                $cleanNip = preg_replace('/[^0-9]/', '', $loginInput);
+                if (strlen($cleanNip) >= 5) {
+                    $user = User::where('niplama', $cleanNip)
+                        ->orWhere('nipbaru', $cleanNip)
+                        ->first();
+                }
+            }
+
+            // 1c. Cari berdasarkan nama lengkap tanpa gelar atau perbandingan case-insensitive
+            if (!$user) {
+                $cleanSearch = trim(preg_replace('/\s+/', ' ', $loginInput));
+                $nameWithoutTitle = trim(explode(',', $cleanSearch)[0]);
+                $nameWithoutTitle = preg_replace('/^(Dr\.|Drs\.|Ir\.|Prof\.|H\.|Hj\.)\s+/i', '', $nameWithoutTitle);
+
+                $user = User::whereRaw('LOWER(TRIM(nama_lengkap)) = ?', [strtolower($cleanSearch)])
+                    ->orWhereRaw('LOWER(TRIM(nama_lengkap)) = ?', [strtolower($nameWithoutTitle)])
+                    ->orWhere('nama_lengkap', 'LIKE', $nameWithoutTitle . '%')
+                    ->first();
+            }
+
+            // 1d. Cek di tabel Petugas PST / Layanan (jika terdaftar di petugas)
+            if (!$user) {
+                $pst = \DB::table('petugas_pst')
+                    ->where('id', $loginInput)
+                    ->orWhere('nama', 'LIKE', '%' . $loginInput . '%')
+                    ->orWhere('panggilan', 'LIKE', '%' . $loginInput . '%')
+                    ->first();
+                if ($pst) {
+                    $user = User::where('niplama', $pst->id)->first();
+                    if (!$user) {
+                        $pName = trim(explode(',', $pst->nama)[0]);
+                        $user = User::where('nama_lengkap', 'LIKE', '%' . $pName . '%')->first();
+                    }
+                }
+            }
+            if (!$user) {
+                $layanan = \DB::table('petugas_layanans')
+                    ->where('nip', $loginInput)
+                    ->orWhere('nama_petugas', 'LIKE', '%' . $loginInput . '%')
+                    ->first();
+                if ($layanan) {
+                    $user = User::where('niplama', $layanan->nip)
+                        ->orWhere('nipbaru', $layanan->nip)
+                        ->orWhere('nama_lengkap', 'LIKE', '%' . trim(explode(',', $layanan->nama_petugas)[0]) . '%')
+                        ->first();
+                }
+            }
+
+            // 1e. Jika login sebagai 'admin' tapi belum ada record admin di tabel users, buat otomatis!
             if (!$user && strtolower($loginInput) === 'admin') {
                 $user = User::create([
                     'nama_lengkap' => 'Administrator',
@@ -104,108 +154,90 @@ class LoginController extends Controller
                 ]);
             }
 
-            // 2. Jika belum ditemukan dengan exact match, coba cari nama di tabel tasks (pemimpin, penanggung_jawab, notulis, tim_dokumentasi)
-        if (!$user) {
-            $taskMatch = Task::where('pemimpin', $loginInput)
-                ->orWhere('penanggung_jawab', $loginInput)
-                ->orWhere('notulis', $loginInput)
-                ->orWhere('tim_dokumentasi', $loginInput)
-                ->first();
-
-            $personName = null;
-            if ($taskMatch) {
-                if (strcasecmp($taskMatch->pemimpin, $loginInput) === 0) {
-                    $personName = $taskMatch->pemimpin;
-                } elseif (strcasecmp($taskMatch->penanggung_jawab, $loginInput) === 0) {
-                    $personName = $taskMatch->penanggung_jawab;
-                } elseif (strcasecmp($taskMatch->notulis, $loginInput) === 0) {
-                    $personName = $taskMatch->notulis;
-                } else {
-                    $personName = $taskMatch->tim_dokumentasi;
-                }
-            } else {
-                // Partial match di tasks
-                $partialTask = Task::where('pemimpin', 'LIKE', '%' . $loginInput . '%')
-                    ->orWhere('penanggung_jawab', 'LIKE', '%' . $loginInput . '%')
-                    ->orWhere('notulis', 'LIKE', '%' . $loginInput . '%')
+            // 2. Jika belum ditemukan, coba cari nama di tabel tasks (pemimpin, penanggung_jawab, notulis, tim_dokumentasi)
+            if (!$user) {
+                $taskMatch = Task::where('pemimpin', $loginInput)
+                    ->orWhere('penanggung_jawab', $loginInput)
+                    ->orWhere('notulis', $loginInput)
+                    ->orWhere('tim_dokumentasi', $loginInput)
                     ->first();
-                if ($partialTask) {
-                    if (stripos($partialTask->pemimpin, $loginInput) !== false) {
-                        $personName = $partialTask->pemimpin;
-                    } elseif (stripos($partialTask->penanggung_jawab, $loginInput) !== false) {
-                        $personName = $partialTask->penanggung_jawab;
+
+                $personName = null;
+                if ($taskMatch) {
+                    if (strcasecmp($taskMatch->pemimpin, $loginInput) === 0) {
+                        $personName = $taskMatch->pemimpin;
+                    } elseif (strcasecmp($taskMatch->penanggung_jawab, $loginInput) === 0) {
+                        $personName = $taskMatch->penanggung_jawab;
+                    } elseif (strcasecmp($taskMatch->notulis, $loginInput) === 0) {
+                        $personName = $taskMatch->notulis;
                     } else {
-                        $personName = $partialTask->notulis;
+                        $personName = $taskMatch->tim_dokumentasi;
+                    }
+                } else {
+                    // Partial match di tasks
+                    $partialTask = Task::where('pemimpin', 'LIKE', '%' . $loginInput . '%')
+                        ->orWhere('penanggung_jawab', 'LIKE', '%' . $loginInput . '%')
+                        ->orWhere('notulis', 'LIKE', '%' . $loginInput . '%')
+                        ->first();
+                    if ($partialTask) {
+                        if (stripos($partialTask->pemimpin, $loginInput) !== false) {
+                            $personName = $partialTask->pemimpin;
+                        } elseif (stripos($partialTask->penanggung_jawab, $loginInput) !== false) {
+                            $personName = $partialTask->penanggung_jawab;
+                        } else {
+                            $personName = $partialTask->notulis;
+                        }
+                    }
+                }
+
+                // Jika orang tersebut terdaftar di kegiatan/rapat tetapi belum memiliki user di database, otomatis dibuatkan!
+                if ($personName) {
+                    $slug  = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $personName)) ?: 'user_' . time();
+                    $email = $slug . '@bps.go.id';
+
+                    $user = User::where('nama_lengkap', $personName)->orWhere('username', $slug)->orWhere('email', $email)->first();
+                    if (!$user) {
+                        $user = new User();
+                        $user->nama_lengkap = $personName;
+                        $user->username     = $slug;
+                        $user->email        = $email;
+                        $user->password     = \Illuminate\Support\Facades\Hash::make($slug . '123');
+                        $user->niplama      = '7400' . rand(10000, 99999);
+                        $user->nipbaru      = '19850101' . date('Y') . '01100' . rand(1, 9);
+                        $user->save();
                     }
                 }
             }
 
-            // Jika orang tersebut terdaftar di kegiatan/rapat tetapi belum memiliki user di database, otomatis dibuatkan!
-            if ($personName) {
-                $slug  = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $personName)) ?: 'user_' . time();
-                $email = $slug . '@bps.go.id';
+            // 3. Fallback fuzzy search di tabel users
+            if (!$user) {
+                $cleanInput = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', explode('@', $loginInput)[0]));
+                if (!empty($cleanInput)) {
+                    $allUsers = User::all();
+                    foreach ($allUsers as $u) {
+                        $uSlug1 = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $u->username ?? ''));
+                        $uSlug2 = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $u->nama_lengkap ?? ''));
+                        $uNip1  = preg_replace('/[^0-9]/', '', $u->niplama ?? '');
+                        $uNip2  = preg_replace('/[^0-9]/', '', $u->nipbaru ?? '');
 
-                $user = User::where('nama_lengkap', $personName)->orWhere('username', $slug)->orWhere('email', $email)->first();
-                if (!$user) {
-                    $user = new User();
-                    $user->nama_lengkap = $personName;
-                    $user->username     = $slug;
-                    $user->email        = $email;
-                    $user->password     = \Illuminate\Support\Facades\Hash::make($slug . '123');
-                    $user->niplama      = '7400' . rand(10000, 99999);
-                    $user->nipbaru      = '19850101' . date('Y') . '01100' . rand(1, 9);
-                    $user->save();
+                        if (($uSlug1 && str_contains($uSlug1, $cleanInput)) || 
+                            ($uSlug2 && str_contains($uSlug2, $cleanInput)) ||
+                            ($cleanInput && (str_contains($cleanInput, $uSlug1) || str_contains($cleanInput, $uSlug2))) ||
+                            ($uNip1 && $uNip1 === $cleanInput) || 
+                            ($uNip2 && $uNip2 === $cleanInput)) {
+                            $user = $u;
+                            break;
+                        }
+                    }
                 }
             }
-        }
 
-        // 3. Fallback fuzzy search di tabel users
-        if (!$user) {
-            $cleanInput = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', explode('@', $loginInput)[0]));
-            $allUsers = User::all();
-            foreach ($allUsers as $u) {
-                $uSlug1 = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $u->username ?? ''));
-                $uSlug2 = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $u->nama_lengkap ?? ''));
-                if (($uSlug1 && str_contains($uSlug1, $cleanInput)) || ($uSlug2 && str_contains($uSlug2, $cleanInput)) ||
-                    ($cleanInput && (str_contains($cleanInput, $uSlug1) || str_contains($cleanInput, $uSlug2)))) {
-                    $user = $u;
-                    break;
-                }
-            }
-        }
-
-        // 4. Autentikasi Pengguna
-        if ($user) {
-            $userSlug = method_exists($user, 'getDefaultPasswordSlug') ? $user->getDefaultPasswordSlug() : strtolower(preg_replace('/[^a-zA-Z0-9]/', '', explode(',', $user->nama_lengkap ?? '')[0]));
-            $cleanInputPwd = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $password));
-            $expectedWith123 = $userSlug . '123';
-            $expectedPlain   = $userSlug;
-
-            $isValid = false;
-
-            // A. Pola utama: Nama huruf kecil + 123 (contoh: hadisusanto123 atau hadisusanto)
-            if ($cleanInputPwd === $expectedWith123 || $cleanInputPwd === $expectedPlain) {
-                $isValid = true;
-            }
-            // B. Hash check dari database
-            elseif (\Illuminate\Support\Facades\Hash::check($password, $user->password)) {
-                $isValid = true;
-            }
-            // C. Username huruf kecil + 123 (contoh: aseptianto123)
-            elseif (!empty($user->username) && ($cleanInputPwd === strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $user->username)) . '123' || $cleanInputPwd === strtolower($user->username))) {
-                $isValid = true;
-            }
-            // D. Akun Administrator: izinkan berbagai variasi password umum admin
-            elseif ($user->isAdmin() && in_array($cleanInputPwd, ['admin', 'admin123', 'adminbps', 'bps7400', 'administrator', 'bps7400sikeren', 'sikeren', 'sikeren123', '123456', '12345678'])) {
-                $isValid = true;
-            }
-            // E. Cek MD5 legacy atau plain string password
-            elseif (isset($user->password) && (md5($password) === $user->password || $password === $user->password)) {
-                $isValid = true;
-            }
+            // 4. Autentikasi Pengguna & Pengecekan Pola Password (sinkron dengan SSO Internal Mandiri)
+            if ($user) {
+                $isValid = \App\Support\InternalSsoService::verifyEmployeePassword($user, $password);
 
             if ($isValid) {
-                if (!\Illuminate\Support\Facades\Hash::check($password, $user->password)) {
+                if (empty($user->password) || !\Illuminate\Support\Facades\Hash::check($password, $user->password)) {
                     $user->password = \Illuminate\Support\Facades\Hash::make($password);
                     $user->save();
                 }
@@ -213,8 +245,12 @@ class LoginController extends Controller
                 $intendedUrl = session()->get('url.intended');
                 session()->forget('url.intended');
 
+                // Terbitkan profil SSO Internal lengkap + JWT HS256 & simpan ke Session Laravel
+                $ssoProfile = \App\Support\InternalSsoService::buildEmployeeSsoProfile($user, true);
+                SsoController::saveSsoSession($request, $ssoProfile, $user);
+                \App\Support\InternalSsoService::recordLoginLog($request, $ssoProfile, 'sikeren-form');
+
                 Auth::login($user, true);
-                $request->session()->regenerate();
 
                 // Wajib langsung beralih ke /dashboard (jangan redirect balik ke login atau root)
                 $targetUrl = '/dashboard';
@@ -269,13 +305,22 @@ class LoginController extends Controller
     public function actionlogout(Request $request)
     {
         $redirect = $request->query('redirect') ?? session('url.intended');
+        $activeSso = SsoController::getSessionUser();
+        if (is_array($activeSso) && !empty($activeSso['jti'])) {
+            \App\Support\InternalSsoService::revokeToken((string) $activeSso['jti']);
+        }
+        SsoController::clearSsoSession($request);
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         if ($redirect) {
             session()->put('url.intended', $redirect);
-            return redirect()->route('login')->with('info', 'Silakan masuk ke akun Anda terlebih dahulu.');
+            return redirect()->route('login')
+                ->withCookie(\Illuminate\Support\Facades\Cookie::forget('PHPSESSID'))
+                ->with('info', 'Silakan masuk ke akun Anda terlebih dahulu.');
         }
-        return redirect()->route('login')->with('info', 'Anda telah berhasil keluar dari akun.');
+        return redirect()->route('login')
+            ->withCookie(\Illuminate\Support\Facades\Cookie::forget('PHPSESSID'))
+            ->with('info', 'Anda telah berhasil keluar dari akun.');
     }
 }

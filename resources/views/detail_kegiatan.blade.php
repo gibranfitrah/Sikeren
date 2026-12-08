@@ -27,7 +27,7 @@
 
     $pjNama = $task->penanggung_jawab ?? ($task->pemimpin ?? '-');
 
-    $currentUser = Auth::user();
+    $currentUser = \App\Support\SsoAuth::user();
     $isPj = false;
     if ($currentUser) {
         $cName = strtolower(trim($currentUser->nama_lengkap ?? ''));
@@ -103,9 +103,9 @@
     @endif
 
     {{-- KONFIRMASI KEHADIRAN PETUGAS PST (JIKA USER LOGIN ADALAH PETUGAS PST PADA SESI INI) --}}
-    @if($task->is_pst && Auth::check())
+    @if($task->is_pst && \App\Support\SsoAuth::check())
         @php
-            $authUsr = Auth::user();
+            $authUsr = \App\Support\SsoAuth::user();
             $myPenugasans = $task->penugasans->filter(function($p) use ($authUsr) {
                 return (!empty($authUsr->niplama) && $authUsr->niplama === $p->niplama) ||
                        (!empty($authUsr->nipbaru) && $authUsr->nipbaru === $p->niplama) ||
@@ -609,15 +609,15 @@
                             @forelse($petugasPstList as $p)
                                 @php
                                     $pStatus = $p->status_kehadiran ?: 'Belum Konfirmasi';
-                                    $isThisOfficer = Auth::check() && (
-                                        (!empty(Auth::user()->niplama) && Auth::user()->niplama === $p->niplama) ||
-                                        (!empty(Auth::user()->nipbaru) && Auth::user()->nipbaru === $p->niplama) ||
-                                        (strcasecmp(trim(Auth::user()->nama_lengkap ?? ''), trim($p->peserta ?? '')) === 0)
+                                    $isThisOfficer = \App\Support\SsoAuth::check() && (
+                                        (!empty(\App\Support\SsoAuth::user()->niplama) && \App\Support\SsoAuth::user()->niplama === $p->niplama) ||
+                                        (!empty(\App\Support\SsoAuth::user()->nipbaru) && \App\Support\SsoAuth::user()->nipbaru === $p->niplama) ||
+                                        (strcasecmp(trim(\App\Support\SsoAuth::user()->nama_lengkap ?? ''), trim($p->peserta ?? '')) === 0)
                                     );
-                                    $canChangeThis = Auth::check() && (
-                                        Auth::user()->isAdmin() || 
+                                    $canChangeThis = \App\Support\SsoAuth::check() && (
+                                        \App\Support\SsoAuth::user()->isAdmin() || 
                                         $isThisOfficer || 
-                                        (strcasecmp(Auth::user()->nama_lengkap ?? '', $task->penanggung_jawab ?? '') === 0)
+                                        (strcasecmp(\App\Support\SsoAuth::user()->nama_lengkap ?? '', $task->penanggung_jawab ?? '') === 0)
                                     );
                                 @endphp
                                 <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-blue-50/20 transition">

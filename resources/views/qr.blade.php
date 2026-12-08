@@ -97,9 +97,17 @@
                 <div class="px-6 py-4 border-b border-gray-100 bg-gray-50/50">
                     <h3 class="text-lg font-bold text-gray-800">QR Code</h3>
                 </div>
-                <div class="p-6 flex justify-center">
+                <div class="p-6 flex flex-col items-center justify-center gap-3">
                     @if($lastIdJabatan == 14)
-                        {!! $qrcode !!}
+                        <div class="p-3 bg-white rounded-xl border border-gray-200 inline-block">
+                            {!! $qrcode !!}
+                        </div>
+                        @if(!empty($qrUrl))
+                            <p class="text-[11px] text-gray-500 text-center">Scan langsung dengan kamera HP atau buka tautan:</p>
+                            <a href="{{ $qrUrl }}" class="text-xs font-mono text-blue-700 hover:underline break-all text-center bg-blue-50 border border-blue-100 rounded-lg px-3 py-1.5 w-full">
+                                {{ $qrUrl }}
+                            </a>
+                        @endif
                     @else
                         <div class="text-gray-400 text-sm text-center py-10">QR Code hanya tersedia untuk jabatan tertentu.</div>
                     @endif
@@ -264,7 +272,7 @@
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
 <script>
     $(document).ready(function() {
-        @if (Auth::user()->niplama == 340016257)
+        @if (\App\Support\SsoAuth::user()->niplama == 340016257)
         $('#example').DataTable({
             "pageLength": 100,
             "paging": false,
