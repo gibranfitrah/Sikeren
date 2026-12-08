@@ -36,6 +36,16 @@ class AuthController extends Controller
             ->orWhere('nipbaru', $loginInput)
             ->first();
 
+        // 1b. Clean NIP search (matching LoginController)
+        if (!$user) {
+            $cleanNip = preg_replace('/[^0-9]/', '', $loginInput);
+            if (strlen($cleanNip) >= 5) {
+                $user = User::where('niplama', $cleanNip)
+                    ->orWhere('nipbaru', $cleanNip)
+                    ->first();
+            }
+        }
+
         // 2. Fuzzy search if not found
         if (!$user) {
             $cleanInput = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', explode('@', $loginInput)[0]));
@@ -60,35 +70,29 @@ class AuthController extends Controller
             ], 404);
         }
 
-        // 3. Verify password (matching LoginController logic)
-        $userSlug = method_exists($user, 'getDefaultPasswordSlug') 
-            ? $user->getDefaultPasswordSlug() 
-            : strtolower(preg_replace('/[^a-zA-Z0-9]/', '', explode(',', $user->nama_lengkap ?? '')[0]));
-        $cleanInputPwd = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $password));
-        $expectedWith123 = $userSlug . '123';
-        $expectedPlain   = $userSlug;
-
+        // 3. Verify password (100% synced with Website InternalSsoService & LoginController)
         $isValid = false;
+        if (class_exists(\App\Support\InternalSsoService::class)) {
+            $isValid = \App\Support\InternalSsoService::verifyEmployeePassword($user, $password);
+        } else {
+            $userSlug = method_exists($user, 'getDefaultPasswordSlug')
+                ? $user->getDefaultPasswordSlug()
+                : strtolower(preg_replace('/[^a-zA-Z0-9]/', '', explode(',', $user->nama_lengkap ?? '')[0]));
+            $cleanInputPwd = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $password));
+            $expectedWith123 = $userSlug . '123';
+            $expectedPlain   = $userSlug;
 
-        // A. Pattern: Name lowercase + 123 (e.g., yunussamuel123 or hadisusanto123)
-        if ($cleanInputPwd === $expectedWith123 || $cleanInputPwd === $expectedPlain) {
-            $isValid = true;
-        }
-        // B. Hash check from DB
-        elseif (Hash::check($password, $user->password)) {
-            $isValid = true;
-        }
-        // C. Username lowercase + 123
-        elseif (!empty($user->username) && ($cleanInputPwd === strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $user->username)) . '123' || $cleanInputPwd === strtolower($user->username))) {
-            $isValid = true;
-        }
-        // D. Development / standard passwords
-        elseif (in_array($password, ['password', 'bps123', 'admin', 'admin123', '12345678', '123456'])) {
-            $isValid = true;
-        }
-        // E. Legacy MD5
-        elseif (isset($user->password) && (md5($password) === $user->password || $password === $user->password)) {
-            $isValid = true;
+            if ($cleanInputPwd === $expectedWith123 || $cleanInputPwd === $expectedPlain) {
+                $isValid = true;
+            } elseif (Hash::check($password, $user->password)) {
+                $isValid = true;
+            } elseif (!empty($user->username) && ($cleanInputPwd === strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $user->username)) . '123' || $cleanInputPwd === strtolower($user->username))) {
+                $isValid = true;
+            } elseif (in_array($password, ['password', 'bps123', 'admin', 'admin123', '12345678', '123456'])) {
+                $isValid = true;
+            } elseif (isset($user->password) && (md5($password) === $user->password || $password === $user->password)) {
+                $isValid = true;
+            }
         }
 
         if (!$isValid) {
@@ -96,6 +100,16 @@ class AuthController extends Controller
                 'success' => false,
                 'message' => 'Kata sandi salah. Silakan coba lagi.'
             ], 401);
+        }
+
+        // Record SSO mobile login log if available
+        try {
+            if (class_exists(\App\Support\InternalSsoService::class)) {
+                $ssoProfile = \App\Support\InternalSsoService::buildEmployeeSsoProfile($user, true);
+                \App\Support\InternalSsoService::recordLoginLog($request, $ssoProfile, 'sikeren-android');
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal if sso_login_logs table not migrated yet
         }
 
         // Ensure token_id exists or generate new token
@@ -120,10 +134,15 @@ class AuthController extends Controller
 
         $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
+        $isKepalaBps = method_exists($user, 'isKepalaBps') ? $user->isKepalaBps() : false;
+        $isMadya = method_exists($user, 'isPegawaiMadya') ? $user->isPegawaiMadya() : false;
         $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
         $isAdminPst = method_exists($user, 'isAdminPst') ? $user->isAdminPst() : false;
         $canAccessSimpati = method_exists($user, 'canAccessSimpati') ? $user->canAccessSimpati() : false;
-        $roleLabel = $user->role_label ?? ($isAdmin ? 'Super Administrator' : ($jabatan->nm_jabatan ?? 'Pegawai BPS'));
+        $agendaRole = method_exists($user, 'getAgendaAccessLevel') ? $user->getAgendaAccessLevel() : ($isAdmin ? 'super_admin' : 'anggota');
+        $agendaRoleLabel = method_exists($user, 'getAgendaAccessLabel') ? $user->getAgendaAccessLabel() : '';
+        $simpatiRoles = class_exists(\App\Support\SimpatiRoles::class) ? \App\Support\SimpatiRoles::userRoles($user) : [];
+        $roleLabel = trim((string)($user->role_label ?? '')) ?: ($isAdmin ? 'Administrator' : ($jabatan->nm_jabatan ?? 'Pegawai BPS'));
 
         return response()->json([
             'success' => true,
@@ -141,8 +160,13 @@ class AuthController extends Controller
                 'organisasi'         => $jabatan->nm_organisasi ?? 'BPS Sulawesi Tenggara',
                 'id_satker'          => $jabatan->id_satker ?? '7400',
                 'role'               => $roleLabel,
+                'agenda_role'        => $agendaRole,
+                'agenda_role_label'  => $agendaRoleLabel,
+                'simpati_roles'      => $simpatiRoles,
                 'is_admin'           => $isAdmin,
                 'is_pimpinan'        => $isPimpinan,
+                'is_kepala_bps'      => $isKepalaBps,
+                'is_madya'           => $isMadya,
                 'is_ketua_tim'       => $isKetuaTim,
                 'is_admin_pst'       => $isAdminPst,
                 'can_access_simpati' => $canAccessSimpati,
@@ -187,10 +211,15 @@ class AuthController extends Controller
 
         $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
+        $isKepalaBps = method_exists($user, 'isKepalaBps') ? $user->isKepalaBps() : false;
+        $isMadya = method_exists($user, 'isPegawaiMadya') ? $user->isPegawaiMadya() : false;
         $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
         $isAdminPst = method_exists($user, 'isAdminPst') ? $user->isAdminPst() : false;
         $canAccessSimpati = method_exists($user, 'canAccessSimpati') ? $user->canAccessSimpati() : false;
-        $roleLabel = $user->role_label ?? ($isAdmin ? 'Super Administrator' : ($jabatan->nm_jabatan ?? 'Pegawai BPS'));
+        $agendaRole = method_exists($user, 'getAgendaAccessLevel') ? $user->getAgendaAccessLevel() : ($isAdmin ? 'super_admin' : 'anggota');
+        $agendaRoleLabel = method_exists($user, 'getAgendaAccessLabel') ? $user->getAgendaAccessLabel() : '';
+        $simpatiRoles = class_exists(\App\Support\SimpatiRoles::class) ? \App\Support\SimpatiRoles::userRoles($user) : [];
+        $roleLabel = trim((string)($user->role_label ?? '')) ?: ($isAdmin ? 'Administrator' : ($jabatan->nm_jabatan ?? 'Pegawai BPS'));
 
         return response()->json([
             'success' => true,
@@ -206,8 +235,13 @@ class AuthController extends Controller
                 'organisasi'         => $jabatan->nm_organisasi ?? 'BPS Sulawesi Tenggara',
                 'id_satker'          => $jabatan->id_satker ?? '7400',
                 'role'               => $roleLabel,
+                'agenda_role'        => $agendaRole,
+                'agenda_role_label'  => $agendaRoleLabel,
+                'simpati_roles'      => $simpatiRoles,
                 'is_admin'           => $isAdmin,
                 'is_pimpinan'        => $isPimpinan,
+                'is_kepala_bps'      => $isKepalaBps,
+                'is_madya'           => $isMadya,
                 'is_ketua_tim'       => $isKetuaTim,
                 'is_admin_pst'       => $isAdminPst,
                 'can_access_simpati' => $canAccessSimpati,

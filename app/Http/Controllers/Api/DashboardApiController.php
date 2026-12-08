@@ -84,13 +84,35 @@ class DashboardApiController extends Controller
         $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
         $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
+        $isKepalaBps = method_exists($user, 'isKepalaBps') ? $user->isKepalaBps() : false;
+        $isMadya = method_exists($user, 'isPegawaiMadya') ? $user->isPegawaiMadya() : false;
         $isAdminPst = method_exists($user, 'isAdminPst') ? $user->isAdminPst() : false;
         $canAccessSimpati = method_exists($user, 'canAccessSimpati') ? $user->canAccessSimpati() : false;
+        $agendaRole = method_exists($user, 'getAgendaAccessLevel') ? $user->getAgendaAccessLevel() : ($isAdmin ? 'super_admin' : 'anggota');
+        $agendaRoleLabel = method_exists($user, 'getAgendaAccessLabel') ? $user->getAgendaAccessLabel() : '';
+        $simpatiRoles = class_exists(\App\Support\SimpatiRoles::class) ? \App\Support\SimpatiRoles::userRoles($user) : [];
+        $canViewKepalaBps = in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya'], true);
+        $hasJadwalPimpinanCol = Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
 
         // Sinkronisasi status kegiatan expired (persis DashboardController web)
         if (method_exists(Task::class, 'updateExpiredKegiatanStatus')) {
             Task::updateExpiredKegiatanStatus();
         }
+
+        // Helper filter Jadwal Pimpinan sesuai RBAC Web (hanya super_admin, kepala_bps, madya yang bisa melihat)
+        $applyPimpinanFilter = function ($query) use ($canViewKepalaBps, $hasJadwalPimpinanCol) {
+            if (!$canViewKepalaBps) {
+                $query->where(function ($q) use ($hasJadwalPimpinanCol) {
+                    $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
+                    if ($hasJadwalPimpinanCol) {
+                        $q->where(function ($sub) {
+                            $sub->whereNull('is_jadwal_pimpinan')->orWhere('is_jadwal_pimpinan', 0);
+                        });
+                    }
+                });
+            }
+            return $query;
+        };
 
         // Task IDs dari penugasan personal user (persis DashboardController.php baris 30-53)
         $taskIdsFromPenugasan = penugasan::where(function ($q) use ($nip, $nama) {
@@ -145,37 +167,52 @@ class DashboardApiController extends Controller
         };
 
         $totalAllTasks = Task::count();
-        $kegiatansSaya = $excludeOtherDayPst($userTaskQuery())->orderBy('start_date', 'desc')->get();
+        $kegiatansSaya = $applyPimpinanFilter($excludeOtherDayPst($userTaskQuery()))->orderBy('start_date', 'desc')->get();
         $jumlahTugasSaya = $kegiatansSaya->count();
 
+        // Sinkronisasi logika selesai & sedang berjalan persis DashboardController Web (termasuk expired date & progress >= 100)
         if ($isAdmin) {
-            $jumlahSedangBerjalan = Task::where(function ($q) {
-                    $q->where('status', '!=', 'Selesai')->orWhereNull('status');
-                })
-                ->where(function ($q) {
-                    $q->where('notulen_selesai', '!=', 1)->orWhereNull('notulen_selesai');
+            $jumlahSedangBerjalan = Task::where(function ($q) use ($today) {
+                    $q->where(function ($sub) {
+                        $sub->whereNull('status')->orWhereRaw('LOWER(status) != ?', ['selesai']);
+                    })
+                    ->where(function ($sub) {
+                        $sub->whereNull('notulen_selesai')->orWhere('notulen_selesai', '!=', 1);
+                    })
+                    ->where(function ($sub) {
+                        $sub->whereNull('progress')->orWhere('progress', '<', 100);
+                    })
+                    ->where(function ($sub) use ($today) {
+                        $sub->whereNull('date_akhir')->orWhere('date_akhir', '>=', $today);
+                    })
+                    ->where(function ($sub) use ($today) {
+                        $sub->whereNull('start_date')->orWhere('start_date', '>=', $today);
+                    });
                 })
                 ->count();
 
-            $jumlahSelesai = Task::where(function ($q) {
-                    $q->where('status', 'Selesai')->orWhere('notulen_selesai', 1);
+            $jumlahSelesai = Task::where(function ($q) use ($today) {
+                    $q->whereRaw('LOWER(status) = ?', ['selesai'])
+                      ->orWhere('notulen_selesai', 1)
+                      ->orWhere('progress', '>=', 100)
+                      ->orWhere(function ($sub) use ($today) {
+                          $sub->whereNotNull('date_akhir')->where('date_akhir', '<', $today);
+                      })
+                      ->orWhere(function ($sub) use ($today) {
+                          $sub->whereNull('date_akhir')->whereNotNull('start_date')->where('start_date', '<', $today);
+                      });
                 })
                 ->count();
         } else {
-            $jumlahSedangBerjalan = $userTaskQuery()
-                ->where(function ($q) {
-                    $q->where('status', '!=', 'Selesai')->orWhereNull('status');
-                })
-                ->where(function ($q) {
-                    $q->where('notulen_selesai', '!=', 1)->orWhereNull('notulen_selesai');
-                })
-                ->count();
+            $jumlahSelesai = $kegiatansSaya->filter(function ($t) use ($today) {
+                return strtolower($t->status ?? '') === 'selesai'
+                    || (int)($t->notulen_selesai ?? 0) === 1
+                    || (int)($t->progress ?? 0) >= 100
+                    || (!empty($t->date_akhir) && $t->date_akhir < $today)
+                    || (empty($t->date_akhir) && !empty($t->start_date) && $t->start_date < $today);
+            })->count();
 
-            $jumlahSelesai = $userTaskQuery()
-                ->where(function ($q) {
-                    $q->where('status', 'Selesai')->orWhere('notulen_selesai', 1);
-                })
-                ->count();
+            $jumlahSedangBerjalan = max(0, $jumlahTugasSaya - $jumlahSelesai);
         }
 
         // Sub Kegiatan & Deadline (persis kotak 2 dashboard website)
@@ -305,25 +342,55 @@ class DashboardApiController extends Controller
         $ppidItems = [];
 
         if (Schema::hasTable('jadwal_layanans')) {
-            $petugasList = JadwalLayanan::with('user')
+            // Sinkronisasi rotasi PST hari ini sama persis seperti DashboardController website
+            try {
+                if (class_exists(\App\Support\PstRotationHelper::class)) {
+                    \App\Support\PstRotationHelper::syncDate($today);
+                }
+            } catch (\Throwable $e) {}
+
+            $petugasList = JadwalLayanan::with(['user', 'pengganti'])
                 ->where('tanggal', $today)
                 ->orderBy('sesi', 'asc')
+                ->orderBy('id', 'asc')
                 ->get();
 
             foreach ($petugasList as $p) {
                 $noHp = $this->resolveRealPhone($p, $masterByKey);
                 $namaAsli = ($p->user && !empty($p->user->nama_lengkap)) ? $p->user->nama_lengkap : $p->nama;
 
+                $penggantiNama = trim((string)($p->pengganti_nama ?? ($p->pengganti ? $p->pengganti->nama_lengkap : '')));
+                if ($penggantiNama === '' && !empty($p->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $p->keterangan, $mPeng)) {
+                    $penggantiNama = trim($mPeng[1]);
+                }
+
+                $isFrontliner = ($p->grup === 'pst' && class_exists(\App\Support\PstRotationHelper::class))
+                    ? \App\Support\PstRotationHelper::isOfficialFrontliner($p->niplama, $namaAsli)
+                    : false;
+
+                $areaTugas = trim((string)($p->area_tugas ?? ''));
+                if ($p->grup === 'cs' && $areaTugas === '' && !empty($p->keterangan) && preg_match('/Standby\s+(.+)/i', $p->keterangan, $am)) {
+                    $areaTugas = trim($am[1]);
+                }
+
+                $jamMulai = substr($p->jam_mulai ?: ($p->grup === 'satpam' ? ($p->sesi == 2 ? '20:00' : '08:00') : ($p->sesi == 2 ? '13:00' : '08:00')), 0, 5);
+                $jamSelesai = substr($p->jam_selesai ?: ($p->grup === 'satpam' ? ($p->sesi == 2 ? '08:00' : '20:00') : ($p->sesi == 2 ? '15:30' : '12:00')), 0, 5);
+
                 $item = [
-                    'id'         => $p->id,
-                    'grup'       => $p->grup,
-                    'nama'       => $namaAsli,
-                    'niplama'    => $p->niplama ?: ($p->user ? $p->user->niplama : ''),
-                    'sesi'       => (int) ($p->sesi ?: 1),
-                    'jam'        => substr($p->jam_mulai ?: '08:00', 0, 5) . ' - ' . substr($p->jam_selesai ?: '16:00', 0, 5) . ' WITA',
-                    'status'     => $p->status ?: 'Bertugas',
-                    'keterangan' => $p->keterangan ?: '',
-                    'no_hp'      => $noHp,
+                    'id'              => $p->id,
+                    'grup'            => $p->grup,
+                    'nama'            => $namaAsli,
+                    'display_nama'    => $penggantiNama !== '' ? "{$penggantiNama} (Gantikan {$namaAsli})" : $namaAsli,
+                    'pengganti_nama'  => $penggantiNama !== '' ? $penggantiNama : null,
+                    'is_replaced'     => $penggantiNama !== '',
+                    'is_frontliner'   => $isFrontliner,
+                    'area_tugas'      => $areaTugas,
+                    'niplama'         => $p->niplama ?: ($p->user ? $p->user->niplama : ''),
+                    'sesi'            => (int) ($p->sesi ?: 1),
+                    'jam'             => "{$jamMulai} - {$jamSelesai} WITA",
+                    'status'          => $p->status ?: 'Bertugas',
+                    'keterangan'      => $p->keterangan ?: ($areaTugas !== '' ? "Standby {$areaTugas}" : ''),
+                    'no_hp'           => $noHp,
                 ];
 
                 if ($p->grup === 'satpam') {
@@ -559,16 +626,73 @@ class DashboardApiController extends Controller
             ];
         })->values();
 
+        // 7. JADWAL UPACARA TERDEKAT (dari tabel baru jadwal_upacaras)
+        $jadwalUpacaraList = [];
+        try {
+            if (Schema::hasTable('jadwal_upacaras') && class_exists(\App\JadwalUpacara::class)) {
+                $upacaras = \App\JadwalUpacara::where('tanggal', '>=', $today)
+                    ->orderBy('tanggal', 'asc')
+                    ->take(3)
+                    ->get();
+
+                foreach ($upacaras as $u) {
+                    $uDate = $u->tanggal instanceof Carbon ? $u->tanggal : Carbon::parse($u->tanggal);
+                    $jadwalUpacaraList[] = [
+                        'id'                => $u->id,
+                        'tanggal'           => $uDate->format('Y-m-d'),
+                        'tanggal_formatted' => $uDate->locale('id')->translatedFormat('l, d F Y'),
+                        'is_today'          => ($uDate->format('Y-m-d') === $today),
+                        'nama_acara'        => $u->nama_acara ?: 'Upacara Bendera',
+                        'pembina'           => $u->pembina_nama ?: '-',
+                        'pemimpin'          => $u->pemimpin_nama ?: '-',
+                        'perwira'           => $u->perwira_nama ?: '-',
+                        'pembaca_uud'       => $u->pembaca_uud_nama ?: '-',
+                        'pembaca_doa'       => $u->pembaca_doa_nama ?: '-',
+                        'dirigen'           => $u->dirigen_nama ?: '-',
+                        'mc'                => $u->mc_nama ?: '-',
+                        'pengibar'          => array_values(array_filter([
+                            $u->pengibar_1_nama,
+                            $u->pengibar_2_nama,
+                            $u->pengibar_3_nama,
+                        ])),
+                        'status'            => $u->status ?: 'Terjadwal',
+                    ];
+                }
+            }
+        } catch (\Throwable $e) {
+            $jadwalUpacaraList = [];
+        }
+
+        // 8. PAKAIAN DINAS HARI INI + URL GAMBAR RESMI (DressCodeHelper Dec 8)
+        $pakaianHariIni = null;
+        if (class_exists(\App\Support\DressCodeHelper::class)) {
+            $pakaianHariIni = \App\Support\DressCodeHelper::getTodayDressCode($today);
+            if (is_array($pakaianHariIni) && isset($pakaianHariIni['today']) && method_exists(\App\Support\DressCodeHelper::class, 'getImagesForDressCode')) {
+                $imgs = \App\Support\DressCodeHelper::getImagesForDressCode($pakaianHariIni['today']);
+                $pakaianHariIni['today']['atasan_image'] = $imgs['atasan'] ?? null;
+                $pakaianHariIni['today']['bawahan_image'] = $imgs['bawahan'] ?? null;
+                $pakaianHariIni['today']['atasan_image_url'] = !empty($imgs['atasan']) ? url($imgs['atasan']) : null;
+                $pakaianHariIni['today']['bawahan_image_url'] = !empty($imgs['bawahan']) ? url($imgs['bawahan']) : null;
+            }
+        }
+
+        $roleLabelFinal = trim((string)($user->role_label ?? '')) ?: ($isAdmin ? 'Administrator' : 'Pegawai BPS');
+
         return response()->json([
             'success'              => true,
             'today_date'           => Carbon::now($timezone)->translatedFormat('l, d F Y'),
             'user'                 => [
                 'nama'               => $user->nama_lengkap,
                 'niplama'            => $user->niplama,
-                'role'               => $user->role_label ?? 'Pegawai',
+                'role'               => $roleLabelFinal,
+                'agenda_role'        => $agendaRole,
+                'agenda_role_label'  => $agendaRoleLabel,
+                'simpati_roles'      => $simpatiRoles,
                 'is_admin'           => $isAdmin,
                 'is_ketua_tim'       => $isKetuaTim,
                 'is_pimpinan'        => $isPimpinan,
+                'is_kepala_bps'      => $isKepalaBps,
+                'is_madya'           => $isMadya,
                 'is_admin_pst'       => $isAdminPst,
                 'can_access_simpati' => $canAccessSimpati
             ],
@@ -604,9 +728,10 @@ class DashboardApiController extends Controller
                 'pst'              => $pstItems,
                 'ppid'             => $ppidItems
             ],
+            'jadwal_upacara'       => $jadwalUpacaraList,
             'undangan_rapat'       => $undanganRapatList,
             'presensi_kegiatan'    => $myPresensiKegiatan,
-            'pakaian_hari_ini'     => class_exists(\App\Support\DressCodeHelper::class) ? \App\Support\DressCodeHelper::getTodayDressCode($today) : null,
+            'pakaian_hari_ini'     => $pakaianHariIni,
             'unread_notifications' => method_exists($user, 'unreadNotifications')
                 ? $user->unreadNotifications()->count()
                 : DB::table('notifications')->where('niplama', $user->niplama)->where('is_read', 0)->count(),

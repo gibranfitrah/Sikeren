@@ -103,12 +103,27 @@ class KegiatanApiController extends Controller
             }
         };
 
-        // Role-Based Access Control (persis seperti website DashboardController & User::canAccessDetailKegiatan):
-        // Hanya Super Admin yang melihat seluruh kegiatan kantor; pegawai/ketua tim/pimpinan melihat kegiatan yang melibatkannya.
+        // Role-Based Access Control (100% sinkron dengan DashboardController Website Dec 8):
+        // - super_admin / kepala_bps / madya: boleh melihat Jadwal Pimpinan; super_admin melihat seluruh kegiatan kantor
+        // - kepala_bps / madya / pj / anggota: hanya melihat kegiatan yang melibatkannya (dan non-pimpinan tidak boleh melihat Jadwal Pimpinan)
+        $agendaRole = method_exists($user, 'getAgendaAccessLevel') ? $user->getAgendaAccessLevel() : ($isAdmin ? 'super_admin' : 'anggota');
+        $canViewKepalaBps = in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya'], true);
+        $hasJadwalPimpinanCol = \Illuminate\Support\Facades\Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
+
         if ($isAdmin) {
             $baseQuery = Task::query();
         } else {
             $baseQuery = Task::where($userFilter);
+            if (!$canViewKepalaBps) {
+                $baseQuery->where(function ($q) use ($hasJadwalPimpinanCol) {
+                    $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
+                    if ($hasJadwalPimpinanCol) {
+                        $q->where(function ($sub) {
+                            $sub->whereNull('is_jadwal_pimpinan')->orWhere('is_jadwal_pimpinan', 0);
+                        });
+                    }
+                });
+            }
         }
 
         // Kegiatan PST hanya ditampilkan untuk hari ini saja (tidak membanjiri daftar dengan jadwal PST tanggal lain)
