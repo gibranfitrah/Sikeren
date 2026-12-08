@@ -288,9 +288,17 @@ class PstApiController extends Controller
                 $jl->keterangan = $alasan;
                 $jl->save();
 
+                // Kirim notifikasi broadcast khusus kategori sejenis (Frontliner -> semua Frontliner, PST -> semua Petugas PST)
+                $sentNotif = 0;
+                try {
+                    if (class_exists(\App\Support\PstRotationHelper::class)) {
+                        $sentNotif = \App\Support\PstRotationHelper::notifyPstReplacementNeeded($jl, $alasan, false);
+                    }
+                } catch (\Throwable $e) {}
+
                 return response()->json([
                     'success' => true,
-                    'message' => 'Laporan berhalangan tersimpan di jadwal resmi SIMPATI. Pegawai lain kini dapat menggantikan shift Anda.',
+                    'message' => 'Laporan berhalangan tersimpan. Notifikasi permintaan pengganti telah dikirim ke rekan se-kategori (' . $sentNotif . ' pegawai).',
                     'data'    => $jl
                 ]);
             }
@@ -372,43 +380,89 @@ class PstApiController extends Controller
 
         $jadwalId = $request->input('jadwal_id');
 
-        // Prioritas 1: Ambil alih langsung di tabel resmi website jadwal_layanans
+        // Prioritas 1: Ambil alih langsung di tabel resmi website jadwal_layanans dengan ATOMIC LOCK (siapa cepat dia dapat!)
         if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
-            $jl = \App\JadwalLayanan::where('grup', 'pst')->find($jadwalId);
-            if ($jl) {
-                $hasPengganti = !empty(trim((string)($jl->pengganti_nama ?? '')));
-                $isOpen = (bool)($jl->klaim_dibuka ?? false) || in_array($jl->status, ['Berhalangan', 'Minta Pengganti'], true);
-                if ($hasPengganti || !$isOpen) {
-                    return response()->json(['success' => false, 'message' => 'Shift ini sudah memiliki pengganti atau tidak membutuhkan pengganti.'], 400);
+            $existsInJl = \App\JadwalLayanan::where('grup', 'pst')->where('id', $jadwalId)->exists();
+            if ($existsInJl) {
+                $txResult = DB::transaction(function () use ($jadwalId, $user) {
+                    $jl = \App\JadwalLayanan::where('grup', 'pst')->where('id', $jadwalId)->lockForUpdate()->first();
+                    if (!$jl) {
+                        return ['code' => 404, 'success' => false, 'message' => 'Data jadwal tidak ditemukan.'];
+                    }
+
+                    $existingPengganti = trim((string)($jl->pengganti_nama ?? ''));
+                    if ($existingPengganti !== '' || in_array($jl->status, ['Digantikan', 'Diganti'], true)) {
+                        $byText = $existingPengganti !== '' ? " oleh {$existingPengganti}" : '';
+                        return [
+                            'code'    => 409,
+                            'success' => false,
+                            'message' => "Maaf, shift ini sudah terlebih dahulu digantikan{$byText} (siapa cepat dia dapat)."
+                        ];
+                    }
+
+                    $isOpen = (bool)($jl->klaim_dibuka ?? false) || in_array($jl->status, ['Berhalangan', 'Minta Pengganti', 'Izin', 'Cuti', 'Sakit', 'Tugas Luar'], true);
+                    if (!$isOpen) {
+                        return ['code' => 400, 'success' => false, 'message' => 'Shift ini sedang tidak membutuhkan pengganti.'];
+                    }
+
+                    // Validasi kategori: Frontliner hanya digantikan oleh Frontliner, PST oleh Petugas PST (jika tersedia helper)
+                    if (class_exists(\App\Support\PstRotationHelper::class)) {
+                        $absentIsFl = \App\Support\PstRotationHelper::isOfficialFrontliner($jl->niplama, $jl->nama);
+                        $claimerIsFl = \App\Support\PstRotationHelper::isOfficialFrontliner($user->niplama, $user->nama_lengkap);
+                        if ($absentIsFl && !$claimerIsFl && !$user->isAdmin() && !$user->isAdminPst()) {
+                            return [
+                                'code'    => 403,
+                                'success' => false,
+                                'message' => 'Shift Frontliner PST hanya dapat digantikan oleh sesama petugas Frontliner PST.'
+                            ];
+                        }
+                    }
+
+                    $tglStr = $jl->tanggal instanceof Carbon ? $jl->tanggal->format('Y-m-d') : Carbon::parse($jl->tanggal)->format('Y-m-d');
+                    $alreadyAssigned = \App\JadwalLayanan::where('grup', 'pst')
+                        ->where('tanggal', $tglStr)
+                        ->where('sesi', $jl->sesi)
+                        ->where('id', '!=', $jl->id)
+                        ->where(function ($q) use ($user) {
+                            $q->where('user_id', $user->id)
+                              ->orWhere('niplama', $user->niplama)
+                              ->orWhere('pengganti_user_id', $user->id);
+                        })
+                        ->exists();
+
+                    if ($alreadyAssigned) {
+                        return ['code' => 400, 'success' => false, 'message' => 'Anda sudah memiliki jadwal piket PST di sesi yang sama.'];
+                    }
+
+                    $jl->pengganti_user_id = $user->id;
+                    $jl->pengganti_nama    = $user->nama_lengkap;
+                    $jl->status            = 'Digantikan';
+                    if (\Illuminate\Support\Facades\Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                        $jl->klaim_dibuka = false;
+                    }
+                    $jl->keterangan = "Digantikan oleh: {$user->nama_lengkap}" . (!empty($jl->keterangan) ? " ({$jl->keterangan})" : '');
+                    $jl->save();
+
+                    return ['code' => 200, 'success' => true, 'jadwal' => $jl];
+                });
+
+                if (!$txResult['success']) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $txResult['message']
+                    ], $txResult['code']);
                 }
 
-                $tglStr = $jl->tanggal instanceof Carbon ? $jl->tanggal->format('Y-m-d') : Carbon::parse($jl->tanggal)->format('Y-m-d');
-                $alreadyAssigned = \App\JadwalLayanan::where('grup', 'pst')
-                    ->where('tanggal', $tglStr)
-                    ->where('sesi', $jl->sesi)
-                    ->where(function ($q) use ($user) {
-                        $q->where('user_id', $user->id)
-                          ->orWhere('niplama', $user->niplama)
-                          ->orWhere('pengganti_user_id', $user->id);
-                    })
-                    ->exists();
-
-                if ($alreadyAssigned) {
-                    return response()->json(['success' => false, 'message' => 'Anda sudah memiliki jadwal piket PST di sesi yang sama.'], 400);
-                }
-
-                $jl->pengganti_user_id = $user->id;
-                $jl->pengganti_nama    = $user->nama_lengkap;
-                $jl->status            = 'Digantikan';
-                if (\Illuminate\Support\Facades\Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
-                    $jl->klaim_dibuka = false;
-                }
-                $jl->keterangan = "Digantikan oleh: {$user->nama_lengkap}" . (!empty($jl->keterangan) ? " ({$jl->keterangan})" : '');
-                $jl->save();
+                $jl = $txResult['jadwal'];
+                try {
+                    if (class_exists(\App\Support\PstRotationHelper::class)) {
+                        \App\Support\PstRotationHelper::notifyPstReplacementAssigned($jl, $user, false, false, $user->niplama);
+                    }
+                } catch (\Throwable $e) {}
 
                 return response()->json([
                     'success' => true,
-                    'message' => "Terima kasih! Anda resmi terdaftar sebagai pengganti penjaga PST untuk {$jl->nama}.",
+                    'message' => "Terima kasih! Anda resmi menggantikan {$jl->nama}. Nama Anda kini otomatis tampil di Dashboard Pelayanan PST.",
                     'data'    => $jl
                 ]);
             }

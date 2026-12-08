@@ -37,46 +37,147 @@ class NotificationApiController extends Controller
             return response()->json(['success' => false, 'message' => 'User not found'], 401);
         }
 
-        // 1. Sinkronkan Notifikasi Tugas Kegiatan & Sub-Kegiatan Otomatis
-        $this->syncTaskAndSubKegiatanNotifications($user);
+        // 0. Sinkronkan notifikasi pergantian PST/Frontliner aktif (anti-duplikat)
+        try {
+            if (class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::syncReplacementNotificationsForActiveSchedules();
+            }
+        } catch (\Throwable $e) {}
 
-        // 2. Sinkronkan Notifikasi Pelepasan Ruangan Otomatis
-        $this->syncRoomReleaseNotifications($user);
+        // Cek struktur kolom tabel notifications (mendukung Laravel standard notifications & legacy niplama)
+        $hasNotifiableCol = \Illuminate\Support\Facades\Schema::hasColumn('notifications', 'notifiable_id');
+        $hasNiplamaCol    = \Illuminate\Support\Facades\Schema::hasColumn('notifications', 'niplama');
 
-        $notifs = Notification::where('niplama', $user->niplama)
-            ->orderBy('created_at', 'desc')
-            ->take(30)
-            ->get()
-            ->map(function ($n) {
-                return [
-                    'id'         => $n->id,
-                    'judul'      => $n->judul,
-                    'pesan'      => $n->pesan,
-                    'link'       => $n->link,
-                    'tipe'       => $n->tipe ?: 'general',
-                    'is_read'    => (bool) $n->is_read,
-                    'waktu'      => Carbon::parse($n->created_at)->diffForHumans(),
-                    'created_at' => $n->created_at
-                ];
-            });
+        // 1. Sinkronkan Notifikasi Tugas Kegiatan, Sub-Kegiatan & Pelepasan Ruangan jika kolom niplama tersedia
+        if ($hasNiplamaCol) {
+            $this->syncTaskAndSubKegiatanNotifications($user);
+            $this->syncRoomReleaseNotifications($user);
+        }
 
-        $unreadCount = Notification::where('niplama', $user->niplama)
-            ->where('is_read', 0)
-            ->count();
+        $mergedNotifs = collect();
+
+        // A. Baca Laravel Standard Database Notifications (sumber resmi Website: PST/Frontliner claim, Kegiatan Tim/Kepala BPS, dll)
+        if ($hasNotifiableCol) {
+            $laravelNotifs = DB::table('notifications')
+                ->where('notifiable_id', $user->id)
+                ->orderByRaw('read_at IS NULL DESC')
+                ->orderBy('created_at', 'desc')
+                ->take(30)
+                ->get();
+
+            foreach ($laravelNotifs as $ln) {
+                $payload = is_string($ln->data ?? null) ? (json_decode($ln->data, true) ?: []) : [];
+                $actionType = $payload['action_type'] ?? null;
+                $jadwalId = isset($payload['jadwal_id']) ? (int)$payload['jadwal_id'] : null;
+                $alreadyFilled = false;
+                $filledBy = $payload['pengganti_nama'] ?? null;
+
+                // Cek status real-time apakah slot pengganti PST/Frontliner sudah terisi ("siapa cepat dia dapat")
+                if ($actionType === 'claim_pst_pengganti' && $jadwalId && \Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
+                    $jlRow = DB::table('jadwal_layanans')->where('id', $jadwalId)->first();
+                    if ($jlRow) {
+                        $pName = trim((string)($jlRow->pengganti_nama ?? ''));
+                        $alreadyFilled = ($pName !== '') || in_array($jlRow->status, ['Digantikan', 'Diganti'], true) || empty($jlRow->klaim_dibuka);
+                        if ($pName !== '') {
+                            $filledBy = $pName;
+                        }
+                    } else {
+                        $alreadyFilled = true;
+                    }
+                }
+
+                $judul = $payload['judul'] ?? $payload['title'] ?? ($ln->judul ?? 'Notifikasi SIKEREN');
+                $pesan = $payload['pesan'] ?? $payload['message'] ?? ($ln->pesan ?? '');
+                $tipe = $actionType ?: ($payload['tipe'] ?? ($ln->tipe ?? 'general'));
+
+                $mergedNotifs->push([
+                    'id'            => (string)$ln->id,
+                    'numeric_id'    => is_numeric($ln->id) ? (int)$ln->id : abs(crc32((string)$ln->id)) % 100000000,
+                    'judul'         => $judul,
+                    'pesan'         => $pesan,
+                    'link'          => $payload['url'] ?? ($ln->link ?? null),
+                    'tipe'          => $tipe,
+                    'action_type'   => $actionType,
+                    'jadwal_id'     => $jadwalId,
+                    'is_frontliner' => (bool)($payload['is_frontliner'] ?? false),
+                    'kategori'      => $payload['kategori'] ?? null,
+                    'nama_asal'     => $payload['nama_asal'] ?? null,
+                    'tanggal_shift' => $payload['tanggal'] ?? null,
+                    'sesi_shift'    => $payload['sesi'] ?? null,
+                    'alasan_shift'  => $payload['alasan'] ?? null,
+                    'already_filled'=> $alreadyFilled,
+                    'filled_by'     => $filledBy,
+                    'is_read'       => !empty($ln->read_at),
+                    'waktu'         => Carbon::parse($ln->created_at)->diffForHumans(),
+                    'created_at'    => (string)$ln->created_at,
+                ]);
+            }
+        }
+
+        // B. Baca notifikasi legacy berbasis niplama (hindari duplikasi ID)
+        if ($hasNiplamaCol && !empty($user->niplama)) {
+            $existingIds = $mergedNotifs->pluck('id')->all();
+            $legacyNotifs = Notification::where('niplama', $user->niplama)
+                ->orderBy('created_at', 'desc')
+                ->take(30)
+                ->get();
+
+            foreach ($legacyNotifs as $n) {
+                if (in_array((string)$n->id, $existingIds, true)) {
+                    continue;
+                }
+                $mergedNotifs->push([
+                    'id'            => (string)$n->id,
+                    'numeric_id'    => is_numeric($n->id) ? (int)$n->id : abs(crc32((string)$n->id)) % 100000000,
+                    'judul'         => $n->judul,
+                    'pesan'         => $n->pesan,
+                    'link'          => $n->link,
+                    'tipe'          => $n->tipe ?: 'general',
+                    'action_type'   => ($n->tipe === 'pst_replacement' || $n->tipe === 'pst_claim') ? 'claim_pst_pengganti' : null,
+                    'jadwal_id'     => null,
+                    'is_frontliner' => stripos(($n->judul ?? '') . ' ' . ($n->pesan ?? ''), 'frontliner') !== false,
+                    'kategori'      => null,
+                    'nama_asal'     => null,
+                    'tanggal_shift' => null,
+                    'sesi_shift'    => null,
+                    'alasan_shift'  => null,
+                    'already_filled'=> false,
+                    'filled_by'     => null,
+                    'is_read'       => (bool) $n->is_read,
+                    'waktu'         => Carbon::parse($n->created_at)->diffForHumans(),
+                    'created_at'    => (string)$n->created_at,
+                ]);
+            }
+        }
+
+        $sorted = $mergedNotifs
+            ->sortByDesc('created_at')
+            ->take(35)
+            ->values();
+
+        $unreadCount = $sorted->where('is_read', false)->count();
 
         return response()->json([
             'success'      => true,
             'unread_count' => $unreadCount,
-            'data'         => $notifs
+            'data'         => $sorted
         ]);
     }
 
     public function markAsRead(Request $request, $id)
     {
         $user = $this->getAuthenticatedUser($request);
-        Notification::where('id', $id)
-            ->where('niplama', $user->niplama)
-            ->update(['is_read' => 1]);
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notifications', 'notifiable_id')) {
+            DB::table('notifications')
+                ->where('id', $id)
+                ->where('notifiable_id', $user->id)
+                ->update(['read_at' => now(), 'updated_at' => now()]);
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notifications', 'niplama') && !empty($user->niplama)) {
+            Notification::where('id', $id)
+                ->where('niplama', $user->niplama)
+                ->update(['is_read' => 1]);
+        }
 
         return response()->json([
             'success' => true,
@@ -87,8 +188,16 @@ class NotificationApiController extends Controller
     public function markAllAsRead(Request $request)
     {
         $user = $this->getAuthenticatedUser($request);
-        Notification::where('niplama', $user->niplama)
-            ->update(['is_read' => 1]);
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notifications', 'notifiable_id')) {
+            DB::table('notifications')
+                ->where('notifiable_id', $user->id)
+                ->whereNull('read_at')
+                ->update(['read_at' => now(), 'updated_at' => now()]);
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notifications', 'niplama') && !empty($user->niplama)) {
+            Notification::where('niplama', $user->niplama)
+                ->update(['is_read' => 1]);
+        }
 
         return response()->json([
             'success' => true,

@@ -375,6 +375,12 @@ class DashboardApiController extends Controller
 
                 $jamMulai = substr($p->jam_mulai ?: ($p->grup === 'satpam' ? ($p->sesi == 2 ? '20:00' : '08:00') : ($p->sesi == 2 ? '13:00' : '08:00')), 0, 5);
                 $jamSelesai = substr($p->jam_selesai ?: ($p->grup === 'satpam' ? ($p->sesi == 2 ? '08:00' : '20:00') : ($p->sesi == 2 ? '15:30' : '12:00')), 0, 5);
+                $sesiLabel = $p->grup === 'satpam'
+                    ? (($p->sesi == 2) ? 'Shift 2 (20:00 - 08:00 WITA)' : 'Shift 1 (08:00 - 20:00 WITA)')
+                    : ($p->grup === 'pst' ? "Sesi {$p->sesi} ({$jamMulai} - {$jamSelesai} WITA)" : ($areaTugas !== '' ? "Standby {$areaTugas}" : "{$jamMulai} - {$jamSelesai} WITA"));
+
+                $absenMasuk = !empty($p->absen_masuk_at) ? Carbon::parse($p->absen_masuk_at)->format('H:i') : null;
+                $absenPulang = !empty($p->absen_pulang_at) ? Carbon::parse($p->absen_pulang_at)->format('H:i') : null;
 
                 $item = [
                     'id'              => $p->id,
@@ -387,8 +393,11 @@ class DashboardApiController extends Controller
                     'area_tugas'      => $areaTugas,
                     'niplama'         => $p->niplama ?: ($p->user ? $p->user->niplama : ''),
                     'sesi'            => (int) ($p->sesi ?: 1),
+                    'sesi_label'      => $sesiLabel,
                     'jam'             => "{$jamMulai} - {$jamSelesai} WITA",
-                    'status'          => $p->status ?: 'Bertugas',
+                    'absen_masuk'     => $absenMasuk,
+                    'absen_pulang'    => $absenPulang,
+                    'status'          => $penggantiNama !== '' ? 'Digantikan' : ($p->status ?: 'Bertugas'),
                     'keterangan'      => $p->keterangan ?: ($areaTugas !== '' ? "Standby {$areaTugas}" : ''),
                     'no_hp'           => $noHp,
                 ];
@@ -583,31 +592,50 @@ class DashboardApiController extends Controller
         }
 
         // Format Tugas Saya (Kotak 1 Dashboard Website — PST hanya hari ini)
-        $tugasSayaFormatted = ($isAdmin ? $excludeOtherDayPst(Task::query())->orderBy('start_date', 'desc')->take(8)->get() : $kegiatansSaya->take(8))
-            ->map(function ($t) use ($today) {
+        $subPjMap = [];
+        foreach ($subKegiatansSaya as $sk) {
+            if (!empty($sk->task_id) && !empty($sk->pj) && empty($subPjMap[(int)$sk->task_id])) {
+                $subPjMap[(int)$sk->task_id] = trim((string)$sk->pj);
+            }
+        }
+        $tugasSayaFormatted = ($isAdmin ? $excludeOtherDayPst(Task::with('creator'))->orderBy('start_date', 'desc')->take(8)->get() : $kegiatansSaya->take(8))
+            ->map(function ($t) use ($today, $subPjMap, $hasJadwalPimpinanCol) {
                 $statusBadge = ($t->status === 'Selesai' || (int)$t->notulen_selesai === 1)
                     ? 'SELESAI'
                     : (($t->status === 'Disetujui' || (int)$t->setuju_rapat === 1) ? 'DISETUJUI' : 'BERJALAN');
                 $startDate = $t->start_date ? Carbon::parse($t->start_date) : Carbon::now();
+                $isJadwalPimpinan = (strtolower(trim((string)($t->jenis ?? ''))) === 'jadwal pimpinan')
+                    || ($hasJadwalPimpinanCol && !empty($t->is_jadwal_pimpinan));
+                $dibuatOleh = !empty($t->dibuat_oleh)
+                    ? trim((string)$t->dibuat_oleh)
+                    : ($t->creator ? $t->creator->nama_lengkap : ($t->penanggung_jawab ?: ($t->pemimpin ?: '-')));
+                $ditunjukOleh = $subPjMap[(int)$t->id]
+                    ?? (!empty($t->penanggung_jawab) ? trim((string)$t->penanggung_jawab)
+                    : (!empty($t->pemimpin) ? trim((string)$t->pemimpin) : $dibuatOleh));
+
                 return [
-                    'id'              => $t->id,
-                    'judul'           => $t->text,
-                    'agenda'          => $t->agenda ?: '-',
-                    'tempat'          => $t->tempat ?: '-',
-                    'pemimpin'        => $t->penanggung_jawab ?: ($t->pemimpin ?: '-'),
-                    'notulis'         => $t->notulis ?: '-',
-                    'jenis'           => $t->jenis ?: 'Kegiatan',
-                    'nomor'           => $t->nomor,
-                    'start_date'      => $t->start_date ?: $today,
-                    'date_akhir'      => $t->date_akhir ?: ($t->start_date ?: $today),
-                    'start_jam'       => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:00',
-                    'end_jam'         => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
-                    'jam_display'     => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai'),
-                    'tanggal_display' => $startDate->translatedFormat('d M Y'),
-                    'hari'            => $startDate->translatedFormat('l'),
-                    'status'          => $statusBadge,
-                    'is_today'        => ($t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : true)),
-                    'is_upcoming'     => ($t->start_date > $today),
+                    'id'                 => $t->id,
+                    'judul'              => $t->text,
+                    'agenda'             => $t->agenda ?: '-',
+                    'tempat'             => $t->tempat ?: '-',
+                    'pemimpin'           => $t->penanggung_jawab ?: ($t->pemimpin ?: '-'),
+                    'notulis'            => $t->notulis ?: '-',
+                    'tim'                => $t->tim ?: '-',
+                    'ditunjuk_oleh'      => $ditunjukOleh ?: '-',
+                    'dibuat_oleh'        => $dibuatOleh ?: '-',
+                    'is_jadwal_pimpinan' => $isJadwalPimpinan,
+                    'jenis'              => $isJadwalPimpinan ? 'Jadwal Pimpinan' : ($t->jenis ?: 'Kegiatan'),
+                    'nomor'              => $t->nomor,
+                    'start_date'         => $t->start_date ?: $today,
+                    'date_akhir'         => $t->date_akhir ?: ($t->start_date ?: $today),
+                    'start_jam'          => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:00',
+                    'end_jam'            => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
+                    'jam_display'        => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai'),
+                    'tanggal_display'    => $startDate->translatedFormat('d M Y'),
+                    'hari'               => $startDate->translatedFormat('l'),
+                    'status'             => $statusBadge,
+                    'is_today'           => ($t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : true)),
+                    'is_upcoming'        => ($t->start_date > $today),
                 ];
             })->values();
 
