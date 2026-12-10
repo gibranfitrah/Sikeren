@@ -103,12 +103,104 @@ class KegiatanApiController extends Controller
             }
         };
 
-        // Role-Based Access Control (persis seperti website DashboardController & User::canAccessDetailKegiatan):
-        // Hanya Super Admin yang melihat seluruh kegiatan kantor; pegawai/ketua tim/pimpinan melihat kegiatan yang melibatkannya.
-        if ($isAdmin) {
-            $baseQuery = Task::query();
+        // Role-Based Access Control (100% sinkron dengan DashboardController Website Dec 8):
+        // - super_admin / kepala_bps (Pak Hadi) / madya: melihat seluruh agenda (Kepala BPS, Madya, PJ, Anggota)
+        // - pj: melihat jadwal dirinya + kegiatan yang dibuatnya + jadwal anggota/tim di bawah tanggung jawabnya
+        // - anggota: HANYA melihat jadwalnya sendiri beserta info PJ yang menunjuknya (ditunjuk_oleh) & pembuat (dibuat_oleh)
+        $agendaRole = method_exists($user, 'getAgendaAccessLevel') ? $user->getAgendaAccessLevel() : ($isAdmin ? 'super_admin' : 'anggota');
+        $agendaRoleLabel = method_exists($user, 'getAgendaAccessLabel') ? $user->getAgendaAccessLabel() : '';
+        $canViewKepalaBps = in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya'], true);
+        $hasJadwalPimpinanCol = \Illuminate\Support\Facades\Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
+
+        // Peta PJ penunjuk per task_id untuk Anggota (dari sub_kegiatans tempat user ditunjuk sebagai anggota)
+        $subPjByTaskId = [];
+        $pjMemberNames = [];
+        $pjTeams = [];
+        if (DB::getSchemaBuilder()->hasTable('sub_kegiatans')) {
+            $mySubs = DB::table('sub_kegiatans')
+                ->where(function ($q) use ($nama, $username, $nip) {
+                    if (!empty($nama)) {
+                        $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
+                    }
+                    if (!empty($username)) {
+                        $q->orWhere('pj', $username)->orWhere('anggota', 'LIKE', '%' . $username . '%');
+                    }
+                    if (!empty($nip)) {
+                        $q->orWhere('anggota', 'LIKE', '%' . $nip . '%');
+                    }
+                })
+                ->get();
+
+            foreach ($mySubs as $sk) {
+                if (!empty($sk->task_id) && !empty($sk->pj) && empty($subPjByTaskId[(int)$sk->task_id])) {
+                    $subPjByTaskId[(int)$sk->task_id] = trim((string)$sk->pj);
+                }
+                if ($agendaRole === 'pj' && !empty($sk->pj) && $nama !== '' && stripos($sk->pj, $nama) !== false && !empty($sk->anggota)) {
+                    foreach (preg_split('/[,;\n]+/', (string)$sk->anggota) as $mName) {
+                        $mClean = trim($mName);
+                        if (strlen($mClean) >= 3) {
+                            $pjMemberNames[] = $mClean;
+                        }
+                    }
+                }
+            }
+            $pjMemberNames = array_values(array_unique($pjMemberNames));
+        }
+
+        if ($agendaRole === 'pj' && !empty($nip) && DB::getSchemaBuilder()->hasTable('groups')) {
+            $pjTeams = DB::table('groups')->where('niplama', $nip)->pluck('grup')
+                ->filter()
+                ->map(fn($g) => trim((string)$g))
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        if ($canViewKepalaBps) {
+            // Super Admin, Kepala BPS (Pak Hadi), dan Pegawai Madya melihat seluruh agenda BPS
+            $baseQuery = Task::with('creator');
+        } elseif ($agendaRole === 'pj') {
+            // PJ melihat jadwal dirinya + yang dibuatnya + tim yang diampunya + anggota di bawah tanggung jawabnya
+            $baseQuery = Task::with('creator')->where(function ($q) use ($userFilter, $user, $nama, $pjTeams, $pjMemberNames) {
+                $q->where($userFilter);
+                if (!empty($user->id)) {
+                    $q->orWhere('id_user', $user->id);
+                }
+                if (!empty($nama)) {
+                    $q->orWhere('dibuat_oleh', 'LIKE', '%' . $nama . '%');
+                }
+                foreach ($pjTeams as $pt) {
+                    if ($pt !== '') {
+                        $q->orWhere('tim', 'LIKE', '%' . $pt . '%');
+                    }
+                }
+                foreach ($pjMemberNames as $mName) {
+                    $q->orWhere('owners', 'LIKE', '%' . $mName . '%')
+                      ->orWhere('penanggung_jawab', 'LIKE', '%' . $mName . '%')
+                      ->orWhere('pemimpin', 'LIKE', '%' . $mName . '%')
+                      ->orWhere('notulis', 'LIKE', '%' . $mName . '%');
+                }
+            });
+            // Non-Pimpinan tidak boleh melihat Jadwal Pimpinan
+            $baseQuery->where(function ($q) use ($hasJadwalPimpinanCol) {
+                $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
+                if ($hasJadwalPimpinanCol) {
+                    $q->where(function ($sub) {
+                        $sub->whereNull('is_jadwal_pimpinan')->orWhere('is_jadwal_pimpinan', 0);
+                    });
+                }
+            });
         } else {
-            $baseQuery = Task::where($userFilter);
+            // Anggota: HANYA jadwalnya sendiri (tanpa Jadwal Pimpinan)
+            $baseQuery = Task::with('creator')->where($userFilter);
+            $baseQuery->where(function ($q) use ($hasJadwalPimpinanCol) {
+                $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
+                if ($hasJadwalPimpinanCol) {
+                    $q->where(function ($sub) {
+                        $sub->whereNull('is_jadwal_pimpinan')->orWhere('is_jadwal_pimpinan', 0);
+                    });
+                }
+            });
         }
 
         // Kegiatan PST hanya ditampilkan untuk hari ini saja (tidak membanjiri daftar dengan jadwal PST tanggal lain)
@@ -168,47 +260,62 @@ class KegiatanApiController extends Controller
                            ->get();
 
         // Format tasks
-        $formatted = $tasks->map(function ($t) use ($today) {
+        $formatted = $tasks->map(function ($t) use ($today, $subPjByTaskId, $hasJadwalPimpinanCol) {
             $startDate = Carbon::parse($t->start_date);
-            $endDate = $t->date_akhir ? Carbon::parse($t->date_akhir) : $startDate;
 
             $isToday = ($t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : true));
             $isUpcoming = $t->start_date > $today;
+            $isJadwalPimpinan = (strtolower(trim((string)($t->jenis ?? ''))) === 'jadwal pimpinan')
+                || ($hasJadwalPimpinanCol && !empty($t->is_jadwal_pimpinan));
+
+            $dibuatOleh = !empty($t->dibuat_oleh)
+                ? trim((string)$t->dibuat_oleh)
+                : ($t->creator ? $t->creator->nama_lengkap : ($t->penanggung_jawab ?: ($t->pemimpin ?: '-')));
+
+            $ditunjukOleh = $subPjByTaskId[(int)$t->id]
+                ?? (!empty($t->penanggung_jawab) ? trim((string)$t->penanggung_jawab)
+                : (!empty($t->pemimpin) ? trim((string)$t->pemimpin) : $dibuatOleh));
 
             return [
-                'id'            => $t->id,
-                'judul'         => $t->text ?: 'Kegiatan BPS',
-                'agenda'        => $t->agenda ?: '-',
-                'tempat'        => $t->tempat ?: 'Kantor BPS Sultra',
-                'pemimpin'      => $t->pemimpin ?: '-',
-                'notulis'       => $t->notulis ?: '-',
-                'jenis'         => $t->jenis ?: 'Kegiatan',
-                'nomor'         => $t->nomor,
-                'start_date'    => $t->start_date,
-                'date_akhir'    => $t->date_akhir ?: $t->start_date,
-                'start_jam'     => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:00',
-                'end_jam'       => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
-                'jam_display'   => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai'),
-                'tanggal_display' => $startDate->translatedFormat('d M Y'),
-                'hari'          => $startDate->translatedFormat('l'),
-                'status'        => $t->status ?: ($isToday ? 'Hari Ini' : ($isUpcoming ? 'Mendatang' : 'Selesai')),
-                'is_today'      => $isToday,
-                'is_upcoming'   => $isUpcoming,
-                'notulen'       => $t->notulen,
-                'surat'         => $t->surat,
+                'id'                 => $t->id,
+                'judul'              => $t->text ?: 'Kegiatan BPS',
+                'agenda'             => $t->agenda ?: '-',
+                'tempat'             => $t->tempat ?: 'Kantor BPS Sultra',
+                'pemimpin'           => $t->penanggung_jawab ?: ($t->pemimpin ?: '-'),
+                'notulis'            => $t->notulis ?: '-',
+                'tim'                => $t->tim ?: '-',
+                'ditunjuk_oleh'      => $ditunjukOleh ?: '-',
+                'dibuat_oleh'        => $dibuatOleh ?: '-',
+                'is_jadwal_pimpinan' => $isJadwalPimpinan,
+                'jenis'              => $isJadwalPimpinan ? 'Jadwal Pimpinan' : ($t->jenis ?: 'Kegiatan'),
+                'nomor'              => $t->nomor,
+                'start_date'         => $t->start_date,
+                'date_akhir'         => $t->date_akhir ?: $t->start_date,
+                'start_jam'          => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:00',
+                'end_jam'            => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
+                'jam_display'        => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai'),
+                'tanggal_display'    => $startDate->translatedFormat('d M Y'),
+                'hari'               => $startDate->translatedFormat('l'),
+                'status'             => $t->status ?: ($isToday ? 'Hari Ini' : ($isUpcoming ? 'Mendatang' : 'Selesai')),
+                'is_today'           => $isToday,
+                'is_upcoming'        => $isUpcoming,
+                'notulen'            => $t->notulen,
+                'surat'              => $t->surat,
             ];
         });
 
         return response()->json([
-            'success' => true,
-            'stats'   => [
+            'success'           => true,
+            'agenda_role'       => $agendaRole,
+            'agenda_role_label' => $agendaRoleLabel,
+            'stats'             => [
                 'total_all'      => $allTasks->count(),
                 'total_today'    => $totalToday,
                 'total_upcoming' => $totalUpcoming,
                 'total_rapat'    => $totalRapat,
                 'total_kegiatan' => $totalKegiatan
             ],
-            'data'    => $formatted
+            'data'              => $formatted
         ]);
     }
 

@@ -47,9 +47,16 @@ class PstApiController extends Controller
         // 1. PRIORITAS UTAMA: Ambil dari tabel jadwal_layanans (sumber resmi yang tampil di Dashboard Website)
         $todaySchedules = collect();
         $mySchedules = collect();
+        $needsReplacement = collect();
 
         if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
-            $jlRows = \App\JadwalLayanan::with('user')
+            try {
+                if (class_exists(\App\Support\PstRotationHelper::class)) {
+                    \App\Support\PstRotationHelper::syncDate($today);
+                }
+            } catch (\Throwable $e) {}
+
+            $jlRows = \App\JadwalLayanan::with(['user', 'pengganti'])
                 ->where('grup', 'pst')
                 ->where('tanggal', $today)
                 ->orderBy('sesi', 'asc')
@@ -60,9 +67,20 @@ class PstApiController extends Controller
                 $todaySchedules = $jlRows->map(function ($jl) use ($today, $todayFormatted) {
                     $sesi = (int) ($jl->sesi ?: 1);
                     $jamMulai = substr($jl->jam_mulai ?: ($sesi === 1 ? '08:00' : '13:00'), 0, 5);
-                    $jamSelesai = substr($jl->jam_selesai ?: ($sesi === 1 ? '12:00' : '16:00'), 0, 5);
+                    $jamSelesai = substr($jl->jam_selesai ?: ($sesi === 1 ? '12:00' : '15:30'), 0, 5);
                     $namaAsli = ($jl->user && !empty($jl->user->nama_lengkap)) ? $jl->user->nama_lengkap : $jl->nama;
                     $nipAsli = $jl->niplama ?: ($jl->user ? $jl->user->niplama : '');
+
+                    $penggantiNama = trim((string)($jl->pengganti_nama ?? ($jl->pengganti ? $jl->pengganti->nama_lengkap : '')));
+                    if ($penggantiNama === '' && !empty($jl->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $jl->keterangan, $mPeng)) {
+                        $penggantiNama = trim($mPeng[1]);
+                    }
+                    $penggantiNip = $jl->pengganti ? ($jl->pengganti->niplama ?? null) : null;
+                    $isReplaced = ($penggantiNama !== '');
+                    $needsSub = (!$isReplaced && ((bool)($jl->klaim_dibuka ?? false) || in_array($jl->status, ['Berhalangan', 'Minta Pengganti'], true)));
+                    $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
+                        ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipAsli, $namaAsli)
+                        : false;
 
                     return [
                         'id'                 => $jl->id,
@@ -73,45 +91,75 @@ class PstApiController extends Controller
                         'jam'                => "{$jamMulai} - {$jamSelesai} WITA",
                         'niplama'            => $nipAsli,
                         'nama_petugas'       => $namaAsli,
-                        'status_kehadiran'   => $jl->status ?: 'Bertugas',
-                        'status_tukar'       => ($jl->status === 'Berhalangan') ? 'minta_pengganti' : 'none',
-                        'alasan_berhalangan' => ($jl->status === 'Berhalangan') ? $jl->keterangan : null,
-                        'pengganti_niplama'  => null,
-                        'pengganti_nama'     => null,
-                        'is_replaced'        => false,
-                        'display_nama'       => $namaAsli
+                        'is_frontliner'      => $isFrontliner,
+                        'status_kehadiran'   => $isReplaced ? 'Digantikan' : ($jl->status ?: 'Bertugas'),
+                        'status_tukar'       => $needsSub ? 'minta_pengganti' : ($isReplaced ? 'selesai' : 'none'),
+                        'alasan_berhalangan' => ($needsSub || $jl->status === 'Berhalangan') ? $jl->keterangan : null,
+                        'pengganti_niplama'  => $penggantiNip,
+                        'pengganti_nama'     => $isReplaced ? $penggantiNama : null,
+                        'is_replaced'        => $isReplaced,
+                        'display_nama'       => $isReplaced ? "{$penggantiNama} (Gantikan {$namaAsli})" : $namaAsli
+                    ];
+                });
+
+                // Permintaan pengganti aktif HARI INI SAJA dari jadwal_layanans
+                $needsReplacement = $jlRows->filter(function ($jl) {
+                    $hasPengganti = !empty(trim((string)($jl->pengganti_nama ?? '')));
+                    return !$hasPengganti && ((bool)($jl->klaim_dibuka ?? false) || in_array($jl->status, ['Berhalangan', 'Minta Pengganti'], true));
+                })->values()->map(function ($jl) use ($today, $userNip, $userNama) {
+                    $sesi = (int) ($jl->sesi ?: 1);
+                    $jamMulai = substr($jl->jam_mulai ?: ($sesi === 1 ? '08:00' : '13:00'), 0, 5);
+                    $jamSelesai = substr($jl->jam_selesai ?: ($sesi === 1 ? '12:00' : '15:30'), 0, 5);
+                    $namaAsli = ($jl->user && !empty($jl->user->nama_lengkap)) ? $jl->user->nama_lengkap : $jl->nama;
+                    $isMine = (!empty($userNip) && $jl->niplama === $userNip) ||
+                              (!empty($userNama) && stripos($namaAsli, $userNama) !== false);
+
+                    return [
+                        'id'                  => $jl->id,
+                        'tanggal'             => $today,
+                        'tanggal_formatted'   => Carbon::parse($today)->translatedFormat('d M Y'),
+                        'sesi'                => $sesi,
+                        'sesi_label'          => "Sesi {$sesi} ({$jamMulai} - {$jamSelesai} WITA)",
+                        'jam'                 => "{$jamMulai} - {$jamSelesai} WITA",
+                        'petugas_berhalangan' => $namaAsli,
+                        'alasan'              => $jl->keterangan ?: 'Berhalangan bertugas',
+                        'is_mine'             => $isMine
                     ];
                 });
 
                 if (!empty($userNip) || !empty($userNama)) {
-                    $mySchedules = \App\JadwalLayanan::with('user')
-                        ->where('grup', 'pst')
-                        ->where('tanggal', $today)
-                        ->where(function ($q) use ($user, $userNip, $userNama) {
-                            if ($user && $user->id) $q->where('user_id', $user->id);
-                            if (!empty($userNip)) $q->orWhere('niplama', $userNip);
-                            if (!empty($userNama)) $q->orWhere('nama', 'like', "%{$userNama}%");
-                        })
-                        ->orderBy('sesi', 'asc')
-                        ->get()
-                        ->map(function ($jl) {
-                            $sesi = (int) ($jl->sesi ?: 1);
-                            $jamMulai = substr($jl->jam_mulai ?: ($sesi === 1 ? '08:00' : '13:00'), 0, 5);
-                            $jamSelesai = substr($jl->jam_selesai ?: ($sesi === 1 ? '12:00' : '16:00'), 0, 5);
-                            $tgl = Carbon::parse($jl->tanggal);
-                            return [
-                                'id'                 => $jl->id,
-                                'tanggal'            => $tgl->format('Y-m-d'),
-                                'tanggal_formatted'  => $tgl->translatedFormat('l, d F Y'),
-                                'sesi'               => $sesi,
-                                'sesi_label'         => "Sesi {$sesi} ({$jamMulai} - {$jamSelesai} WITA)",
-                                'jam'                => "{$jamMulai} - {$jamSelesai} WITA",
-                                'status_kehadiran'   => $jl->status ?: 'Bertugas',
-                                'status_tukar'       => ($jl->status === 'Berhalangan') ? 'minta_pengganti' : 'none',
-                                'is_substitute'      => false,
-                                'can_report_absence' => ($jl->status !== 'Berhalangan' && $jl->status !== 'Digantikan')
-                            ];
-                        });
+                    $mySchedules = $jlRows->filter(function ($jl) use ($user, $userNip, $userNama) {
+                        if ($user && $user->id && ((int)$jl->user_id === (int)$user->id || (int)$jl->pengganti_user_id === (int)$user->id)) {
+                            return true;
+                        }
+                        if (!empty($userNip) && ($jl->niplama === $userNip || ($jl->pengganti && $jl->pengganti->niplama === $userNip))) {
+                            return true;
+                        }
+                        if (!empty($userNama) && (stripos($jl->nama ?? '', $userNama) !== false || stripos($jl->pengganti_nama ?? '', $userNama) !== false)) {
+                            return true;
+                        }
+                        return false;
+                    })->values()->map(function ($jl) use ($user, $userNip, $userNama) {
+                        $sesi = (int) ($jl->sesi ?: 1);
+                        $jamMulai = substr($jl->jam_mulai ?: ($sesi === 1 ? '08:00' : '13:00'), 0, 5);
+                        $jamSelesai = substr($jl->jam_selesai ?: ($sesi === 1 ? '12:00' : '15:30'), 0, 5);
+                        $tgl = Carbon::parse($jl->tanggal);
+                        $isSub = ($user && $user->id && (int)$jl->pengganti_user_id === (int)$user->id) ||
+                                 (!empty($userNama) && !empty($jl->pengganti_nama) && stripos($jl->pengganti_nama, $userNama) !== false);
+                        $isReplaced = !empty(trim((string)($jl->pengganti_nama ?? '')));
+                        return [
+                            'id'                 => $jl->id,
+                            'tanggal'            => $tgl->format('Y-m-d'),
+                            'tanggal_formatted'  => $tgl->translatedFormat('l, d F Y'),
+                            'sesi'               => $sesi,
+                            'sesi_label'         => "Sesi {$sesi} ({$jamMulai} - {$jamSelesai} WITA)",
+                            'jam'                => "{$jamMulai} - {$jamSelesai} WITA",
+                            'status_kehadiran'   => $isReplaced ? 'Digantikan' : ($jl->status ?: 'Bertugas'),
+                            'status_tukar'       => ((bool)($jl->klaim_dibuka ?? false) || $jl->status === 'Berhalangan') && !$isReplaced ? 'minta_pengganti' : ($isReplaced ? 'selesai' : 'none'),
+                            'is_substitute'      => $isSub,
+                            'can_report_absence' => (!$isSub && !$isReplaced && $jl->status !== 'Berhalangan' && $jl->status !== 'Digantikan')
+                        ];
+                    });
                 }
             }
         }
@@ -172,24 +220,26 @@ class PstApiController extends Controller
                 });
         }
 
-        // 3. Permintaan pengganti aktif HARI INI SAJA
-        $needsReplacement = JadwalPst::where('status_tukar', 'minta_pengganti')
-            ->where('tanggal', $today)
-            ->orderBy('sesi')
-            ->get()
-            ->map(function ($item) use ($userNip) {
-                return [
-                    'id'                 => $item->id,
-                    'tanggal'            => $item->tanggal->format('Y-m-d'),
-                    'tanggal_formatted'  => $item->tanggal->translatedFormat('d M Y'),
-                    'sesi'               => $item->sesi,
-                    'sesi_label'         => $item->sesi_label,
-                    'jam'                => "{$item->jam_mulai} - {$item->jam_selesai} WITA",
-                    'petugas_berhalangan'=> $item->nama_petugas,
-                    'alasan'             => $item->alasan_berhalangan ?: 'Tidak ada keterangan',
-                    'is_mine'            => ($item->niplama === $userNip)
-                ];
-            });
+        // 3. Fallback permintaan pengganti dari jadwal_psts jika belum ada dari jadwal_layanans
+        if ($needsReplacement->isEmpty() && \Illuminate\Support\Facades\Schema::hasTable('jadwal_psts')) {
+            $needsReplacement = JadwalPst::where('status_tukar', 'minta_pengganti')
+                ->where('tanggal', $today)
+                ->orderBy('sesi')
+                ->get()
+                ->map(function ($item) use ($userNip) {
+                    return [
+                        'id'                 => $item->id,
+                        'tanggal'            => $item->tanggal->format('Y-m-d'),
+                        'tanggal_formatted'  => $item->tanggal->translatedFormat('d M Y'),
+                        'sesi'               => $item->sesi,
+                        'sesi_label'         => $item->sesi_label,
+                        'jam'                => "{$item->jam_mulai} - {$item->jam_selesai} WITA",
+                        'petugas_berhalangan'=> $item->nama_petugas,
+                        'alasan'             => $item->alasan_berhalangan ?: 'Tidak ada keterangan',
+                        'is_mine'            => ($item->niplama === $userNip)
+                    ];
+                });
+        }
 
         $isAdminPst = $user ? $user->isAdminPst() : false;
         $isPimpinan = $user ? $user->isPimpinan() : false;
@@ -218,6 +268,41 @@ class PstApiController extends Controller
 
         $jadwalId = $request->input('jadwal_id');
         $alasan   = trim($request->input('alasan', 'Ada tugas dinas mendadak'));
+
+        // Prioritas 1: Update langsung di tabel resmi website jadwal_layanans
+        if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
+            $jl = \App\JadwalLayanan::where('grup', 'pst')->find($jadwalId);
+            if ($jl) {
+                $isOwner = ((int)$jl->user_id === (int)$user->id) ||
+                           (!empty($user->niplama) && $jl->niplama === $user->niplama) ||
+                           (!empty($user->nama_lengkap) && stripos($jl->nama ?? '', $user->nama_lengkap) !== false);
+
+                if (!$isOwner && !$user->isAdminPst() && !$user->isAdmin()) {
+                    return response()->json(['success' => false, 'message' => 'Anda tidak memiliki hak akses mengubah jadwal ini.'], 403);
+                }
+
+                $jl->status = 'Berhalangan';
+                if (\Illuminate\Support\Facades\Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                    $jl->klaim_dibuka = true;
+                }
+                $jl->keterangan = $alasan;
+                $jl->save();
+
+                // Kirim notifikasi broadcast khusus kategori sejenis (Frontliner -> semua Frontliner, PST -> semua Petugas PST)
+                $sentNotif = 0;
+                try {
+                    if (class_exists(\App\Support\PstRotationHelper::class)) {
+                        $sentNotif = \App\Support\PstRotationHelper::notifyPstReplacementNeeded($jl, $alasan, false);
+                    }
+                } catch (\Throwable $e) {}
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Laporan berhalangan tersimpan. Notifikasi permintaan pengganti telah dikirim ke rekan se-kategori (' . $sentNotif . ' pegawai).',
+                    'data'    => $jl
+                ]);
+            }
+        }
 
         $jadwal = JadwalPst::find($jadwalId);
         if (!$jadwal) {
@@ -294,6 +379,95 @@ class PstApiController extends Controller
         }
 
         $jadwalId = $request->input('jadwal_id');
+
+        // Prioritas 1: Ambil alih langsung di tabel resmi website jadwal_layanans dengan ATOMIC LOCK (siapa cepat dia dapat!)
+        if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
+            $existsInJl = \App\JadwalLayanan::where('grup', 'pst')->where('id', $jadwalId)->exists();
+            if ($existsInJl) {
+                $txResult = DB::transaction(function () use ($jadwalId, $user) {
+                    $jl = \App\JadwalLayanan::where('grup', 'pst')->where('id', $jadwalId)->lockForUpdate()->first();
+                    if (!$jl) {
+                        return ['code' => 404, 'success' => false, 'message' => 'Data jadwal tidak ditemukan.'];
+                    }
+
+                    $existingPengganti = trim((string)($jl->pengganti_nama ?? ''));
+                    if ($existingPengganti !== '' || in_array($jl->status, ['Digantikan', 'Diganti'], true)) {
+                        $byText = $existingPengganti !== '' ? " oleh {$existingPengganti}" : '';
+                        return [
+                            'code'    => 409,
+                            'success' => false,
+                            'message' => "Maaf, shift ini sudah terlebih dahulu digantikan{$byText} (siapa cepat dia dapat)."
+                        ];
+                    }
+
+                    $isOpen = (bool)($jl->klaim_dibuka ?? false) || in_array($jl->status, ['Berhalangan', 'Minta Pengganti', 'Izin', 'Cuti', 'Sakit', 'Tugas Luar'], true);
+                    if (!$isOpen) {
+                        return ['code' => 400, 'success' => false, 'message' => 'Shift ini sedang tidak membutuhkan pengganti.'];
+                    }
+
+                    // Validasi kategori: Frontliner hanya digantikan oleh Frontliner, PST oleh Petugas PST (jika tersedia helper)
+                    if (class_exists(\App\Support\PstRotationHelper::class)) {
+                        $absentIsFl = \App\Support\PstRotationHelper::isOfficialFrontliner($jl->niplama, $jl->nama);
+                        $claimerIsFl = \App\Support\PstRotationHelper::isOfficialFrontliner($user->niplama, $user->nama_lengkap);
+                        if ($absentIsFl && !$claimerIsFl && !$user->isAdmin() && !$user->isAdminPst()) {
+                            return [
+                                'code'    => 403,
+                                'success' => false,
+                                'message' => 'Shift Frontliner PST hanya dapat digantikan oleh sesama petugas Frontliner PST.'
+                            ];
+                        }
+                    }
+
+                    $tglStr = $jl->tanggal instanceof Carbon ? $jl->tanggal->format('Y-m-d') : Carbon::parse($jl->tanggal)->format('Y-m-d');
+                    $alreadyAssigned = \App\JadwalLayanan::where('grup', 'pst')
+                        ->where('tanggal', $tglStr)
+                        ->where('sesi', $jl->sesi)
+                        ->where('id', '!=', $jl->id)
+                        ->where(function ($q) use ($user) {
+                            $q->where('user_id', $user->id)
+                              ->orWhere('niplama', $user->niplama)
+                              ->orWhere('pengganti_user_id', $user->id);
+                        })
+                        ->exists();
+
+                    if ($alreadyAssigned) {
+                        return ['code' => 400, 'success' => false, 'message' => 'Anda sudah memiliki jadwal piket PST di sesi yang sama.'];
+                    }
+
+                    $jl->pengganti_user_id = $user->id;
+                    $jl->pengganti_nama    = $user->nama_lengkap;
+                    $jl->status            = 'Digantikan';
+                    if (\Illuminate\Support\Facades\Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                        $jl->klaim_dibuka = false;
+                    }
+                    $jl->keterangan = "Digantikan oleh: {$user->nama_lengkap}" . (!empty($jl->keterangan) ? " ({$jl->keterangan})" : '');
+                    $jl->save();
+
+                    return ['code' => 200, 'success' => true, 'jadwal' => $jl];
+                });
+
+                if (!$txResult['success']) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $txResult['message']
+                    ], $txResult['code']);
+                }
+
+                $jl = $txResult['jadwal'];
+                try {
+                    if (class_exists(\App\Support\PstRotationHelper::class)) {
+                        \App\Support\PstRotationHelper::notifyPstReplacementAssigned($jl, $user, false, false, $user->niplama);
+                    }
+                } catch (\Throwable $e) {}
+
+                return response()->json([
+                    'success' => true,
+                    'message' => "Terima kasih! Anda resmi menggantikan {$jl->nama}. Nama Anda kini otomatis tampil di Dashboard Pelayanan PST.",
+                    'data'    => $jl
+                ]);
+            }
+        }
+
         $jadwal = JadwalPst::find($jadwalId);
         if (!$jadwal) {
             return response()->json(['success' => false, 'message' => 'Data jadwal tidak ditemukan.'], 404);
@@ -364,6 +538,26 @@ class PstApiController extends Controller
 
         if ($penggantiUser->isPimpinan()) {
             return response()->json(['success' => false, 'message' => 'Pimpinan tidak dapat ditugaskan sebagai petugas PST.'], 422);
+        }
+
+        // Prioritas 1: Update langsung di tabel resmi website jadwal_layanans
+        if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
+            $jl = \App\JadwalLayanan::where('grup', 'pst')->find($jadwalId);
+            if ($jl) {
+                $jl->pengganti_user_id = $penggantiUser->id;
+                $jl->pengganti_nama    = $penggantiUser->nama_lengkap;
+                $jl->status            = 'Digantikan';
+                if (\Illuminate\Support\Facades\Schema::hasColumn('jadwal_layanans', 'klaim_dibuka')) {
+                    $jl->klaim_dibuka = false;
+                }
+                $jl->keterangan = "Digantikan oleh: {$penggantiUser->nama_lengkap} (Ditunjuk Admin PST)";
+                $jl->save();
+
+                return response()->json([
+                    'success' => true,
+                    'message' => "Petugas {$penggantiUser->nama_lengkap} berhasil ditugaskan menggantikan {$jl->nama}."
+                ]);
+            }
         }
 
         $jadwal = JadwalPst::find($jadwalId);
