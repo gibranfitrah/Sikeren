@@ -44,10 +44,111 @@ class PakaianDinasController extends Controller
 
         $tab = $request->query('tab', 'pakaian');
 
-        $pakaianList = PakaianDinas::orderByRaw('CASE WHEN hari_kode IS NULL THEN 99 ELSE hari_kode END ASC')->get();
+        $pakaianList = PakaianDinas::all()->sortBy(function ($r) {
+            $name = strtolower(trim((string) ($r->nama_hari ?? '')));
+            $hk   = $r->hari_kode;
+            if ($name === 'senin' || str_starts_with($name, 'senin ') || ((int)$hk === 1 && !str_contains($name, 'korpri'))) return '01_' . $r->id;
+            if ($name === 'selasa' || str_starts_with($name, 'selasa ') || (int)$hk === 2) return '02_' . $r->id;
+            if ($name === 'rabu' || str_starts_with($name, 'rabu ') || (int)$hk === 3) return '03_' . $r->id;
+            if ($name === 'kamis' || str_starts_with($name, 'kamis ') || (int)$hk === 4) return '04_' . $r->id;
+            if ($name === 'jumat' || str_starts_with($name, 'jumat ') || (int)$hk === 5) return '05_' . $r->id;
+            if ($name === 'sabtu' || str_starts_with($name, 'sabtu ') || (int)$hk === 6) return '06_' . $r->id;
+            if ($name === 'minggu' || str_starts_with($name, 'minggu ') || ($hk !== null && (int)$hk === 0)) return '07_' . $r->id;
+            if (str_contains($name, 'korpri') || (int)$hk === 17) return '10_' . $r->id;
+            if (str_contains($name, 'adat')) return '11_' . $r->id;
+            if (str_contains($name, 'khusus') || str_contains($name, 'lapangan')) return '12_' . $r->id;
+            return '50_' . $r->id;
+        })->values();
         $hariBesarList = HariBesar::orderBy('tanggal_format', 'asc')->get();
 
         return view('admin.pakaian_dinas.index', compact('pakaianList', 'hariBesarList', 'tab'));
+    }
+
+    /**
+     * Deteksi hari_kode otomatis dari nama_hari agar tidak pernah ter-reset menjadi NULL
+     */
+    protected function resolveHariKode(?string $namaHari, $inputHariKode = null, $existingHariKode = null, ?string $kategori = null): ?int
+    {
+        if ($inputHariKode !== null && $inputHariKode !== '' && is_numeric($inputHariKode)) {
+            return (int) $inputHariKode;
+        }
+        $n = strtolower(trim((string) $namaHari));
+        $map = [
+            'minggu' => 0,
+            'senin'  => 1,
+            'selasa' => 2,
+            'rabu'   => 3,
+            'kamis'  => 4,
+            'jumat'  => 5,
+            'sabtu'  => 6,
+        ];
+        foreach ($map as $dayName => $code) {
+            if ($n === $dayName || str_starts_with($n, $dayName . ' ')) {
+                return $code;
+            }
+        }
+        if (str_contains($n, 'korpri')) {
+            return 17;
+        }
+        if ($kategori === 'harian' && $existingHariKode !== null && is_numeric($existingHariKode)) {
+            return (int) $existingHariKode;
+        }
+        return ($existingHariKode !== null && is_numeric($existingHariKode)) ? (int) $existingHariKode : null;
+    }
+
+    /**
+     * Kirim notifikasi perubahan pakaian dinas ke seluruh pegawai BPS
+     */
+    protected function broadcastPakaianNotification(PakaianDinas $p, $actor = null): int
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('notifications') || !\Illuminate\Support\Facades\Schema::hasTable('users')) {
+            return 0;
+        }
+
+        $actorName = ($actor && !empty($actor->nama_lengkap)) ? $actor->nama_lengkap : 'Admin SDM';
+        $catatan = trim((string) ($p->deskripsi ?? ''));
+        $pesan = "Ketentuan pakaian dinas {$p->nama_hari} diperbarui ({$actorName}): Atasan \"{$p->atasan}\" & Bawahan \"{$p->bawahan}\".";
+        if ($catatan !== '') {
+            $pesan .= " Catatan: {$catatan}";
+        }
+
+        $payload = [
+            'judul'      => 'Perubahan Pakaian Dinas (' . $p->nama_hari . ')',
+            'pesan'      => $pesan,
+            'pakaian_id' => (int) $p->id,
+            'hari'       => $p->nama_hari,
+            'atasan'     => $p->atasan,
+            'bawahan'    => $p->bawahan,
+            'url'        => '/dashboard',
+        ];
+
+        $sent = 0;
+        $notifiedIds = [];
+        try {
+            $allUsers = \App\User::all();
+            foreach ($allUsers as $u) {
+                $uid = (int) $u->id;
+                if ($uid <= 0 || in_array($uid, $notifiedIds, true)) {
+                    continue;
+                }
+                $notifiedIds[] = $uid;
+                if (class_exists(\App\Support\PstRotationHelper::class)) {
+                    if (\App\Support\PstRotationHelper::insertNotificationRow($u, $uid, 'App\Notifications\InformasiPakaianNotification', $payload, 'pakaian')) {
+                        $sent++;
+                    }
+                }
+            }
+            // Pastikan user SSO aktif (jika ID virtual SSO belum ada di tabel users) juga ikut menerima notifikasi
+            if ($actor && !empty($actor->id) && !in_array((int) $actor->id, $notifiedIds, true) && class_exists(\App\Support\PstRotationHelper::class)) {
+                if (\App\Support\PstRotationHelper::insertNotificationRow($actor, (int) $actor->id, 'App\Notifications\InformasiPakaianNotification', $payload, 'pakaian')) {
+                    $sent++;
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal kirim notifikasi perubahan pakaian dinas: ' . $e->getMessage());
+        }
+
+        return $sent;
     }
 
     /**
@@ -55,30 +156,38 @@ class PakaianDinasController extends Controller
      */
     public function storePakaian(Request $request)
     {
-        $this->authorizeSdm();
+        $actor = $this->authorizeSdm();
         try {
-            $hariKode = null;
-            if ($request->input('kategori') === 'harian' && $request->filled('hari_kode')) {
-                $hariKode = (int) $request->input('hari_kode');
+            $namaHari = trim((string) $request->input('nama_hari', 'Pakaian Baru'));
+            $atasan   = trim((string) $request->input('atasan', 'Atasan Seragam'));
+            $bawahan  = trim((string) $request->input('bawahan', 'Celana Hitam'));
+            $kategori = $request->input('kategori', 'khusus');
+            $hariKode = $this->resolveHariKode($namaHari, $request->input('hari_kode'), null, $kategori);
+            if ($hariKode !== null && $hariKode >= 0 && $hariKode <= 6 && !$request->filled('kategori')) {
+                $kategori = 'harian';
             }
+            $autoColor = DressCodeHelper::detectGarmentColor($atasan, '#1e3a8a')['fill'];
 
-            PakaianDinas::create([
+            $p = PakaianDinas::create([
                 'hari_kode'   => $hariKode,
-                'nama_hari'   => $request->input('nama_hari', 'Pakaian Baru'),
-                'kategori'    => $request->input('kategori', 'khusus'),
-                'atasan'      => $request->input('atasan', 'Atasan Seragam'),
-                'bawahan'     => $request->input('bawahan', 'Celana Hitam'),
+                'nama_hari'   => $namaHari,
+                'kategori'    => $kategori,
+                'atasan'      => $atasan,
+                'bawahan'     => $bawahan,
                 'deskripsi'   => $request->input('deskripsi'),
                 'logo'        => $request->input('logo', 'bps'),
-                'color_hex'   => $request->input('color_hex', '#1e3a8a'),
+                'color_hex'   => $request->input('color_hex') ?: $autoColor,
                 'badge_class' => $request->input('badge_class', 'bg-blue-900 text-white'),
                 'is_aktif'    => $request->has('is_aktif') ? (bool)$request->input('is_aktif') : true,
             ]);
 
+            $notifSent = $this->broadcastPakaianNotification($p, $actor);
+            $msg = 'Data pakaian dinas berhasil disimpan' . ($notifSent > 0 ? " & notifikasi dikirim ke {$notifSent} pegawai." : '.');
+
             if ($request->ajax() || $request->wantsJson()) {
-                return response()->json(['success' => true, 'message' => 'Data pakaian dinas berhasil ditambahkan.', 'redirect' => route('admin.pakaian.index', ['tab' => 'pakaian'])]);
+                return response()->json(['success' => true, 'message' => $msg, 'notified_count' => $notifSent, 'redirect' => route('admin.pakaian.index', ['tab' => 'pakaian'])]);
             }
-            return redirect()->route('admin.pakaian.index', ['tab' => 'pakaian'])->with('success', 'Data pakaian dinas berhasil ditambahkan.');
+            return redirect()->route('admin.pakaian.index', ['tab' => 'pakaian'])->with('success', $msg);
         } catch (\Throwable $e) {
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json(['success' => false, 'message' => 'Gagal menambahkan pakaian: ' . $e->getMessage()], 500);
@@ -92,7 +201,7 @@ class PakaianDinasController extends Controller
      */
     public function updatePakaian(Request $request, $id)
     {
-        $this->authorizeSdm();
+        $actor = $this->authorizeSdm();
         try {
             $p = PakaianDinas::find($id);
             if (!$p) {
@@ -102,30 +211,47 @@ class PakaianDinasController extends Controller
                 return redirect()->route('admin.pakaian.index', ['tab' => 'pakaian'])->with('error', "Data pakaian dinas #{$id} tidak ditemukan.");
             }
 
-            $hariKode = null;
-            if ($request->input('kategori') === 'harian' && $request->filled('hari_kode')) {
-                $hariKode = (int) $request->input('hari_kode');
+            $namaHari = trim((string) $request->input('nama_hari', $p->nama_hari));
+            $atasan   = trim((string) $request->input('atasan', $p->atasan));
+            $bawahan  = trim((string) $request->input('bawahan', $p->bawahan));
+            $kategori = $request->filled('kategori') ? $request->input('kategori') : ($p->kategori ?: 'harian');
+
+            // Pertahankan & pulihkan hari_kode agar perubahan pakaian hari ini langsung tampil di Dashboard!
+            $hariKode = $this->resolveHariKode($namaHari, $request->input('hari_kode'), $p->hari_kode, $kategori);
+            if ($hariKode !== null && $hariKode >= 0 && $hariKode <= 6 && !$request->filled('kategori')) {
+                $kategori = 'harian';
             }
 
+            $autoColor = DressCodeHelper::detectGarmentColor($atasan, $p->color_hex ?: '#1e3a8a')['fill'];
+
             $p->hari_kode   = $hariKode;
-            $p->nama_hari   = $request->input('nama_hari', $p->nama_hari);
-            $p->kategori    = $request->input('kategori', $p->kategori);
-            $p->atasan      = $request->input('atasan', $p->atasan);
-            $p->bawahan     = $request->input('bawahan', $p->bawahan);
-            $p->deskripsi   = $request->input('deskripsi', $p->deskripsi);
-            $p->logo        = $request->input('logo', $p->logo ?: 'bps');
-            $p->color_hex   = $request->input('color_hex', $p->color_hex ?: '#1e3a8a');
-            $p->badge_class = $request->input('badge_class', $p->badge_class);
+            $p->nama_hari   = $namaHari;
+            $p->kategori    = $kategori;
+            $p->atasan      = $atasan;
+            $p->bawahan     = $bawahan;
+            $p->deskripsi   = $request->has('deskripsi') ? $request->input('deskripsi') : $p->deskripsi;
+            $p->logo        = $request->filled('logo') ? $request->input('logo') : ($p->logo ?: 'bps');
+            $p->color_hex   = $request->filled('color_hex') ? $request->input('color_hex') : $autoColor;
+            $p->badge_class = $request->filled('badge_class') ? $request->input('badge_class') : $p->badge_class;
             $p->is_aktif    = $request->has('is_aktif') ? (bool)$request->input('is_aktif') : true;
             $p->save();
 
+            // Kirim notifikasi otomatis ke seluruh pegawai bahwa ada perubahan pakaian dinas
+            $notifSent = $this->broadcastPakaianNotification($p, $actor);
+            $msg = 'Pakaian dinas ' . $p->nama_hari . ' berhasil diperbarui' . ($notifSent > 0 ? " & notifikasi dikirim ke {$notifSent} pegawai." : '.');
+
             if ($request->ajax() || $request->wantsJson()) {
-                return response()->json(['success' => true, 'message' => 'Data pakaian dinas berhasil diperbarui.', 'redirect' => route('admin.pakaian.index', ['tab' => 'pakaian'])]);
+                return response()->json([
+                    'success'        => true,
+                    'message'        => $msg,
+                    'notified_count' => $notifSent,
+                    'redirect'       => route('admin.pakaian.index', ['tab' => 'pakaian']),
+                ]);
             }
             if ($request->filled('redirect_to')) {
-                return redirect($request->input('redirect_to'))->with('success', 'Data pakaian dinas berhasil diperbarui.');
+                return redirect($request->input('redirect_to'))->with('success', $msg);
             }
-            return redirect()->route('admin.pakaian.index', ['tab' => 'pakaian'])->with('success', 'Data pakaian dinas berhasil diperbarui.');
+            return redirect()->route('admin.pakaian.index', ['tab' => 'pakaian'])->with('success', $msg);
         } catch (\Throwable $e) {
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json(['success' => false, 'message' => 'Gagal memperbarui pakaian: ' . $e->getMessage()], 500);

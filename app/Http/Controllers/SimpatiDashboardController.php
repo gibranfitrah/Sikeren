@@ -20,6 +20,11 @@ class SimpatiDashboardController extends Controller
         $user = \App\Support\SsoAuth::user();
         abort_unless($user && $user->canAccessSimpati(), 403, 'Akses terbatas! Halaman ini hanya untuk Administrator, Ketua Tim/PJ, dan role admin SIMPATI.');
 
+        if (class_exists(\App\Support\PstRotationHelper::class)) {
+            \App\Support\PstRotationHelper::ensureDatabaseSeeded();
+            \App\Support\PstRotationHelper::syncPpidDate(now('Asia/Makassar')->toDateString());
+        }
+
         $counts = [];
         foreach (array_keys(\App\Support\SimpatiRoles::GRUPS) as $grup) {
             $counts[$grup] = $this->countPetugas($grup);

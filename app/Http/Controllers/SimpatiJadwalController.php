@@ -41,9 +41,12 @@ class SimpatiJadwalController extends Controller
         }
         [$tahun, $bulan] = array_map('intval', explode('-', $bulanInput));
 
-        // Auto-sinkronkan rotasi harian berimbang PST untuk 1 bulan penuh (cepat & aman)
-        if ($grup === 'pst' && class_exists(\App\Support\PstRotationHelper::class)) {
-            \App\Support\PstRotationHelper::syncMonth($tahun, $bulan);
+        // Auto-sinkronkan rotasi harian berimbang PST & jadwal PPID (2 Sesi) untuk 1 bulan penuh (cepat & aman)
+        if (class_exists(\App\Support\PstRotationHelper::class)) {
+            if ($grup === 'pst') {
+                \App\Support\PstRotationHelper::syncMonth($tahun, $bulan);
+            }
+            \App\Support\PstRotationHelper::syncPpidMonth($tahun, $bulan);
         }
 
         $firstDay  = Carbon::create($tahun, $bulan, 1);
@@ -628,14 +631,14 @@ class SimpatiJadwalController extends Controller
             $key = preg_replace('/\s+/', ' ', $key);
 
             $aliases = [
-                'tanggal'  => ['tanggal', 'date'],
-                'niplama'  => ['nip lama', 'niplama', 'nip', 'niplama'],
-                'nama'     => ['nama', 'nama lengkap', 'nama petugas'],
-                'sesi'     => ['sesi', 'session'],
-                'jam_mulai'  => ['jam mulai', 'mulai', 'jam masuk'],
+                'tanggal'     => ['tanggal', 'date'],
+                'niplama'     => ['nip lama', 'niplama', 'nip', 'petugas1', 'petugas 1'],
+                'nama'        => ['nama', 'nama lengkap', 'nama petugas', 'nama petugas1', 'nama petugas 1'],
+                'sesi'        => ['sesi', 'session'],
+                'jam_mulai'   => ['jam mulai', 'mulai', 'jam masuk'],
                 'jam_selesai' => ['jam selesai', 'selesai', 'jam pulang'],
-                'status'   => ['status', 'status kehadiran'],
-                'keterangan' => ['keterangan', 'catatan', 'lokasi'],
+                'status'      => ['status', 'status kehadiran'],
+                'keterangan'  => ['keterangan', 'catatan', 'lokasi'],
             ];
 
             foreach ($aliases as $canonical => $list) {
@@ -1348,6 +1351,13 @@ class SimpatiJadwalController extends Controller
         $user = \App\Support\SsoAuth::user();
         abort_unless($user, 401);
 
+        if (!SimpatiRoles::canAbsenSatpam($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya Super Admin, Admin Satpam, atau Admin CS yang dapat melakukan absensi Satpam.',
+            ], 403);
+        }
+
         $request->validate([
             'jadwal_id' => 'required|integer|exists:jadwal_layanans,id',
             'tipe'      => 'required|in:masuk,pulang,tidak_hadir',
@@ -1387,7 +1397,6 @@ class SimpatiJadwalController extends Controller
             $jadwal->keterangan = $note;
         } else {
             // Admin menandai tidak hadir / bolos
-            abort_unless($user->isAdmin() || SimpatiRoles::canManageGrup($user, 'satpam'), 403);
             $jadwal->status = 'Tidak Hadir';
             $note = trim($request->input('catatan', 'Tidak hadir / tanpa keterangan'));
             if (Schema::hasColumn('jadwal_layanans', 'absen_catatan')) {
@@ -1487,6 +1496,13 @@ class SimpatiJadwalController extends Controller
     {
         $user = \App\Support\SsoAuth::user();
         abort_unless($user, 401);
+
+        if (!SimpatiRoles::canAbsenSatpam($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya Super Admin, Admin CS, atau Admin Satpam yang dapat mengganti petugas Cleaning Service.',
+            ], 403);
+        }
 
         $request->validate([
             'jadwal_id'      => 'required|integer|exists:jadwal_layanans,id',

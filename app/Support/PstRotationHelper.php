@@ -78,6 +78,48 @@ class PstRotationHelper
     ];
 
     /**
+     * Daftar Resmi 8 Petugas PPID BPS Prov Sultra (sesuai master resmi)
+     */
+    public const OFFICIAL_PPID = [
+        ['niplama' => '340064231', 'nama' => 'Arby, ST.',                 'panggilan' => 'Arby',  'image_path' => '340064231.jpg', 'urutan' => 1],
+        ['niplama' => '340065663', 'nama' => 'Siti Nurrahmawati A., SE.', 'panggilan' => 'Nur',   'image_path' => '340065663.jpg', 'urutan' => 2],
+        ['niplama' => '340064240', 'nama' => 'Ardin Jani, S.Si.',         'panggilan' => 'Ardin', 'image_path' => '340064240.jpg', 'urutan' => 3],
+        ['niplama' => '340019879', 'nama' => 'Yunus Samuel Tandi Bua',    'panggilan' => 'Yunus', 'image_path' => '340019879.jpg', 'urutan' => 4],
+        ['niplama' => '340019013', 'nama' => 'Predi Siampa',              'panggilan' => 'Predi', 'image_path' => '340019013.jpg', 'urutan' => 5],
+        ['niplama' => '340013322', 'nama' => 'Darul, S.Ikom',             'panggilan' => 'Darul', 'image_path' => '340013322.jpg', 'urutan' => 6],
+        ['niplama' => '340012427', 'nama' => 'Manggoa Joni',              'panggilan' => 'Joni',  'image_path' => '340012427.jpg', 'urutan' => 7],
+        ['niplama' => '340020529', 'nama' => 'Khaidir',                   'panggilan' => 'Budi',  'image_path' => '340020529.jpg', 'urutan' => 8],
+    ];
+
+    /**
+     * Jadwal Resmi Petugas PPID Desember 2026 (1 orang Sesi 1, 1 orang Sesi 2 per hari kerja)
+     * Format: 'YYYY-MM-DD' => [1 => niplama_sesi_1, 2 => niplama_sesi_2]
+     */
+    public const OFFICIAL_PPID_SCHEDULE = [
+        '2026-12-01' => [1 => '340013322', 2 => '340012427'], // Darul, S.Ikom | Manggoa Joni
+        '2026-12-02' => [1 => '340019879', 2 => '340020529'], // Yunus Samuel Tandi Bua | Khaidir
+        '2026-12-03' => [1 => '340019013', 2 => '340064231'], // Predi Siampa | Arby, ST.
+        '2026-12-04' => [1 => '340012427', 2 => '340019879'], // Manggoa Joni | Yunus Samuel Tandi Bua
+        '2026-12-07' => [1 => '340020529', 2 => '340013322'], // Khaidir | Darul, S.Ikom
+        '2026-12-08' => [1 => '340012427', 2 => '340019013'], // Manggoa Joni | Predi Siampa
+        '2026-12-09' => [1 => '340019879', 2 => '340064240'], // Yunus Samuel Tandi Bua | Ardin Jani, S.Si.
+        '2026-12-10' => [1 => '340064231', 2 => '340013322'], // Arby, ST. | Darul, S.Ikom
+        '2026-12-11' => [1 => '340019013', 2 => '340020529'], // Predi Siampa | Khaidir
+        '2026-12-14' => [1 => '340012427', 2 => '340064240'], // Manggoa Joni | Ardin Jani, S.Si.
+        '2026-12-15' => [1 => '340019879', 2 => '340064231'], // Yunus Samuel Tandi Bua | Arby, ST.
+        '2026-12-16' => [1 => '340013322', 2 => '340019013'], // Darul, S.Ikom | Predi Siampa
+        '2026-12-17' => [1 => '340020529', 2 => '340012427'], // Khaidir | Manggoa Joni
+        '2026-12-18' => [1 => '340019879', 2 => '340064240'], // Yunus Samuel Tandi Bua | Ardin Jani, S.Si.
+        '2026-12-21' => [1 => '340019013', 2 => '340064231'], // Predi Siampa | Arby, ST.
+        '2026-12-22' => [1 => '340012427', 2 => '340019879'], // Manggoa Joni | Yunus Samuel Tandi Bua
+        '2026-12-23' => [1 => '340020529', 2 => '340013322'], // Khaidir | Darul, S.Ikom
+        '2026-12-28' => [1 => '340064240', 2 => '340064231'], // Ardin Jani, S.Si. | Arby, ST.
+        '2026-12-29' => [1 => '340020529', 2 => '340013322'], // Khaidir | Darul, S.Ikom
+        '2026-12-30' => [1 => '340019013', 2 => '340064240'], // Predi Siampa | Ardin Jani, S.Si.
+        '2026-12-31' => [1 => '340064231', 2 => '340064240'], // Arby, ST. | Ardin Jani, S.Si.
+    ];
+
+    /**
      * Cek apakah seseorang adalah Frontliner resmi (hanya 10 nama di atas)
      */
     public static function isOfficialFrontliner($nip = null, $nama = null): bool
@@ -198,11 +240,11 @@ class PstRotationHelper
     private static bool $seeded = false;
 
     /**
-     * Pastikan 53 Petugas PST, 10 Frontliner (termasuk Rian), 6 CS, dan 7 Satpam terdaftar rapi di database
+     * Pastikan 53 Petugas PST, 10 Frontliner (termasuk Rian), 8 PPID, 6 CS, dan 7 Satpam terdaftar rapi di database
      */
     public static function ensureDatabaseSeeded(): void
     {
-        if (self::$seeded || \Illuminate\Support\Facades\Cache::has('pst_seeded_check_v5') || !Schema::hasTable('petugas_layanans')) {
+        if (self::$seeded || \Illuminate\Support\Facades\Cache::has('pst_seeded_check_v6') || !Schema::hasTable('petugas_layanans')) {
             return;
         }
 
@@ -274,10 +316,11 @@ class PstRotationHelper
                 }
             }
 
-            // Sinkronkan juga 6 CS & 7 Satpam resmi beserta nomor WA
+            // Sinkronkan juga 8 PPID, 6 CS & 7 Satpam resmi beserta nomor WA
+            self::syncOfficialPpid($allUsers);
             self::syncOfficialCsAndSatpam();
 
-            \Illuminate\Support\Facades\Cache::put('pst_seeded_check_v5', true, now()->addHours(6));
+            \Illuminate\Support\Facades\Cache::put('pst_seeded_check_v6', true, now()->addHours(6));
         } catch (\Throwable $e) {
             // Silently ignore if table not accessible
         }
@@ -359,6 +402,309 @@ class PstRotationHelper
                     'is_aktif'         => 1,
                 ]);
             }
+        }
+    }
+
+    /**
+     * Pastikan 8 Petugas PPID resmi terdaftar aktif di petugas_layanans dan terhubung ke tabel users
+     */
+    public static function syncOfficialPpid($allUsers = null): void
+    {
+        if (!Schema::hasTable('petugas_layanans')) {
+            return;
+        }
+
+        $users = $allUsers;
+        if ($users === null && Schema::hasTable('users')) {
+            $users = User::all();
+        }
+        $usersByNip = [];
+        if ($users) {
+            foreach ($users as $u) {
+                if (!empty($u->niplama)) {
+                    $usersByNip[trim((string)$u->niplama)] = $u;
+                }
+            }
+        }
+
+        $officialNips   = array_map(fn($x) => trim((string)$x['niplama']), self::OFFICIAL_PPID);
+        $officialNames  = array_map(fn($x) => strtolower(trim($x['nama'])), self::OFFICIAL_PPID);
+
+        // Nonaktifkan baris placeholder lama (seperti Astutyningsih, S.P. tunggal) bila bukan bagian dari 8 petugas PPID resmi
+        foreach (PetugasLayanan::where('grup', 'ppid')->get() as $ex) {
+            $exNip  = trim((string)($ex->niplama ?? ''));
+            $exNama = strtolower(trim((string)($ex->nama ?? '')));
+            if (!in_array($exNip, $officialNips, true) && !in_array($exNama, $officialNames, true)) {
+                if ($ex->is_aktif) {
+                    $ex->is_aktif = 0;
+                    $ex->save();
+                }
+            }
+        }
+
+        foreach (self::OFFICIAL_PPID as $ppid) {
+            $nip  = trim((string)$ppid['niplama']);
+            $user = $usersByNip[$nip] ?? self::resolveUserByOfficer(null, $nip, $ppid['nama'], $users);
+
+            $ex = PetugasLayanan::where('grup', 'ppid')
+                ->where(function ($q) use ($nip, $ppid) {
+                    $q->where('niplama', $nip)
+                      ->orWhereRaw('LOWER(TRIM(nama)) = ?', [strtolower($ppid['nama'])]);
+                })
+                ->first();
+
+            if ($ex) {
+                $ex->user_id          = $user ? $user->id : $ex->user_id;
+                $ex->niplama          = $nip;
+                if ($user && !empty($user->nipbaru)) {
+                    $ex->nipbaru = $user->nipbaru;
+                }
+                $ex->nama             = $ppid['nama'];
+                $ex->panggilan        = $ppid['panggilan'];
+                $ex->image_path       = $ppid['image_path'];
+                $ex->kategori_petugas = 'ppid';
+                $ex->jabatan          = $ex->jabatan ?: 'Petugas PPID';
+                $ex->urutan           = $ppid['urutan'];
+                $ex->is_aktif         = 1;
+                $ex->save();
+            } else {
+                PetugasLayanan::create([
+                    'user_id'          => $user ? $user->id : null,
+                    'grup'             => 'ppid',
+                    'kategori_petugas' => 'ppid',
+                    'niplama'          => $nip,
+                    'nipbaru'          => ($user && !empty($user->nipbaru)) ? $user->nipbaru : null,
+                    'nama'             => $ppid['nama'],
+                    'panggilan'        => $ppid['panggilan'],
+                    'image_path'       => $ppid['image_path'],
+                    'jabatan'          => 'Petugas PPID',
+                    'urutan'           => $ppid['urutan'],
+                    'is_aktif'         => 1,
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Dapatkan petugas PPID Sesi 1 (1 orang) & Sesi 2 (1 orang) untuk tanggal tertentu.
+     * - Untuk Desember 2026: mengikuti tepat jadwal resmi OFFICIAL_PPID_SCHEDULE (hari libur/akhir pekan kosong).
+     * - Untuk hari kerja di luar Desember 2026: rotasi merata dari 8 petugas PPID aktif (1 orang/sesi, berbeda tiap sesi).
+     */
+    public static function getPpidSessionRosterForDate(Carbon $date): array
+    {
+        $dateStr = $date->toDateString();
+
+        // Kumpulkan pool master PPID dari DB sekali per request (fallback ke OFFICIAL_PPID)
+        static $cachedPoolByNip = null;
+        static $cachedPoolList  = null;
+
+        if ($cachedPoolByNip === null) {
+            $cachedPoolByNip = [];
+            $cachedPoolList  = [];
+            try {
+                if (Schema::hasTable('petugas_layanans')) {
+                    $dbPpid = PetugasLayanan::where('grup', 'ppid')->where('is_aktif', 1)->orderBy('urutan')->orderBy('nama')->get();
+                    foreach ($dbPpid as $p) {
+                        $obj = (object)[
+                            'id'         => $p->id,
+                            'user_id'    => $p->user_id,
+                            'niplama'    => trim((string)$p->niplama),
+                            'nama'       => $p->nama,
+                            'panggilan'  => $p->panggilan ?? '',
+                            'image_path' => $p->image_path ?? null,
+                        ];
+                        $cachedPoolList[] = $obj;
+                        if ($obj->niplama !== '') {
+                            $cachedPoolByNip[$obj->niplama] = $obj;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // fallback ke OFFICIAL_PPID
+            }
+
+            foreach (self::OFFICIAL_PPID as $m) {
+                $nip = trim((string)$m['niplama']);
+                if (!isset($cachedPoolByNip[$nip])) {
+                    $obj = (object)[
+                        'id'         => null,
+                        'user_id'    => null,
+                        'niplama'    => $nip,
+                        'nama'       => $m['nama'],
+                        'panggilan'  => $m['panggilan'],
+                        'image_path' => $m['image_path'],
+                    ];
+                    $cachedPoolByNip[$nip] = $obj;
+                    $cachedPoolList[] = $obj;
+                }
+            }
+        }
+
+        $poolByNip = $cachedPoolByNip;
+        $poolList  = $cachedPoolList;
+
+        // 1. Tanggal yang ada pada jadwal resmi (Desember 2026)
+        if (isset(self::OFFICIAL_PPID_SCHEDULE[$dateStr])) {
+            $pair = self::OFFICIAL_PPID_SCHEDULE[$dateStr];
+            $nip1 = $pair[1] ?? null;
+            $nip2 = $pair[2] ?? null;
+            return [
+                'sesi_1' => ($nip1 && isset($poolByNip[$nip1])) ? $poolByNip[$nip1] : null,
+                'sesi_2' => ($nip2 && isset($poolByNip[$nip2])) ? $poolByNip[$nip2] : null,
+            ];
+        }
+
+        // 2. Desember 2026 di luar daftar resmi (Sabtu/Minggu & libur Natal 24-25 Des): tidak ada jadwal PPID
+        if ($date->year === 2026 && $date->month === 12) {
+            return ['sesi_1' => null, 'sesi_2' => null];
+        }
+
+        // 3. Akhir pekan di bulan lain: libur
+        if ($date->isWeekend() || empty($poolList)) {
+            return ['sesi_1' => null, 'sesi_2' => null];
+        }
+
+        // 4. Rotasi otomatis untuk bulan-bulan berikutnya (1 orang Sesi 1, 1 orang Sesi 2)
+        $total = count($poolList);
+        $workIdx = self::getWorkDayIndex($date);
+        $i1 = ($workIdx * 2) % $total;
+        $i2 = ($total > 1) ? (($workIdx * 2 + 1) % $total) : $i1;
+
+        return [
+            'sesi_1' => $poolList[$i1] ?? null,
+            'sesi_2' => $poolList[$i2] ?? null,
+        ];
+    }
+
+    /**
+     * Sinkronkan jadwal PPID (1 orang Sesi 1 + 1 orang Sesi 2) pada tanggal tertentu.
+     * Menjaga entri manual/upload atau yang sudah memiliki pengganti/status khusus agar tidak tertimpa.
+     */
+    public static function syncPpidDate(string $dateStr): void
+    {
+        if (!Schema::hasTable('jadwal_layanans')) {
+            return;
+        }
+
+        try {
+            self::ensureDatabaseSeeded();
+            $date = Carbon::parse($dateStr);
+            $roster = self::getPpidSessionRosterForDate($date);
+            $s1Off = $roster['sesi_1'];
+            $s2Off = $roster['sesi_2'];
+
+            $existing = JadwalLayanan::where('grup', 'ppid')->where('tanggal', $dateStr)->get();
+
+            // Jika hari libur/tidak ada jadwal PPID pada tanggal resmi (misal 24-25 Des atau akhir pekan)
+            if (!$s1Off && !$s2Off) {
+                // Bersihkan hanya baris sistem lama placeholder (Astutyningsih) bila belum disentuh manual
+                JadwalLayanan::where('grup', 'ppid')
+                    ->where('tanggal', $dateStr)
+                    ->where('sumber', 'sistem')
+                    ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                    ->where(function ($q) {
+                        $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
+                    })
+                    ->delete();
+                return;
+            }
+
+            $expectedMap = [];
+            if ($s1Off) {
+                $expectedMap[1] = $s1Off;
+            }
+            if ($s2Off) {
+                $expectedMap[2] = $s2Off;
+            }
+
+            // Cek apakah ada baris sistem lama yang tidak sesuai jadwal resmi (misal Astutyningsih tunggal atau belum 2 sesi)
+            $needsClean = false;
+            foreach ($existing as $row) {
+                if ($row->sumber !== 'sistem' || !empty($row->pengganti_nama) || !in_array($row->status, ['Bertugas', 'Terjadwal'], true)) {
+                    continue;
+                }
+                $sesi = (int)($row->sesi ?: 1);
+                $exp  = $expectedMap[$sesi] ?? null;
+                if (!$exp) {
+                    $needsClean = true;
+                    break;
+                }
+                $sameNip  = !empty($row->niplama) && trim((string)$row->niplama) === trim((string)$exp->niplama);
+                $sameName = strcasecmp(trim((string)$row->nama), trim((string)$exp->nama)) === 0;
+                if (!$sameNip && !$sameName) {
+                    $needsClean = true;
+                    break;
+                }
+            }
+
+            if ($needsClean) {
+                JadwalLayanan::where('grup', 'ppid')
+                    ->where('tanggal', $dateStr)
+                    ->where('sumber', 'sistem')
+                    ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                    ->where(function ($q) {
+                        $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
+                    })
+                    ->delete();
+                $existing = JadwalLayanan::where('grup', 'ppid')->where('tanggal', $dateStr)->get();
+            }
+
+            $isFriday = $date->isFriday();
+            $sessionTimes = [
+                1 => ['mulai' => '08:00:00', 'selesai' => $isFriday ? '11:30:00' : '12:00:00', 'ket' => 'Petugas PPID — Sesi 1'],
+                2 => ['mulai' => '13:00:00', 'selesai' => '15:30:00', 'ket' => 'Petugas PPID — Sesi 2'],
+            ];
+
+            foreach ($expectedMap as $sesiNum => $off) {
+                $alreadyHasSesi = $existing->contains(fn($r) => (int)($r->sesi ?: 1) === $sesiNum);
+                if (!$alreadyHasSesi) {
+                    $created = JadwalLayanan::create([
+                        'grup'        => 'ppid',
+                        'tanggal'     => $dateStr,
+                        'sesi'        => $sesiNum,
+                        'jam_mulai'   => $sessionTimes[$sesiNum]['mulai'],
+                        'jam_selesai' => $sessionTimes[$sesiNum]['selesai'],
+                        'user_id'     => $off->user_id ?? null,
+                        'niplama'     => $off->niplama ?? null,
+                        'nama'        => $off->nama,
+                        'status'      => 'Bertugas',
+                        'sumber'      => 'sistem',
+                        'keterangan'  => $sessionTimes[$sesiNum]['ket'],
+                    ]);
+                    $existing->push($created);
+                }
+            }
+        } catch (\Throwable $e) {
+            // Abaikan error DB agar tidak mengganggu halaman
+        }
+    }
+
+    /**
+     * Sinkronkan jadwal PPID untuk 1 bulan penuh (cepat & aman dengan cache)
+     */
+    public static function syncPpidMonth(int $tahun, int $bulan): void
+    {
+        if (!Schema::hasTable('jadwal_layanans')) {
+            return;
+        }
+
+        $cacheKey = "ppid_month_synced_v1_{$tahun}_{$bulan}";
+        if (\Illuminate\Support\Facades\Cache::has($cacheKey)) {
+            return;
+        }
+
+        try {
+            self::ensureDatabaseSeeded();
+            $firstDay = Carbon::create($tahun, $bulan, 1);
+            $lastDay  = $firstDay->copy()->endOfMonth();
+
+            for ($d = $firstDay->copy(); $d->lte($lastDay); $d->addDay()) {
+                self::syncPpidDate($d->toDateString());
+            }
+
+            \Illuminate\Support\Facades\Cache::put($cacheKey, true, now()->addHours(6));
+        } catch (\Throwable $e) {
+            // Abaikan bila DB tidak tersedia
         }
     }
 

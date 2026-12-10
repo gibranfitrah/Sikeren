@@ -708,25 +708,8 @@ class DashboardController extends Controller
                 $todayCarbon = Carbon::parse($today);
                 $hasAreaCol = \Illuminate\Support\Facades\Schema::hasColumn('jadwal_layanans', 'area_tugas');
 
-                // 1. Resepsionis PPID (1 Orang)
-                if ($jlRows->where('grup', 'ppid')->isEmpty()) {
-                    $ppidOfficer = \App\PetugasLayanan::where('grup', 'ppid')->where('is_aktif', 1)->first();
-                    if ($ppidOfficer) {
-                        \App\JadwalLayanan::create([
-                            'grup'        => 'ppid',
-                            'tanggal'     => $today,
-                            'sesi'        => 1,
-                            'jam_mulai'   => '08:00:00',
-                            'jam_selesai' => '16:00:00',
-                            'user_id'     => $ppidOfficer->user_id,
-                            'niplama'     => $ppidOfficer->niplama,
-                            'nama'        => $ppidOfficer->nama,
-                            'status'      => 'Bertugas',
-                            'sumber'      => 'sistem',
-                            'keterangan'  => 'Resepsionis / Layanan PPID BPS',
-                        ]);
-                    }
-                }
+                // 1. Petugas PPID (2 Sesi: 1 Orang Sesi 1 Pagi, 1 Orang Sesi 2 Siang sesuai jadwal resmi)
+                \App\Support\PstRotationHelper::syncPpidDate($today);
 
                 // 2. Petugas Satpam: 2 Shift x 12 Jam (Shift 1: 08:00-20:00, Shift 2: 20:00-08:00)
                 $existingSatpamToday = $jlRows->where('grup', 'satpam');
@@ -921,9 +904,12 @@ class DashboardController extends Controller
                 }
             }
 
-            // Batasi PPID tepat 1 orang resepsionis
-            if ($petugasHariIni['ppid']->count() > 1) {
-                $petugasHariIni['ppid'] = $petugasHariIni['ppid']->take(1);
+            // Urutkan PPID per sesi (maksimal 1 petugas Sesi 1 + 1 petugas Sesi 2)
+            if ($petugasHariIni['ppid']->isNotEmpty()) {
+                $petugasHariIni['ppid'] = $petugasHariIni['ppid']
+                    ->sortBy(fn($item) => (int)($item->sesi ?? 1))
+                    ->unique(fn($item) => (int)($item->sesi ?? 1))
+                    ->values();
             }
         }
 
@@ -985,6 +971,9 @@ class DashboardController extends Controller
 
         $canManageSatpam = $user && ($user->isAdmin() || (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::canManageGrup($user, 'satpam')));
         $canManageCs     = $user && ($user->isAdmin() || (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::canManageGrup($user, 'cs')));
+        $canAbsenSatpam  = $user && (class_exists(\App\Support\SimpatiRoles::class)
+            ? \App\Support\SimpatiRoles::canAbsenSatpam($user)
+            : ($canManageSatpam || $canManageCs));
         $canManagePst    = $user && ($user->isAdmin() || (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::canManageGrup($user, 'pst')));
 
         // 11. Penugasan Pengganti PST Langsung (untuk tampil langsung di Dashboard orang yang dipilih & petugas asal)
@@ -1115,6 +1104,7 @@ class DashboardController extends Controller
             'csPoolList',
             'canManageSatpam',
             'canManageCs',
+            'canAbsenSatpam',
             'canManagePst',
             'myPstReplacementAssignments',
             'myPstReplacedSchedules',

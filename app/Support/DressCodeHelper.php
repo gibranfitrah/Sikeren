@@ -203,7 +203,7 @@ class DressCodeHelper
                 'is_olahraga_now'     => false,
             ];
         } else {
-            // Ambil dari DB Pakaian Dinas jika ada
+            // Ambil dari DB Pakaian Dinas jika ada (cari berdasarkan hari_kode, atau fallback nama_hari bila hari_kode pernah ter-reset)
             $pakaianDb = null;
             try {
                 if (Schema::hasTable('pakaian_dinas')) {
@@ -211,6 +211,18 @@ class DressCodeHelper
                         ->where('hari_kode', $dayOfWeek)
                         ->where('is_aktif', true)
                         ->first();
+                    if (!$pakaianDb) {
+                        $pakaianDb = DB::table('pakaian_dinas')
+                            ->whereRaw('LOWER(TRIM(nama_hari)) = ?', [strtolower($namaHari)])
+                            ->where('is_aktif', true)
+                            ->first();
+                        // Pulihkan hari_kode secara otomatis agar konsisten ke depannya
+                        if ($pakaianDb && $pakaianDb->hari_kode === null) {
+                            DB::table('pakaian_dinas')
+                                ->where('id', $pakaianDb->id)
+                                ->update(['hari_kode' => $dayOfWeek, 'kategori' => 'harian']);
+                        }
+                    }
                 }
             } catch (\Throwable $e) {
                 $pakaianDb = null;
@@ -223,8 +235,10 @@ class DressCodeHelper
             $logo = $pakaianDb ? ($pakaianDb->logo ?: $rule['logo']) : ($rule['logo'] ?? 'bps');
 
             $today = [
-                'is_korpri'           => false,
+                'is_korpri'           => stripos($atasan, 'korpri') !== false,
+                'is_adat'             => self::isAdatDressCode(['atasan' => $atasan, 'bawahan' => $bawahan, 'logo' => $logo]),
                 'hari'                => $namaHari,
+                'hari_kode'           => $dayOfWeek,
                 'tanggal_formatted'   => $tanggalFormatted,
                 'atasan'              => $atasan,
                 'bawahan'             => $bawahan,
@@ -235,7 +249,7 @@ class DressCodeHelper
                 'theme'               => $rule['color_theme'],
                 'border_color'        => $rule['border_color'],
                 'bg_light'            => $rule['bg_light'],
-                'catatan'             => $rule['catatan'],
+                'catatan'             => $deskripsi ?: $rule['catatan'],
                 'is_jumat'            => $isJumat,
                 'is_olahraga_now'     => $isJamOlahragaJumat,
             ];
@@ -276,12 +290,79 @@ class DressCodeHelper
         }
 
         if ($dbRules && $dbRules->isNotEmpty()) {
+            $resolveSortOrder = function ($r): int {
+                $name = strtolower(trim((string) ($r->nama_hari ?? '')));
+                $hk   = $r->hari_kode;
+
+                if ($name === 'senin' || str_starts_with($name, 'senin ') || (int)$hk === 1 && !str_contains($name, 'korpri')) {
+                    return 1;
+                }
+                if ($name === 'selasa' || str_starts_with($name, 'selasa ') || (int)$hk === 2) {
+                    return 2;
+                }
+                if ($name === 'rabu' || str_starts_with($name, 'rabu ') || (int)$hk === 3) {
+                    return 3;
+                }
+                if ($name === 'kamis' || str_starts_with($name, 'kamis ') || (int)$hk === 4) {
+                    return 4;
+                }
+                if ($name === 'jumat' || str_starts_with($name, 'jumat ') || (int)$hk === 5) {
+                    return 5;
+                }
+                if ($name === 'sabtu' || str_starts_with($name, 'sabtu ') || (int)$hk === 6) {
+                    return 6;
+                }
+                if ($name === 'minggu' || str_starts_with($name, 'minggu ') || ($hk !== null && (int)$hk === 0)) {
+                    return 7;
+                }
+                if (str_contains($name, 'korpri') || (int)$hk === 17) {
+                    return 10;
+                }
+                if (str_contains($name, 'adat')) {
+                    return 11;
+                }
+                if (str_contains($name, 'khusus') || str_contains($name, 'lapangan')) {
+                    return 12;
+                }
+                return 50;
+            };
+
+            $weekdayCodeByName = [
+                'minggu' => 0, 'senin' => 1, 'selasa' => 2,
+                'rabu' => 3, 'kamis' => 4, 'jumat' => 5, 'sabtu' => 6,
+            ];
+
+            $sortedRules = $dbRules->sortBy(function ($r) use ($resolveSortOrder) {
+                return sprintf('%02d_%06d', $resolveSortOrder($r), (int)($r->id ?? 0));
+            })->values();
+
             $summary = [];
-            foreach ($dbRules as $r) {
+            foreach ($sortedRules as $r) {
+                $hk = $r->hari_kode;
+                $nameLower = strtolower(trim((string) ($r->nama_hari ?? '')));
+                // Pulihkan hari_kode otomatis bila sebelumnya sempat ter-reset NULL
+                if ($hk === null) {
+                    foreach ($weekdayCodeByName as $dayName => $code) {
+                        if ($nameLower === $dayName || str_starts_with($nameLower, $dayName . ' ')) {
+                            $hk = $code;
+                            try {
+                                DB::table('pakaian_dinas')->where('id', $r->id)->update(['hari_kode' => $code, 'kategori' => 'harian']);
+                            } catch (\Throwable $e) {}
+                            break;
+                        }
+                    }
+                    if ($hk === null && str_contains($nameLower, 'korpri')) {
+                        $hk = 17;
+                        try {
+                            DB::table('pakaian_dinas')->where('id', $r->id)->update(['hari_kode' => 17]);
+                        } catch (\Throwable $e) {}
+                    }
+                }
+
                 $summary[] = [
                     'id'          => $r->id,
                     'hari'        => $r->nama_hari,
-                    'hari_kode'   => $r->hari_kode,
+                    'hari_kode'   => $hk,
                     'kategori'    => $r->kategori,
                     'atasan'      => $r->atasan,
                     'bawahan'     => $r->bawahan,
@@ -475,35 +556,77 @@ class DressCodeHelper
     }
 
     /**
-     * Render SVG Icon Baju (Atasan) Sesuai Warna & Jenis Pakaian Hari Ini (100% Anti-Broken)
-     * Khusus Pakaian KORPRI: otomatis menampilkan ikon atribut Peci Hitam Nasional di atas baju KORPRI.
+     * Deteksi warna pakaian otomatis dari teks bebas (kustom/manual) yang ditulis admin
+     */
+    public static function detectGarmentColor(string $text, string $defaultHex = '#2563eb'): array
+    {
+        $t = strtolower(trim($text));
+        $palette = [
+            // Warna spesifik multi-kata dulu
+            ['keys' => ['merah marun', 'merah maroon', 'maroon', 'marun', 'burgundy'], 'fill' => '#881337', 'accent' => '#be123c', 'light' => false],
+            ['keys' => ['merah muda', 'pink', 'magenta', 'fusia', 'fuschia'], 'fill' => '#ec4899', 'accent' => '#be185d', 'light' => false],
+            ['keys' => ['biru dongker', 'dongker', 'navy', 'biru tua'], 'fill' => '#1e3a8a', 'accent' => '#172554', 'light' => false],
+            ['keys' => ['biru muda', 'biru langit', 'sky', 'telur asin', 'baby blue'], 'fill' => '#38bdf8', 'accent' => '#0284c7', 'light' => false],
+            ['keys' => ['hijau tua', 'hijau army', 'army', 'hijau lumut', 'lumut', 'hijau botol'], 'fill' => '#166534', 'accent' => '#14532d', 'light' => false],
+            ['keys' => ['hijau toska', 'hijau tosca', 'toska', 'tosca', 'teal', 'cyan', 'turquoise'], 'fill' => '#0d9488', 'accent' => '#115e59', 'light' => false],
+            ['keys' => ['hijau muda', 'mint', 'sage', 'hijau pupus'], 'fill' => '#34d399', 'accent' => '#059669', 'light' => false],
+            ['keys' => ['coklat tua', 'cokelat tua', 'moka', 'mocca', 'espresso'], 'fill' => '#78350f', 'accent' => '#451a03', 'light' => false],
+            ['keys' => ['coklat muda', 'cokelat muda', 'khaki', 'krem', 'cream', 'beige', 'sand', 'susu'], 'fill' => '#c2b280', 'accent' => '#998a5e', 'light' => true],
+            ['keys' => ['ungu muda', 'lilac', 'lavender'], 'fill' => '#a78bfa', 'accent' => '#7c3aed', 'light' => false],
+            ['keys' => ['abu muda', 'silver', 'perak'], 'fill' => '#94a3b8', 'accent' => '#64748b', 'light' => true],
+            // Warna dasar satu kata
+            ['keys' => ['putih', 'white'], 'fill' => '#f8fafc', 'accent' => '#cbd5e1', 'light' => true],
+            ['keys' => ['hitam', 'black', 'gelap'], 'fill' => '#111827', 'accent' => '#374151', 'light' => false, 'dark' => true],
+            ['keys' => ['orange', 'oranye', 'oren', 'jingga', 'peach', 'coral'], 'fill' => '#ea580c', 'accent' => '#c2410c', 'light' => false],
+            ['keys' => ['merah', 'red', 'bata', 'terakota', 'terracotta'], 'fill' => '#dc2626', 'accent' => '#991b1b', 'light' => false],
+            ['keys' => ['kuning', 'yellow', 'emas', 'gold', 'mustard', 'kunyit'], 'fill' => '#eab308', 'accent' => '#a16207', 'light' => true],
+            ['keys' => ['hijau', 'green', 'emerald', 'zamrud', 'olive'], 'fill' => '#16a34a', 'accent' => '#15803d', 'light' => false],
+            ['keys' => ['jeans', 'denim'], 'fill' => '#2b5b84', 'accent' => '#1e3a5f', 'light' => false],
+            ['keys' => ['biru', 'blue', 'indigo'], 'fill' => '#2563eb', 'accent' => '#1d4ed8', 'light' => false],
+            ['keys' => ['ungu', 'purple', 'violet'], 'fill' => '#7c3aed', 'accent' => '#5b21b6', 'light' => false],
+            ['keys' => ['coklat', 'cokelat', 'brown', 'tan', 'karamel', 'caramel'], 'fill' => '#92400e', 'accent' => '#78350f', 'light' => false],
+            ['keys' => ['abu', 'grey', 'gray', 'charcoal'], 'fill' => '#64748b', 'accent' => '#475569', 'light' => false],
+            ['keys' => ['bebas', 'rapi', 'casual', 'kasual', 'sopan'], 'fill' => '#475569', 'accent' => '#94a3b8', 'light' => false, 'neutral_label' => true],
+        ];
+
+        foreach ($palette as $item) {
+            foreach ($item['keys'] as $kw) {
+                if (strpos($t, $kw) !== false) {
+                    return $item;
+                }
+            }
+        }
+
+        return ['fill' => $defaultHex, 'accent' => '#334155', 'light' => ($defaultHex === '#f8fafc'), 'dark' => ($defaultHex === '#111827')];
+    }
+
+    /**
+     * Render SVG Icon Baju (Atasan) Sesuai Warna & Jenis Pakaian (termasuk input Kustom/Manual)
+     * Mendukung: KORPRI + Peci, Adat, Batik/Tenun, Kaos/Olahraga, Polo, Jaket/Jas/Blazer, Rompi, dan Kemeja aneka warna.
      */
     public static function renderShirtSvg(array $dc, string $sizeClass = 'w-10 h-10 sm:w-11 sm:h-11'): string
     {
-        $namaAtasan = strtolower($dc['atasan'] ?? '');
+        $namaAtasan = strtolower(trim($dc['atasan'] ?? ''));
         $isAdat = self::isAdatDressCode($dc);
-        $isKorpri = !$isAdat && (($dc['is_korpri'] ?? false) || strpos($namaAtasan, 'korpri') !== false || strtolower($dc['logo'] ?? '') === 'korpri');
-        $isBatik = strpos($namaAtasan, 'batik') !== false;
-        $isPutih = strpos($namaAtasan, 'putih') !== false;
-        $isNavy = strpos($namaAtasan, 'navy') !== false;
+        $isKorpri = !$isAdat && (strpos($namaAtasan, 'korpri') !== false || (!empty($dc['is_korpri']) && $namaAtasan === ''));
+        $isBatik = strpos($namaAtasan, 'batik') !== false || strpos($namaAtasan, 'tenun') !== false || strpos($namaAtasan, 'lurik') !== false;
         $isLapangan = strpos($namaAtasan, 'rompi') !== false || strpos($namaAtasan, 'lapangan') !== false;
+        $isJacket = strpos($namaAtasan, 'jaket') !== false || strpos($namaAtasan, 'jacket') !== false || strpos($namaAtasan, 'jas') !== false || strpos($namaAtasan, 'blazer') !== false || strpos($namaAtasan, 'hoodie') !== false || strpos($namaAtasan, 'almamater') !== false;
+        $isTshirt = strpos($namaAtasan, 'kaos') !== false || strpos($namaAtasan, 'kaus') !== false || strpos($namaAtasan, 't-shirt') !== false || strpos($namaAtasan, 'tshirt') !== false || strpos($namaAtasan, 'jersey') !== false || (strpos($namaAtasan, 'olahraga') !== false && !$isBatik);
+        $isPolo = strpos($namaAtasan, 'polo') !== false;
 
-        // Khusus Batik KORPRI: tampilkan ikon Peci Hitam Nasional di atas ikon baju KORPRI
+        // 1. Khusus Batik KORPRI: tampilkan ikon Peci Hitam Nasional di atas ikon baju KORPRI
         if ($isKorpri) {
             return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
-                // Ikon Peci Hitam Nasional di atas baju KORPRI
                 . '<path d="M21 13L22.5 5.5C22.8 4.1 24 3 25.5 3H38.5C40 3 41.2 4.1 41.5 5.5L43 13C38 14.5 26 14.5 21 13Z" fill="#0f172a" stroke="#020617" stroke-width="1.5" stroke-linejoin="round"/>'
                 . '<path d="M24 6.5H40" stroke="#334155" stroke-width="1.2" stroke-linecap="round"/>'
                 . '<path d="M21.5 12.2C26.5 13.6 37.5 13.6 42.5 12.2" stroke="#fbbf24" stroke-width="1.3" stroke-linecap="round"/>'
-                // Ikon Baju Batik KORPRI di bawah Peci
                 . '<path d="M20 20L8 28L13.5 35L19 30.5V59H45V30.5L50.5 35L56 28L44 20H37C37 23 35 25.2 32 25.2C29 25.2 27 23 27 20H20Z" fill="#1e3a8a" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
-                // Motif emas Batik KORPRI
                 . '<circle cx="24" cy="36" r="2" fill="#fbbf24" opacity="0.85"/>'
                 . '<circle cx="40" cy="36" r="2" fill="#fbbf24" opacity="0.85"/>'
                 . '<circle cx="32" cy="51" r="2.4" fill="#fbbf24" opacity="0.85"/>'
                 . '<path d="M22 44L26 40L30 44" stroke="#fbbf24" stroke-width="1.5" fill="none"/>'
                 . '<path d="M34 44L38 40L42 44" stroke="#fbbf24" stroke-width="1.5" fill="none"/>'
-                // Kerah, kancing & saku
                 . '<path d="M27 20C27 23.5 29 26 32 26C35 26 37 23.5 37 20L34 16.5H30L27 20Z" fill="#fbbf24" stroke="#0f172a" stroke-width="1.1"/>'
                 . '<line x1="32" y1="26" x2="32" y2="59" stroke="#0f172a" stroke-width="1.4" stroke-dasharray="1 3"/>'
                 . '<circle cx="32" cy="31" r="1.2" fill="#ffffff" stroke="#0f172a" stroke-width="0.8"/>'
@@ -513,68 +636,165 @@ class DressCodeHelper
                 . '</svg>';
         }
 
-        $color = '#ea580c'; // default orange BPS
-        $collarFill = '#ffffff33';
+        // 1b. Batik Nusantara / Batik standar: gunakan ikon gambar baju batik PNG kustom (kecuali admin menuliskan warna khusus seperti "Batik Biru")
+        if ($isBatik && !$isAdat && !$isKorpri) {
+            $batikColorCheck = self::detectGarmentColor($namaAtasan, '__BATIK_IMG__');
+            if ($batikColorCheck['fill'] === '__BATIK_IMG__' || !empty($batikColorCheck['neutral_label'])) {
+                $batikUrl = function_exists('asset')
+                    ? asset('assets/img/dresscode/baju-batik.png') . '?v=4'
+                    : '/assets/img/dresscode/baju-batik.png?v=4';
+
+                return '<img src="' . htmlspecialchars($batikUrl, ENT_QUOTES, 'UTF-8') . '" alt="Batik" class="' . $sizeClass . ' shrink-0 object-contain drop-shadow-sm" />';
+            }
+        }
+
+        // Deteksi warna otomatis dari teks input admin (default Batik warna kustom = merah maroon #991b1b, Kemeja umum = biru netral)
+        $defaultColor = $isAdat ? '#881337' : ($isBatik ? '#991b1b' : ($isLapangan ? '#0284c7' : ($isTshirt ? '#059669' : ($isJacket ? '#111827' : '#3b82f6'))));
+        $cInfo = self::detectGarmentColor($namaAtasan, $defaultColor);
+        $color = $cInfo['fill'];
+        $accent = ($isBatik && $color === '#991b1b') ? '#7f1d1d' : $cInfo['accent'];
+        $isDark = !empty($cInfo['dark']);
+        $lineStroke = $isDark ? '#94a3b8' : '#0f172a';
+
+        // 2. Bentuk Kaos / T-Shirt / Jersey / Olahraga
+        if ($isTshirt) {
+            return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                . '<path d="M21 12L7 21L13 30L19 25V54H45V25L51 30L57 21L43 12H38C36.8 15.8 34.6 17.8 32 17.8C29.4 17.8 27.2 15.8 26 12H21Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
+                . '<path d="M25.5 12C27 16.5 29.3 18.5 32 18.5C34.7 18.5 37 16.5 38.5 12" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>'
+                . '<path d="M19 32H45" stroke="#ffffff" stroke-opacity="0.45" stroke-width="3"/>'
+                . '<path d="M19 37H45" stroke="' . $accent . '" stroke-opacity="0.7" stroke-width="2"/>'
+                . '</svg>';
+        }
+
+        // 3. Bentuk Jaket / Jas / Blazer
+        if ($isJacket) {
+            return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                . '<path d="M20 12L8 20L12 31L18 27V55H46V27L52 31L56 20L44 12H37L32 28L27 12H20Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
+                . '<path d="M27 12L32 28L37 12H27Z" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>'
+                . '<path d="M23 14L27 29L32 28L27 12Z" fill="' . $accent . '" stroke="#0f172a" stroke-width="1.1"/>'
+                . '<path d="M41 14L37 29L32 28L37 12Z" fill="' . $accent . '" stroke="#0f172a" stroke-width="1.1"/>'
+                . '<line x1="32" y1="28" x2="32" y2="55" stroke="#0f172a" stroke-width="1.6"/>'
+                . '<rect x="21" y="38" width="7" height="8" rx="1.5" fill="#ffffff18" stroke="#0f172a" stroke-width="1.1"/>'
+                . '<rect x="36" y="38" width="7" height="8" rx="1.5" fill="#ffffff18" stroke="#0f172a" stroke-width="1.1"/>'
+                . '</svg>';
+        }
+
+        // 4. Bentuk Rompi Lapangan / Sensus (tanpa lengan + 2 saku besar)
+        if ($isLapangan) {
+            return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                . '<path d="M20 11H27L32 22L37 11H44L47 22C45 25 45 29 46 33V54H18V33C19 29 19 25 17 22L20 11Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
+                . '<line x1="32" y1="22" x2="32" y2="54" stroke="#0f172a" stroke-width="1.6"/>'
+                . '<rect x="21" y="29" width="8" height="9" rx="1.5" fill="#ffffff28" stroke="#0f172a" stroke-width="1.1"/>'
+                . '<rect x="35" y="29" width="8" height="9" rx="1.5" fill="#ffffff28" stroke="#0f172a" stroke-width="1.1"/>'
+                . '<rect x="21" y="42" width="8" height="8" rx="1.5" fill="#ffffff20" stroke="#0f172a" stroke-width="1.1"/>'
+                . '<rect x="35" y="42" width="8" height="8" rx="1.5" fill="#ffffff20" stroke="#0f172a" stroke-width="1.1"/>'
+                . '</svg>';
+        }
+
+        // 5. Bentuk Baju Polo (berkerah + plaket pendek 2 kancing)
+        if ($isPolo) {
+            return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                . '<path d="M20 12L7 21L13 29L19 24V54H45V24L51 29L57 21L44 12H37C37 15.5 35 18 32 18C29 18 27 15.5 27 12H20Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
+                . '<path d="M27 12C27 16 29 19 32 19C35 19 37 16 37 12L34 8H30L27 12Z" fill="' . $accent . '" stroke="#0f172a" stroke-width="1.2"/>'
+                . '<rect x="30" y="18" width="4" height="12" rx="1" fill="' . $accent . '" stroke="#0f172a" stroke-width="1"/>'
+                . '<circle cx="32" cy="22" r="1.1" fill="#ffffff"/>'
+                . '<circle cx="32" cy="27" r="1.1" fill="#ffffff"/>'
+                . '</svg>';
+        }
+
+        // 6. Kemeja / Batik / Adat (warna dan motif menyesuaikan teks kustom!)
+        $collarFill = $cInfo['light'] ? '#e2e8f0' : $accent;
         $pattern = '';
 
         if ($isAdat) {
-            $color = '#881337'; // maroon adat
             $collarFill = '#fbbf24';
             $pattern = '<path d="M26 26L32 20L38 26L32 32Z" fill="#fbbf24" opacity="0.85"/>'
                      . '<line x1="20" y1="48" x2="44" y2="48" stroke="#fbbf24" stroke-width="2"/>';
-        } elseif ($isLapangan) {
-            $color = '#0284c7'; // rompi sensus lapangan
-            $collarFill = '#0369a1';
-            $pattern = '<rect x="22" y="24" width="7" height="9" rx="1" fill="#ffffff25" stroke="#0f172a" stroke-width="0.9"/>'
-                     . '<rect x="35" y="24" width="7" height="9" rx="1" fill="#ffffff25" stroke="#0f172a" stroke-width="0.9"/>';
         } elseif ($isBatik) {
-            $color = '#92400e';
-            $collarFill = '#f59e0b';
-            $pattern = '<circle cx="25" cy="28" r="3" fill="#f59e0b" opacity="0.6"/>'
-                     . '<circle cx="39" cy="28" r="3" fill="#f59e0b" opacity="0.6"/>'
-                     . '<circle cx="25" cy="44" r="3" fill="#f59e0b" opacity="0.6"/>'
-                     . '<circle cx="39" cy="44" r="3" fill="#f59e0b" opacity="0.6"/>'
-                     . '<path d="M28 36L32 32L36 36L32 40Z" fill="#fbbf24" opacity="0.7"/>';
-        } elseif ($isPutih) {
-            $color = '#f8fafc';
-            $collarFill = '#e2e8f0';
-        } elseif ($isNavy) {
-            $color = '#1e3a8a';
-            $collarFill = '#172554';
+            $motifCol = $cInfo['light'] ? '#b91c1c' : '#fde047';
+            $collarFill = $cInfo['light'] ? '#fecaca' : $accent;
+            $pattern = '<circle cx="24.5" cy="28" r="2.6" fill="' . $motifCol . '" opacity="0.85"/>'
+                     . '<circle cx="39.5" cy="28" r="2.6" fill="' . $motifCol . '" opacity="0.85"/>'
+                     . '<circle cx="24.5" cy="45" r="2.6" fill="' . $motifCol . '" opacity="0.85"/>'
+                     . '<circle cx="39.5" cy="45" r="2.6" fill="' . $motifCol . '" opacity="0.85"/>'
+                     . '<path d="M27.5 36.5L32 32L36.5 36.5L32 41Z" fill="' . $motifCol . '" opacity="0.92"/>'
+                     . '<path d="M21 36.5L24.5 33.5L28 36.5" stroke="' . $motifCol . '" stroke-width="1.3" opacity="0.8"/>'
+                     . '<path d="M36 36.5L39.5 33.5L43 36.5" stroke="' . $motifCol . '" stroke-width="1.3" opacity="0.8"/>';
         }
 
         return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
             . '<path d="M20 12L7 21L13 29L19 24V54H45V24L51 29L57 21L44 12H37C37 15.5 35 18 32 18C29 18 27 15.5 27 12H20Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
             . $pattern
-            . '<path d="M27 12C27 16 29 19 32 19C35 19 37 16 37 12L34 8H30L27 12Z" fill="' . $collarFill . '" stroke="#0f172a" stroke-width="1.2"/>'
-            . '<line x1="32" y1="19" x2="32" y2="54" stroke="#0f172a" stroke-width="1.5" stroke-dasharray="1 3"/>'
-            . '<circle cx="32" cy="25" r="1.3" fill="#ffffff" stroke="#0f172a" stroke-width="0.8"/>'
-            . '<circle cx="32" cy="33" r="1.3" fill="#ffffff" stroke="#0f172a" stroke-width="0.8"/>'
-            . '<circle cx="32" cy="41" r="1.3" fill="#ffffff" stroke="#0f172a" stroke-width="0.8"/>'
-            . '<circle cx="32" cy="49" r="1.3" fill="#ffffff" stroke="#0f172a" stroke-width="0.8"/>'
-            . '<rect x="36" y="24" width="6" height="7" rx="1" fill="#ffffff22" stroke="#0f172a" stroke-width="1"/>'
+            . '<path d="M27 12C27 16 29 19 32 19C35 19 37 16 37 12L34 8H30L27 12Z" fill="' . $collarFill . '" stroke="' . $lineStroke . '" stroke-width="1.2"/>'
+            . '<line x1="32" y1="19" x2="32" y2="54" stroke="' . $lineStroke . '" stroke-width="1.5" stroke-dasharray="1 3"/>'
+            . '<circle cx="32" cy="25" r="1.3" fill="#ffffff" stroke="' . $lineStroke . '" stroke-width="0.8"/>'
+            . '<circle cx="32" cy="33" r="1.3" fill="#ffffff" stroke="' . $lineStroke . '" stroke-width="0.8"/>'
+            . '<circle cx="32" cy="41" r="1.3" fill="#ffffff" stroke="' . $lineStroke . '" stroke-width="0.8"/>'
+            . '<circle cx="32" cy="49" r="1.3" fill="#ffffff" stroke="' . $lineStroke . '" stroke-width="0.8"/>'
+            . '<rect x="36" y="24" width="6" height="7" rx="1" fill="#ffffff22" stroke="' . $lineStroke . '" stroke-width="1"/>'
             . '</svg>';
     }
 
     /**
-     * Render SVG Icon Celana (Bawahan) Sesuai Warna Pakaian Hari Ini (100% Anti-Broken)
+     * Render SVG Icon Bawahan (Celana / Rok / Jeans / Training / Adat) Sesuai Warna & Jenis Kustom
      */
     public static function renderPantsSvg(array $dc, string $sizeClass = 'w-10 h-10 sm:w-11 sm:h-11'): string
     {
-        $namaBawahan = strtolower($dc['bawahan'] ?? '');
-        $isKhaki = strpos($namaBawahan, 'khaki') !== false || strpos($namaBawahan, 'cream') !== false;
-        $isAdat = strpos($namaBawahan, 'adat') !== false;
+        $namaBawahan = strtolower(trim($dc['bawahan'] ?? ''));
+        $isAdat = strpos($namaBawahan, 'adat') !== false || strpos($namaBawahan, 'sarung') !== false || strpos($namaBawahan, 'tenun') !== false;
+        $isRok = strpos($namaBawahan, 'rok') !== false || strpos($namaBawahan, 'skirt') !== false;
+        $isJeans = strpos($namaBawahan, 'jeans') !== false || strpos($namaBawahan, 'denim') !== false;
+        $isSport = strpos($namaBawahan, 'olahraga') !== false || strpos($namaBawahan, 'training') !== false || strpos($namaBawahan, 'jogger') !== false || strpos($namaBawahan, 'pendek') !== false;
 
-        $color = $isKhaki ? '#c2b280' : ($isAdat ? '#3b0764' : '#1e293b');
-        $beltFill = $isKhaki ? '#998a5e' : ($isAdat ? '#fbbf24' : '#0f172a');
+        $defaultHex = $isAdat ? '#4c1d95' : ($isJeans ? '#2b5b84' : '#334155');
+        $cInfo = self::detectGarmentColor($namaBawahan, $defaultHex);
+        $color = $cInfo['fill'];
+        $beltFill = $isAdat ? '#fbbf24' : $cInfo['accent'];
+        $pantsLine = !empty($cInfo['dark']) ? '#64748b' : '#0f172a';
 
+        // 1. Bentuk Rok / Kain / Bawahan Adat
+        if ($isRok || $isAdat) {
+            $trim = $isAdat ? '<path d="M15 47H49" stroke="#fbbf24" stroke-width="3"/><path d="M16 42H48" stroke="#f59e0b" stroke-width="1.5"/>' : '';
+            return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                . '<path d="M21 14H43L50 53H14L21 14Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
+                . '<rect x="20" y="13" width="24" height="5" rx="1" fill="' . $beltFill . '" stroke="#0f172a" stroke-width="1.2"/>'
+                . '<line x1="28" y1="18" x2="25" y2="52" stroke="#ffffff22" stroke-width="1.2"/>'
+                . '<line x1="36" y1="18" x2="39" y2="52" stroke="#ffffff22" stroke-width="1.2"/>'
+                . $trim
+                . '</svg>';
+        }
+
+        // 2. Bentuk Celana Olahraga / Training (tali pinggang + strip samping)
+        if ($isSport) {
+            return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                . '<path d="M18 13H46L44 54H34L32 28L30 54H20L18 13Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
+                . '<path d="M18 13H46V18H18V13Z" fill="' . $beltFill . '" stroke="#0f172a" stroke-width="1.2"/>'
+                . '<path d="M30 18L28 24M34 18L36 24" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>'
+                . '<line x1="20.5" y1="18" x2="22" y2="53" stroke="#ffffff" stroke-width="2" stroke-opacity="0.8"/>'
+                . '<line x1="43.5" y1="18" x2="42" y2="53" stroke="#ffffff" stroke-width="2" stroke-opacity="0.8"/>'
+                . '</svg>';
+        }
+
+        // 3. Bentuk Celana Jeans / Denim (saku lengkung + jahitan emas kontras)
+        if ($isJeans) {
+            return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                . '<path d="M18 13H46L44 54H34L32 28L30 54H20L18 13Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
+                . '<path d="M18 13H46V18H18V13Z" fill="' . $beltFill . '" stroke="#0f172a" stroke-width="1.2"/>'
+                . '<circle cx="32" cy="15.5" r="1.4" fill="#f59e0b"/>'
+                . '<path d="M19 23C22 23 24 21 25 18" stroke="#fbbf24" stroke-width="1.3" fill="none"/>'
+                . '<path d="M45 23C42 23 40 21 39 18" stroke="#fbbf24" stroke-width="1.3" fill="none"/>'
+                . '<line x1="32" y1="18" x2="32" y2="28" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="2 1.5"/>'
+                . '</svg>';
+        }
+
+        // 4. Celana Panjang Formal / Chino / Khaki / Warna Kustom
         return '<svg viewBox="0 0 64 64" class="' . $sizeClass . ' shrink-0 drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg">'
             . '<path d="M18 13H46L44 54H34L32 28L30 54H20L18 13Z" fill="' . $color . '" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"/>'
             . '<path d="M18 13H46V18H18V13Z" fill="' . $beltFill . '" stroke="#0f172a" stroke-width="1.2"/>'
             . '<rect x="29" y="14" width="6" height="3" rx="0.8" fill="#fbbf24" stroke="#0f172a" stroke-width="0.8"/>'
             . '<line x1="32" y1="18" x2="32" y2="28" stroke="#0f172a" stroke-width="1.2"/>'
-            . '<line x1="24" y1="22" x2="24" y2="52" stroke="#ffffff15" stroke-width="1"/>'
-            . '<line x1="40" y1="22" x2="40" y2="52" stroke="#ffffff15" stroke-width="1"/>'
+            . '<line x1="24" y1="22" x2="24" y2="52" stroke="#ffffff20" stroke-width="1"/>'
+            . '<line x1="40" y1="22" x2="40" y2="52" stroke="#ffffff20" stroke-width="1"/>'
             . '</svg>';
     }
 

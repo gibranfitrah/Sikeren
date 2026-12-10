@@ -517,16 +517,27 @@
                 saving: false,
                 saveSuccessMsg: '',
                 saveErrorMsg: '',
+                todayHariName: '{{ addslashes($todayDc['hari'] ?? '') }}',
+                todayHariKode: {{ (int) ($todayDc['hari_kode'] ?? \Carbon\Carbon::now('Asia/Makassar')->dayOfWeek) }},
                 days: {{ json_encode($weeklyRules) }},
                 selectedDayIndex: 0,
                 form: {
                     id: {{ isset($weeklyRules[0]['id']) ? $weeklyRules[0]['id'] : 'null' }},
                     hari: '{{ addslashes($weeklyRules[0]['hari'] ?? '') }}',
                     hari_kode: {{ $weeklyRules[0]['hari_kode'] ?? 1 }},
+                    kategori: '{{ addslashes($weeklyRules[0]['kategori'] ?? 'harian') }}',
                     atasan: '{{ addslashes($weeklyRules[0]['atasan'] ?? '') }}',
                     bawahan: '{{ addslashes($weeklyRules[0]['bawahan'] ?? '') }}',
                     deskripsi: '{{ addslashes($weeklyRules[0]['deskripsi'] ?? '') }}',
                     logo: '{{ addslashes($weeklyRules[0]['logo'] ?? 'bps') }}'
+                },
+                findTodayIndex() {
+                    if (!this.days || !this.days.length) return 0;
+                    let idx = this.days.findIndex(d => Number(d.hari_kode) === Number(this.todayHariKode));
+                    if (idx >= 0) return idx;
+                    const tLower = (this.todayHariName || '').toLowerCase().trim();
+                    idx = this.days.findIndex(d => (d.hari || '').toLowerCase().trim() === tLower);
+                    return idx >= 0 ? idx : 0;
                 },
                 openModal(tab = 'jadwal', dayIndex = null) {
                     this.activePakaianTab = tab;
@@ -534,8 +545,8 @@
                     this.saveErrorMsg = '';
                     if (dayIndex !== null && this.days && this.days[dayIndex]) {
                         this.selectDay(dayIndex);
-                    } else if (!this.form.hari && this.days && this.days.length > 0) {
-                        this.selectDay(0);
+                    } else if (this.days && this.days.length > 0) {
+                        this.selectDay(this.findTodayIndex());
                     }
                     this.showPakaianModal = true;
                 },
@@ -545,17 +556,93 @@
                     if (!d) return;
                     this.form.id = d.id || null;
                     this.form.hari = d.hari || '';
-                    this.form.hari_kode = d.hari_kode || (idx + 1);
+                    this.form.hari_kode = (d.hari_kode !== undefined && d.hari_kode !== null) ? d.hari_kode : (idx + 1);
+                    this.form.kategori = d.kategori || ((this.form.hari_kode >= 0 && this.form.hari_kode <= 6) ? 'harian' : 'khusus');
                     this.form.atasan = d.atasan || '';
                     this.form.bawahan = d.bawahan || '';
                     this.form.deskripsi = d.deskripsi || '';
                     this.form.logo = d.logo || 'bps';
                 },
-                async submitForm() {
-                    if (!this.form.id) {
-                        this.saveErrorMsg = 'ID data pakaian dinas tidak ditemukan.';
-                        return;
+                detectColor(text, fallbackHex) {
+                    const t = (text || '').toLowerCase();
+                    const palette = [
+                        { keys: ['merah marun','merah maroon','maroon','marun','burgundy'], fill: '#881337', accent: '#be123c', light: false },
+                        { keys: ['merah muda','pink','magenta','fusia'], fill: '#ec4899', accent: '#be185d', light: false },
+                        { keys: ['biru dongker','dongker','navy','biru tua'], fill: '#1e3a8a', accent: '#172554', light: false },
+                        { keys: ['biru muda','biru langit','sky','telur asin'], fill: '#38bdf8', accent: '#0284c7', light: false },
+                        { keys: ['hijau tua','hijau army','army','hijau lumut','lumut'], fill: '#166534', accent: '#14532d', light: false },
+                        { keys: ['hijau toska','hijau tosca','toska','tosca','teal','cyan'], fill: '#0d9488', accent: '#115e59', light: false },
+                        { keys: ['hijau muda','mint','sage'], fill: '#34d399', accent: '#059669', light: false },
+                        { keys: ['coklat tua','cokelat tua','moka','mocca'], fill: '#78350f', accent: '#451a03', light: false },
+                        { keys: ['coklat muda','cokelat muda','khaki','krem','cream','beige'], fill: '#c2b280', accent: '#998a5e', light: true },
+                        { keys: ['ungu muda','lilac','lavender'], fill: '#a78bfa', accent: '#7c3aed', light: false },
+                        { keys: ['abu muda','silver','perak'], fill: '#94a3b8', accent: '#64748b', light: true },
+                        { keys: ['putih','white'], fill: '#f8fafc', accent: '#cbd5e1', light: true },
+                        { keys: ['hitam','black','gelap'], fill: '#111827', accent: '#374151', light: false, dark: true },
+                        { keys: ['orange','oranye','oren','jingga','peach'], fill: '#ea580c', accent: '#c2410c', light: false },
+                        { keys: ['merah','red','bata'], fill: '#dc2626', accent: '#991b1b', light: false },
+                        { keys: ['kuning','yellow','emas','gold','mustard'], fill: '#eab308', accent: '#a16207', light: true },
+                        { keys: ['hijau','green','emerald','olive'], fill: '#16a34a', accent: '#15803d', light: false },
+                        { keys: ['jeans','denim'], fill: '#2b5b84', accent: '#1e3a5f', light: false },
+                        { keys: ['biru','blue','indigo'], fill: '#2563eb', accent: '#1d4ed8', light: false },
+                        { keys: ['ungu','purple','violet'], fill: '#7c3aed', accent: '#5b21b6', light: false },
+                        { keys: ['coklat','cokelat','brown','tan'], fill: '#92400e', accent: '#78350f', light: false },
+                        { keys: ['abu','grey','gray'], fill: '#64748b', accent: '#475569', light: false },
+                        { keys: ['bebas','rapi','casual','kasual','sopan'], fill: '#475569', accent: '#94a3b8', light: false, neutralLabel: true }
+                    ];
+                    for (const p of palette) {
+                        if (p.keys.some(k => t.includes(k))) return p;
                     }
+                    return { fill: fallbackHex, accent: '#334155', light: fallbackHex === '#f8fafc', dark: fallbackHex === '#111827' };
+                },
+                previewShirtSvg() {
+                    const t = (this.form.atasan || '').toLowerCase();
+                    if (t.includes('korpri')) {
+                        return `<svg viewBox='0 0 64 64' class='w-10 h-10'><path d='M21 13L22.5 5.5C22.8 4.1 24 3 25.5 3H38.5C40 3 41.2 4.1 41.5 5.5L43 13C38 14.5 26 14.5 21 13Z' fill='#0f172a' stroke='#020617' stroke-width='1.5'/><path d='M20 20L8 28L13.5 35L19 30.5V59H45V30.5L50.5 35L56 28L44 20H37C37 23 35 25.2 32 25.2C29 25.2 27 23 27 20H20Z' fill='#1e3a8a' stroke='#0f172a' stroke-width='1.8'/><circle cx='24' cy='36' r='2' fill='#fbbf24'/><circle cx='40' cy='36' r='2' fill='#fbbf24'/><circle cx='32' cy='50' r='2.4' fill='#fbbf24'/></svg>`;
+                    }
+                    const isBatik = t.includes('batik') || t.includes('tenun') || t.includes('lurik');
+                    const isAdat = t.includes('adat') || t.includes('kampurui');
+                    if (isBatik && !isAdat) {
+                        const batikColorCheck = this.detectColor(t, '__BATIK_IMG__');
+                        if (batikColorCheck.fill === '__BATIK_IMG__' || batikColorCheck.neutralLabel) {
+                            return `<img src='{{ asset('assets/img/dresscode/baju-batik.png') }}?v=4' alt='Batik' class='w-10 h-10 object-contain drop-shadow-sm' />`;
+                        }
+                    }
+                    const isRompi = t.includes('rompi') || t.includes('lapangan');
+                    const isJacket = t.includes('jaket') || t.includes('jacket') || t.includes('jas') || t.includes('blazer') || t.includes('hoodie');
+                    const isTshirt = t.includes('kaos') || t.includes('kaus') || t.includes('t-shirt') || t.includes('jersey') || (t.includes('olahraga') && !isBatik);
+                    const defCol = isAdat ? '#881337' : (isBatik ? '#991b1b' : (isRompi ? '#0284c7' : (isTshirt ? '#059669' : (isJacket ? '#111827' : '#3b82f6'))));
+                    const c = this.detectColor(t, defCol);
+                    const collarCol = (isBatik && c.fill === '#991b1b') ? '#7f1d1d' : (c.light ? '#e2e8f0' : c.accent);
+                    const lineCol = c.dark ? '#94a3b8' : '#0f172a';
+                    if (isTshirt) {
+                        return `<svg viewBox='0 0 64 64' class='w-10 h-10'><path d='M21 12L7 21L13 30L19 25V54H45V25L51 30L57 21L43 12H38C36.8 15.8 34.6 17.8 32 17.8C29.4 17.8 27.2 15.8 26 12H21Z' fill='${c.fill}' stroke='#0f172a' stroke-width='1.8'/><path d='M19 32H45' stroke='#ffffff' stroke-opacity='0.45' stroke-width='3'/></svg>`;
+                    }
+                    if (isJacket) {
+                        return `<svg viewBox='0 0 64 64' class='w-10 h-10'><path d='M20 12L8 20L12 31L18 27V55H46V27L52 31L56 20L44 12H37L32 28L27 12H20Z' fill='${c.fill}' stroke='#0f172a' stroke-width='1.8'/><path d='M27 12L32 28L37 12H27Z' fill='#f8fafc' stroke='#0f172a' stroke-width='1.2'/><line x1='32' y1='28' x2='32' y2='55' stroke='${lineCol}' stroke-width='1.6'/></svg>`;
+                    }
+                    if (isRompi) {
+                        return `<svg viewBox='0 0 64 64' class='w-10 h-10'><path d='M20 11H27L32 22L37 11H44L47 22C45 25 45 29 46 33V54H18V33C19 29 19 25 17 22L20 11Z' fill='${c.fill}' stroke='#0f172a' stroke-width='1.8'/><line x1='32' y1='22' x2='32' y2='54' stroke='${lineCol}' stroke-width='1.6'/></svg>`;
+                    }
+                    const motifCol = c.light ? '#b91c1c' : '#fde047';
+                    const motif = isBatik ? `<circle cx='24.5' cy='28' r='2.6' fill='${motifCol}' opacity='0.85'/><circle cx='39.5' cy='28' r='2.6' fill='${motifCol}' opacity='0.85'/><circle cx='24.5' cy='45' r='2.6' fill='${motifCol}' opacity='0.85'/><circle cx='39.5' cy='45' r='2.6' fill='${motifCol}' opacity='0.85'/><path d='M27.5 36.5L32 32L36.5 36.5L32 41Z' fill='${motifCol}' opacity='0.92'/>` : '';
+                    return `<svg viewBox='0 0 64 64' class='w-10 h-10'><path d='M20 12L7 21L13 29L19 24V54H45V24L51 29L57 21L44 12H37C37 15.5 35 18 32 18C29 18 27 15.5 27 12H20Z' fill='${c.fill}' stroke='#0f172a' stroke-width='1.8'/>${motif}<path d='M27 12C27 16 29 19 32 19C35 19 37 16 37 12L34 8H30L27 12Z' fill='${collarCol}' stroke='${lineCol}' stroke-width='1.2'/><line x1='32' y1='19' x2='32' y2='54' stroke='${lineCol}' stroke-width='1.4' stroke-dasharray='1 3'/><circle cx='32' cy='26' r='1.3' fill='#ffffff' stroke='${lineCol}' stroke-width='0.8'/><circle cx='32' cy='36' r='1.3' fill='#ffffff' stroke='${lineCol}' stroke-width='0.8'/><circle cx='32' cy='46' r='1.3' fill='#ffffff' stroke='${lineCol}' stroke-width='0.8'/></svg>`;
+                },
+                previewPantsSvg() {
+                    const t = (this.form.bawahan || '').toLowerCase();
+                    const isRok = t.includes('rok') || t.includes('skirt') || t.includes('adat') || t.includes('sarung');
+                    const isJeans = t.includes('jeans') || t.includes('denim');
+                    const isSport = t.includes('olahraga') || t.includes('training') || t.includes('jogger');
+                    const c = this.detectColor(t, isJeans ? '#2b5b84' : '#334155');
+                    if (isRok) {
+                        return `<svg viewBox='0 0 64 64' class='w-10 h-10'><path d='M21 14H43L50 53H14L21 14Z' fill='${c.fill}' stroke='#0f172a' stroke-width='1.8'/><rect x='20' y='13' width='24' height='5' rx='1' fill='${c.accent}' stroke='#0f172a' stroke-width='1.2'/></svg>`;
+                    }
+                    if (isSport) {
+                        return `<svg viewBox='0 0 64 64' class='w-10 h-10'><path d='M18 13H46L44 54H34L32 28L30 54H20L18 13Z' fill='${c.fill}' stroke='#0f172a' stroke-width='1.8'/><line x1='20.5' y1='18' x2='22' y2='53' stroke='#ffffff' stroke-width='2'/><line x1='43.5' y1='18' x2='42' y2='53' stroke='#ffffff' stroke-width='2'/></svg>`;
+                    }
+                    return `<svg viewBox='0 0 64 64' class='w-10 h-10'><path d='M18 13H46L44 54H34L32 28L30 54H20L18 13Z' fill='${c.fill}' stroke='#0f172a' stroke-width='1.8'/><path d='M18 13H46V18H18V13Z' fill='${c.accent}' stroke='#0f172a' stroke-width='1.2'/><rect x='29' y='14' width='6' height='3' rx='0.8' fill='#fbbf24' stroke='#0f172a' stroke-width='0.8'/></svg>`;
+                },
+                async submitForm() {
                     this.saving = true;
                     this.saveSuccessMsg = '';
                     this.saveErrorMsg = '';
@@ -564,12 +651,18 @@
                         formData.append('_token', '{{ csrf_token() }}');
                         formData.append('nama_hari', this.form.hari);
                         formData.append('hari_kode', this.form.hari_kode);
+                        formData.append('kategori', this.form.kategori || ((this.form.hari_kode >= 0 && this.form.hari_kode <= 6) ? 'harian' : 'khusus'));
                         formData.append('atasan', this.form.atasan);
                         formData.append('bawahan', this.form.bawahan);
-                        formData.append('deskripsi', this.form.deskripsi);
-                        formData.append('logo', this.form.logo);
+                        formData.append('deskripsi', this.form.deskripsi || '');
+                        formData.append('logo', this.form.logo || 'bps');
+                        formData.append('is_aktif', '1');
 
-                        const response = await fetch('{{ url('/admin/pakaian-dinas/update') }}/' + this.form.id, {
+                        const endpoint = this.form.id
+                            ? ('{{ url('/admin/pakaian-dinas/update') }}/' + this.form.id)
+                            : '{{ url('/admin/pakaian-dinas/store') }}';
+
+                        const response = await fetch(endpoint, {
                             method: 'POST',
                             headers: {
                                 'X-Requested-With': 'XMLHttpRequest',
@@ -681,6 +774,16 @@
                             <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 bg-white shadow-md border border-white/60 p-2 overflow-hidden transition-transform hover:scale-105" title="Bawahan: {{ $todayDc['bawahan'] }}">
                                 {!! \App\Support\DressCodeHelper::renderPantsSvg($todayDc, 'w-10 h-10 sm:w-11 sm:h-11') !!}
                             </div>
+                        </div>
+
+                        {{-- Label Teks Pakaian Hari Ini (langsung menampilkan atasan & bawahan yang disimpan termasuk kustom) --}}
+                        <div class="text-center px-2">
+                            <p class="text-xs sm:text-sm font-extrabold text-white leading-snug">
+                                {{ $todayDc['atasan'] }} <span class="text-blue-200 font-normal">&bull;</span> {{ $todayDc['bawahan'] }}
+                            </p>
+                            @if(!empty($todayDc['deskripsi']))
+                                <p class="text-[11px] text-blue-100/90 mt-0.5 leading-snug">{{ $todayDc['deskripsi'] }}</p>
+                            @endif
                         </div>
 
                         {{-- Special Condition Notes (Jarak pas & menyatu dengan ikon) --}}
@@ -973,7 +1076,10 @@
                                 
                                 {{-- Dropdown Pilihan Atasan --}}
                                 <div>
-                                    <select @change="if($event.target.value && $event.target.value !== 'custom') { 
+                                    <select @change="if($event.target.value === 'custom') {
+                                                form.atasan = '';
+                                                $nextTick(() => $refs.atasanCustomInput && $refs.atasanCustomInput.focus());
+                                            } else if($event.target.value) { 
                                                 form.atasan = $event.target.value; 
                                                 if($event.target.value.includes('KORPRI')) form.logo = 'korpri';
                                                 else if($event.target.value.includes('Olahraga')) form.logo = 'olahraga';
@@ -994,8 +1100,9 @@
                                 </div>
 
                                 <input type="text" 
+                                       x-ref="atasanCustomInput"
                                        x-model="form.atasan" 
-                                       placeholder="Ketik pakaian atasan (misal: Kemeja Navy, Batik Nusantara, dll)" 
+                                       placeholder="Ketik pakaian atasan (misal: Kemeja Merah, Kaos Hijau, Batik Biru, Jaket Hitam, dll)" 
                                        style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
                                        class="w-full text-xs font-bold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-500 transition" 
                                        required>
@@ -1035,7 +1142,12 @@
                                 
                                 {{-- Dropdown Pilihan Bawahan --}}
                                 <div>
-                                    <select @change="if($event.target.value && $event.target.value !== 'custom') { form.bawahan = $event.target.value; }"
+                                    <select @change="if($event.target.value === 'custom') {
+                                                form.bawahan = '';
+                                                $nextTick(() => $refs.bawahanCustomInput && $refs.bawahanCustomInput.focus());
+                                            } else if($event.target.value) {
+                                                form.bawahan = $event.target.value;
+                                            }"
                                             style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
                                             class="w-full text-xs font-bold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-amber-500 transition mb-2">
                                         <option value="">-- Rekomendasi Dropdown Pakaian Bawahan --</option>
@@ -1048,8 +1160,9 @@
                                 </div>
 
                                 <input type="text" 
+                                       x-ref="bawahanCustomInput"
                                        x-model="form.bawahan" 
-                                       placeholder="Contoh: Celana Hitam, Celana Cream / Khaki" 
+                                       placeholder="Contoh: Celana Hitam, Celana Jeans, Rok Navy, Celana Olahraga Abu, dll" 
                                        style="border: 1.5px solid #94a3b8 !important; background-color: #ffffff !important; color: #0f172a !important;"
                                        class="w-full text-xs font-bold rounded-xl p-2.5 sm:p-3 shadow-inner focus:outline-none focus:ring-2 focus:ring-amber-500 transition" 
                                        required>
@@ -1065,6 +1178,21 @@
                                     <button type="button" @click="form.bawahan = 'Celana Bebas Rapi'" 
                                             style="background-color: #f8fafc; color: #334155; border: 1px solid #cbd5e1;"
                                             class="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition hover:brightness-95 cursor-pointer">Celana Bebas Rapi</button>
+                                </div>
+                            </div>
+
+                            {{-- Pratinjau Otomatis Ikon Atasan & Bawahan dari Ketikan Kustom --}}
+                            <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="text-xs font-extrabold text-indigo-950">Pratinjau Ikon Otomatis</p>
+                                    <p class="text-[11px] text-indigo-800/90 mt-0.5 truncate">
+                                        Atasan: <strong x-text="form.atasan || '-'"></strong> &bull; Bawahan: <strong x-text="form.bawahan || '-'"></strong>
+                                    </p>
+                                    <p class="text-[10px] text-slate-500 mt-0.5">Ikon &amp; warna menyesuaikan ketikan Anda dan notifikasi akan terkirim ke seluruh pegawai saat disimpan.</p>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <div class="w-12 h-12 rounded-xl bg-white border border-indigo-200 flex items-center justify-center shadow-2xs" title="Preview Atasan" x-html="previewShirtSvg()"></div>
+                                    <div class="w-12 h-12 rounded-xl bg-white border border-indigo-200 flex items-center justify-center shadow-2xs" title="Preview Bawahan" x-html="previewPantsSvg()"></div>
                                 </div>
                             </div>
 
@@ -2966,7 +3094,9 @@
                         $rawS2 = collect($petugasHariIni['pst'] ?? [])->filter(fn($p) => ($p->sesi ?? 1) == 2)->values();
                         $pstSesi1 = $sortPstOfficers($rawS1);
                         $pstSesi2 = $sortPstOfficers($rawS2);
-                        $ppidOfficer = collect($petugasHariIni['ppid'] ?? [])->first();
+                        $ppidAll = collect($petugasHariIni['ppid'] ?? []);
+                        $ppidSesi1 = $ppidAll->first(fn($p) => (int)($p->sesi ?? 1) === 1);
+                        $ppidSesi2 = $ppidAll->first(fn($p) => (int)($p->sesi ?? 1) === 2);
                         $authUser = \App\Support\SsoAuth::user();
                         $authUid = $authUser ? (int)$authUser->id : 0;
                         $authNip = $authUser ? trim((string)($authUser->niplama ?? '')) : '';
@@ -3110,32 +3240,40 @@
                             </div>
                         </div>
 
-                        {{-- PPID di Bagian Bawah Kolom 1 (Sesuai Sketsa Gambar 2) --}}
+                        {{-- PPID Sesi 1 di Bagian Bawah Kolom 1 (1 Orang Pagi) --}}
                         <div class="border-t border-indigo-100" style="margin-top: 1.25rem; padding-top: 1rem;">
                             <div class="flex items-center justify-between" style="margin-bottom: 0.75rem;">
-                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">Petugas PPID</span>
-                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold bg-indigo-100 text-indigo-700">Resepsionis</span>
+                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">Petugas PPID (Sesi 1)</span>
+                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold bg-indigo-100 text-indigo-700">1 Petugas</span>
                             </div>
-                            @if($ppidOfficer)
+                            @if($ppidSesi1)
                                 @php
-                                    $uPpid = $ppidOfficer->petugas_bertugas ?? $ppidOfficer->user ?? null;
-                                    $stPpid = $ppidOfficer->status_ketersediaan ?? 'Bertugas';
-                                    $nowWitaHour = (int) \Carbon\Carbon::now('Asia/Makassar')->format('H');
-                                    $isPpidActiveNow = ($nowWitaHour >= 8 && $nowWitaHour < 16);
+                                    $uPpid1 = $ppidSesi1->petugas_bertugas ?? $ppidSesi1->user ?? null;
+                                    $stPpid1 = $ppidSesi1->status_ketersediaan ?? 'Bertugas';
+                                    $namaPpid1 = !empty($ppidSesi1->pengganti_nama)
+                                        ? $ppidSesi1->pengganti_nama
+                                        : ($uPpid1->nama_lengkap ?? ($ppidSesi1->nama ?? 'Petugas PPID'));
+                                    $asalPpid1 = $uPpid1->nama_lengkap ?? ($ppidSesi1->nama ?? '');
                                 @endphp
                                 <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between gap-2.5">
                                     <div class="min-w-0">
-                                        <p class="text-xs font-black text-indigo-950 truncate">{{ $uPpid->nama_lengkap ?? ($ppidOfficer->nama ?? 'Petugas PPID') }}</p>
-                                        <p class="text-[10px] text-indigo-700/80 truncate mt-0.5">Layanan Informasi Publik (08:00–16:00)</p>
+                                        <p class="text-xs font-black text-indigo-950 truncate">{{ $namaPpid1 }}</p>
+                                        @if(!empty($ppidSesi1->pengganti_nama))
+                                            <p class="text-[10px] font-bold text-amber-800 truncate mt-0.5">Menggantikan: {{ $asalPpid1 }}</p>
+                                        @else
+                                            <p class="text-[10px] text-indigo-700/80 truncate mt-0.5">
+                                                Layanan Informasi Publik &bull; {{ \Carbon\Carbon::now('Asia/Makassar')->isFriday() ? '08:00–11:30' : '08:00–12:00' }} WITA
+                                            </p>
+                                        @endif
                                     </div>
                                     <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border shrink-0"
-                                          style="{{ $isPpidActiveNow ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;' }}">
-                                        {{ ucfirst($stPpid) }}
+                                          :style="isS1Active ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;'">
+                                        {{ ucfirst($stPpid1) }}
                                     </span>
                                 </div>
                             @else
                                 <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-400 italic text-center">
-                                    Jadwal PPID mengikuti jam kantor.
+                                    Tidak ada jadwal PPID Sesi 1 hari ini.
                                 </div>
                             @endif
                         </div>
@@ -3277,10 +3415,40 @@
                             </div>
                         </div>
 
-                        <div class="border-t border-slate-100" style="margin-top: 1.25rem; padding-top: 1rem;">
-                            <p class="text-[10px] text-slate-500 leading-relaxed bg-slate-50 rounded-xl px-2.5 py-2 border border-slate-200/70">
-                                <strong class="text-slate-700">Info Penggantian:</strong> Jika berhalangan, klik <em>Cari Pengganti</em> — notifikasi otomatis terkirim ke rekan se-kategori (siapa cepat dia dapat).
-                            </p>
+                        {{-- PPID Sesi 2 di Bagian Bawah Kolom 2 (1 Orang Siang) --}}
+                        <div class="border-t border-indigo-100" style="margin-top: 1.25rem; padding-top: 1rem;">
+                            <div class="flex items-center justify-between" style="margin-bottom: 0.75rem;">
+                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">Petugas PPID (Sesi 2)</span>
+                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold bg-indigo-100 text-indigo-700">1 Petugas</span>
+                            </div>
+                            @if($ppidSesi2)
+                                @php
+                                    $uPpid2 = $ppidSesi2->petugas_bertugas ?? $ppidSesi2->user ?? null;
+                                    $stPpid2 = $ppidSesi2->status_ketersediaan ?? 'Bertugas';
+                                    $namaPpid2 = !empty($ppidSesi2->pengganti_nama)
+                                        ? $ppidSesi2->pengganti_nama
+                                        : ($uPpid2->nama_lengkap ?? ($ppidSesi2->nama ?? 'Petugas PPID'));
+                                    $asalPpid2 = $uPpid2->nama_lengkap ?? ($ppidSesi2->nama ?? '');
+                                @endphp
+                                <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between gap-2.5">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-black text-indigo-950 truncate">{{ $namaPpid2 }}</p>
+                                        @if(!empty($ppidSesi2->pengganti_nama))
+                                            <p class="text-[10px] font-bold text-amber-800 truncate mt-0.5">Menggantikan: {{ $asalPpid2 }}</p>
+                                        @else
+                                            <p class="text-[10px] text-indigo-700/80 truncate mt-0.5">Layanan Informasi Publik &bull; 13:00–15:30 WITA</p>
+                                        @endif
+                                    </div>
+                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border shrink-0"
+                                          :style="isS2Active ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;'">
+                                        {{ ucfirst($stPpid2) }}
+                                    </span>
+                                </div>
+                            @else
+                                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-400 italic text-center">
+                                    Tidak ada jadwal PPID Sesi 2 hari ini.
+                                </div>
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -3364,16 +3532,18 @@
                                                     @endif
                                                 </span>
                                                 <div class="flex items-center gap-1">
-                                                    @if(!$hasMasuk)
-                                                        <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
-                                                                class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
-                                                            Absen Masuk
-                                                        </button>
-                                                    @elseif(!$hasPulang)
-                                                        <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
-                                                                class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
-                                                            Absen Pulang
-                                                        </button>
+                                                    @if($canAbsenSatpam ?? false)
+                                                        @if(!$hasMasuk)
+                                                            <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
+                                                                    class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
+                                                                Absen Masuk
+                                                            </button>
+                                                        @elseif(!$hasPulang)
+                                                            <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
+                                                                    class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
+                                                                Absen Pulang
+                                                            </button>
+                                                        @endif
                                                     @endif
                                                 </div>
                                             </div>
@@ -3426,16 +3596,18 @@
                                                     @endif
                                                 </span>
                                                 <div class="flex items-center gap-1">
-                                                    @if(!$hasMasuk)
-                                                        <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
-                                                                class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
-                                                            Absen Masuk
-                                                        </button>
-                                                    @elseif(!$hasPulang)
-                                                        <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
-                                                                class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
-                                                            Absen Pulang
-                                                        </button>
+                                                    @if($canAbsenSatpam ?? false)
+                                                        @if(!$hasMasuk)
+                                                            <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
+                                                                    class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
+                                                                Absen Masuk
+                                                            </button>
+                                                        @elseif(!$hasPulang)
+                                                            <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
+                                                                    class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
+                                                                Absen Pulang
+                                                            </button>
+                                                        @endif
                                                     @endif
                                                 </div>
                                             </div>
@@ -3494,7 +3666,7 @@
                                     <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-teal-100 text-teal-900 border border-teal-200">
                                         {{ $csItem->area_tugas ?? 'Area Gedung' }}
                                     </span>
-                                    @if(!empty($csItem->id))
+                                    @if(!empty($csItem->id) && ($canAbsenSatpam ?? false))
                                         <button type="button"
                                                 onclick="window.openCsGantiModal({{ (int)$csItem->id }}, '{{ addslashes($csItem->area_tugas ?? 'Area') }}', '{{ addslashes($csItem->nama ?? '') }}')"
                                                 class="text-[10px] font-bold text-slate-500 hover:text-teal-700 hover:underline cursor-pointer"
@@ -4031,6 +4203,10 @@ window.laporBerhalanganPst = async function(jadwalId, namaPetugas) {
 };
 
 window.absenSatpam = async function(jadwalId, tipe, namaSatpam) {
+    if (!@json((bool)($canAbsenSatpam ?? false))) {
+        Swal.fire({ icon: 'warning', title: 'Akses Dibatasi', text: 'Hanya Super Admin, Admin Satpam, atau Admin CS yang dapat melakukan absensi Satpam.' });
+        return;
+    }
     const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
     const label = tipe === 'masuk' ? 'Absen Masuk Shift' : 'Absen Pulang Shift';
     const res = await Swal.fire({

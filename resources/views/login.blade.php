@@ -25,6 +25,175 @@
     
     <style>
         body { font-family: 'Inter', sans-serif; }
+
+        /* Animasi melayang lembut untuk Logo SIKEREN */
+        @keyframes sikerenFloat {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+
+        @keyframes sikerenOrbDrift {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(12px, -14px) scale(1.08); }
+        }
+
+        @keyframes sikerenPulseRing {
+            0% { transform: scale(0.75); opacity: 0.7; }
+            100% { transform: scale(1.55); opacity: 0; }
+        }
+
+        .sikeren-stage {
+            perspective: 950px;
+            overflow: hidden;
+        }
+
+        .sikeren-spotlight {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.45s ease;
+            background: radial-gradient(
+                320px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+                rgba(52, 211, 153, 0.28),
+                rgba(56, 189, 248, 0.16) 40%,
+                transparent 72%
+            );
+        }
+
+        .sikeren-stage.is-hovering .sikeren-spotlight {
+            opacity: 1;
+        }
+
+        .sikeren-float-wrap {
+            animation: sikerenFloat 4.6s ease-in-out infinite;
+            transform-style: preserve-3d;
+            will-change: transform;
+        }
+
+        .sikeren-stage.is-hovering .sikeren-float-wrap {
+            animation-play-state: paused;
+        }
+
+        .sikeren-logo-card {
+            position: relative;
+            display: inline-block;
+            transform-style: preserve-3d;
+            will-change: transform, filter;
+            cursor: pointer;
+            user-select: none;
+            transition: filter 0.35s ease;
+            filter: drop-shadow(0 16px 24px rgba(15, 23, 42, 0.28));
+        }
+
+        .sikeren-stage.is-hovering .sikeren-logo-card {
+            filter: drop-shadow(0 24px 34px rgba(15, 23, 42, 0.36)) drop-shadow(0 0 22px rgba(45, 212, 191, 0.42));
+        }
+
+        .sikeren-logo-card.is-clicked {
+            transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.25s ease;
+        }
+
+        /* Kilau cahaya yang dimasking persis mengikuti bentuk huruf logo SIKEREN */
+        .sikeren-logo-shine {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            -webkit-mask-size: contain;
+            mask-size: contain;
+            -webkit-mask-repeat: no-repeat;
+            mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            mask-position: center;
+            opacity: 0;
+            transition: opacity 0.35s ease;
+            overflow: hidden;
+        }
+
+        .sikeren-stage.is-hovering .sikeren-logo-shine {
+            opacity: 1;
+        }
+
+        .sikeren-logo-shine::before {
+            content: '';
+            position: absolute;
+            inset: -30%;
+            background: radial-gradient(
+                180px circle at var(--glare-x, 50%) var(--glare-y, 50%),
+                rgba(255, 255, 255, 0.72) 0%,
+                rgba(167, 243, 208, 0.38) 38%,
+                transparent 70%
+            );
+            mix-blend-mode: overlay;
+        }
+
+        .sikeren-logo-shine::after {
+            content: '';
+            position: absolute;
+            top: -20%;
+            left: -130%;
+            width: 70%;
+            height: 140%;
+            transform: skewX(-24deg);
+            background: linear-gradient(
+                90deg,
+                transparent 0%,
+                rgba(255, 255, 255, 0.12) 25%,
+                rgba(255, 255, 255, 0.78) 50%,
+                rgba(255, 255, 255, 0.12) 75%,
+                transparent 100%
+            );
+            transition: left 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .sikeren-stage.is-hovering .sikeren-logo-shine::after {
+            left: 165%;
+        }
+
+        /* Aura pendaran lembut di belakang logo */
+        .sikeren-aura {
+            position: absolute;
+            width: 280px;
+            height: 140px;
+            border-radius: 9999px;
+            background: radial-gradient(circle, rgba(45, 212, 191, 0.36) 0%, rgba(56, 189, 248, 0.18) 55%, transparent 75%);
+            filter: blur(26px);
+            pointer-events: none;
+            transition: transform 0.5s ease, opacity 0.4s ease;
+            opacity: 0.55;
+            animation: sikerenOrbDrift 7s ease-in-out infinite;
+        }
+
+        .sikeren-stage.is-hovering .sikeren-aura {
+            opacity: 0.95;
+            transform: scale(1.22);
+        }
+
+        .sikeren-click-ring {
+            position: absolute;
+            width: 180px;
+            height: 180px;
+            border-radius: 9999px;
+            border: 2px solid rgba(167, 243, 208, 0.65);
+            pointer-events: none;
+            animation: sikerenPulseRing 0.7s ease-out forwards;
+        }
+
+        /* Hover halus juga untuk logo kecil di sisi kiri (mobile & desktop) */
+        .sikeren-mini-logo {
+            transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.35s ease;
+        }
+        .sikeren-mini-logo:hover {
+            transform: translateY(-4px) scale(1.08) rotate(-3deg);
+            filter: drop-shadow(0 10px 18px rgba(37, 99, 235, 0.32));
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .sikeren-float-wrap,
+            .sikeren-aura {
+                animation: none !important;
+            }
+        }
     </style>
 </head>
 <body class="bg-gray-50 flex items-center justify-center min-h-screen">
@@ -35,7 +204,7 @@
         <div class="w-full md:w-1/2 p-8 md:p-12 flex flex-col justify-center">
             
             <div class="text-center mb-8">
-                <img src="{{ asset('assets/img/logo-sikeren-square.png') }}" alt="Sikeren Logo" class="w-20 h-20 mx-auto mb-4 drop-shadow-md">
+                <img src="{{ asset('assets/img/logo-sikeren-square.png') }}" alt="Sikeren Logo" class="sikeren-mini-logo w-20 h-20 mx-auto mb-4 drop-shadow-md cursor-pointer">
                 <h2 class="text-3xl font-bold text-gray-800">Sikeren</h2>
                 <p class="text-gray-500 mt-2 font-medium">Sistem Kegiatan Terencana</p>
             </div>
@@ -190,16 +359,28 @@
             <!-- Quick Testing Account Shortcuts -->
         </div>
 
-        <!-- Right Side: Graphic/Image -->
-        <div class="hidden md:block md:w-1/2 relative bg-blue-600 bg-gradient-to-br from-blue-700 to-blue-500">
+        <!-- Right Side: Graphic/Image (Interactive 3D Tilt + Shimmer + Float) -->
+        <div id="sikerenLogoStage" class="sikeren-stage hidden md:block md:w-1/2 relative bg-blue-600 bg-gradient-to-br from-blue-700 via-blue-600 to-blue-500">
             <!-- Decorative Elements -->
             <div class="absolute inset-0 bg-opacity-20 bg-pattern" style="background-image: url('data:image/svg+xml,%3Csvg width=\'20\' height=\'20\' viewBox=\'0 0 20 20\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'%23ffffff\' fill-opacity=\'0.1\' fill-rule=\'evenodd\'%3E%3Ccircle cx=\'3\' cy=\'3\' r=\'3\'/%3E%3Ccircle cx=\'13\' cy=\'13\' r=\'3\'/%3E%3C/g%3E%3C/svg%3E');"></div>
+
+            <!-- Spotlight cahaya mengikuti kursor -->
+            <div class="sikeren-spotlight"></div>
             
             <div class="absolute inset-0 flex items-center justify-center p-12">
-                <img src="{{ asset('assets/img/logo-sikeren.png') }}" alt="Logo Panjang" class="w-full max-w-sm drop-shadow-xl opacity-90 transition-transform duration-500 hover:scale-105">
+                <!-- Pendaran glow lembut di belakang logo -->
+                <div class="sikeren-aura"></div>
+
+                <!-- Wrapper melayang + 3D tilt -->
+                <div class="sikeren-float-wrap w-full max-w-sm flex items-center justify-center">
+                    <div id="sikerenLogoCard" class="sikeren-logo-card w-full" title="SIKEREN — Sistem Kegiatan Terencana">
+                        <img src="{{ asset('assets/img/logo-sikeren.png') }}" alt="Logo SIKEREN" class="w-full h-auto block select-none pointer-events-none" draggable="false">
+                        <div class="sikeren-logo-shine" style="-webkit-mask-image: url('{{ asset('assets/img/logo-sikeren.png') }}'); mask-image: url('{{ asset('assets/img/logo-sikeren.png') }}');"></div>
+                    </div>
+                </div>
             </div>
             
-            <div class="absolute bottom-0 left-0 right-0 p-8 text-center">
+            <div class="absolute bottom-0 left-0 right-0 p-8 text-center pointer-events-none">
                 <p class="text-white text-sm font-medium opacity-80">&copy; {{ date('Y') }} BPS Provinsi Sulawesi Tenggara</p>
             </div>
         </div>
@@ -299,6 +480,115 @@
                 }
             });
         }
+
+        // Animasi Interaktif Logo SIKEREN (3D Tilt + Kilau Cahaya + Melayang + Klik Ripple)
+        (function initSikerenLogo3D() {
+            const stage = document.getElementById('sikerenLogoStage');
+            const card = document.getElementById('sikerenLogoCard');
+            if (!stage || !card) return;
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+            let targetRx = 0, targetRy = 0, targetTx = 0, targetTy = 0, targetScale = 1;
+            let curRx = 0, curRy = 0, curTx = 0, curTy = 0, curScale = 1;
+            let rafId = null;
+
+            function animate() {
+                const ease = 0.12;
+                curRx += (targetRx - curRx) * ease;
+                curRy += (targetRy - curRy) * ease;
+                curTx += (targetTx - curTx) * ease;
+                curTy += (targetTy - curTy) * ease;
+                curScale += (targetScale - curScale) * ease;
+
+                card.style.transform = `rotateX(${curRx.toFixed(2)}deg) rotateY(${curRy.toFixed(2)}deg) translate3d(${curTx.toFixed(2)}px, ${curTy.toFixed(2)}px, 0) scale(${curScale.toFixed(3)})`;
+
+                const stillMoving =
+                    Math.abs(targetRx - curRx) > 0.02 ||
+                    Math.abs(targetRy - curRy) > 0.02 ||
+                    Math.abs(targetTx - curTx) > 0.02 ||
+                    Math.abs(targetTy - curTy) > 0.02 ||
+                    Math.abs(targetScale - curScale) > 0.001;
+
+                if (stillMoving) {
+                    rafId = requestAnimationFrame(animate);
+                } else {
+                    rafId = null;
+                    if (targetScale === 1 && targetRx === 0 && targetRy === 0) {
+                        card.style.transform = '';
+                    }
+                }
+            }
+
+            function scheduleFrame() {
+                if (!rafId) rafId = requestAnimationFrame(animate);
+            }
+
+            stage.addEventListener('mouseenter', function () {
+                stage.classList.add('is-hovering');
+                targetScale = 1.07;
+                scheduleFrame();
+            });
+
+            stage.addEventListener('mousemove', function (e) {
+                const stageRect = stage.getBoundingClientRect();
+                const cardRect = card.getBoundingClientRect();
+
+                // Posisi spotlight relatif ke panel kanan
+                const sx = ((e.clientX - stageRect.left) / stageRect.width) * 100;
+                const sy = ((e.clientY - stageRect.top) / stageRect.height) * 100;
+                stage.style.setProperty('--spot-x', sx.toFixed(1) + '%');
+                stage.style.setProperty('--spot-y', sy.toFixed(1) + '%');
+
+                // Posisi kilau relatif ke logo
+                const gx = Math.max(0, Math.min(100, ((e.clientX - cardRect.left) / cardRect.width) * 100));
+                const gy = Math.max(0, Math.min(100, ((e.clientY - cardRect.top) / cardRect.height) * 100));
+                card.style.setProperty('--glare-x', gx.toFixed(1) + '%');
+                card.style.setProperty('--glare-y', gy.toFixed(1) + '%');
+
+                // Hitung sudut kemiringan 3D & gerak magnetik halus (-1 .. +1)
+                const nx = ((e.clientX - stageRect.left) / stageRect.width - 0.5) * 2;
+                const ny = ((e.clientY - stageRect.top) / stageRect.height - 0.5) * 2;
+
+                targetRy = nx * 16;   // miring kiri-kanan hingga 16 deg
+                targetRx = -ny * 14;  // miring atas-bawah hingga 14 deg
+                targetTx = nx * 10;   // sedikit tertarik mengikuti kursor
+                targetTy = ny * 8;
+                targetScale = 1.07;
+                scheduleFrame();
+            });
+
+            stage.addEventListener('mouseleave', function () {
+                stage.classList.remove('is-hovering');
+                targetRx = 0;
+                targetRy = 0;
+                targetTx = 0;
+                targetTy = 0;
+                targetScale = 1;
+                scheduleFrame();
+            });
+
+            // Efek klik memantul halus + cincin kilau
+            card.addEventListener('click', function () {
+                targetScale = 0.96;
+                scheduleFrame();
+                setTimeout(() => {
+                    targetScale = stage.classList.contains('is-hovering') ? 1.11 : 1.04;
+                    scheduleFrame();
+                    setTimeout(() => {
+                        targetScale = stage.classList.contains('is-hovering') ? 1.07 : 1;
+                        scheduleFrame();
+                    }, 180);
+                }, 110);
+
+                const ring = document.createElement('span');
+                ring.className = 'sikeren-click-ring';
+                const wrap = card.parentElement;
+                if (wrap) {
+                    wrap.appendChild(ring);
+                    setTimeout(() => ring.remove(), 750);
+                }
+            });
+        })();
 
         // Cegah CSRF 419 Page Expired akibat Browser Cache / Tombol Back setelah logout
         window.addEventListener('pageshow', function (event) {

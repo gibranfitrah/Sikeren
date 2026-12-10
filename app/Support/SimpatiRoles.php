@@ -313,6 +313,17 @@ class SimpatiRoles
         return self::isSuperAdmin($user) || self::hasRole($user, 'admin_zoom');
     }
 
+    /** Absensi Satpam (Absen Masuk / Pulang): khusus Super Admin, Admin Satpam, atau Admin CS. */
+    public static function canAbsenSatpam(?User $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        return self::isSuperAdmin($user)
+            || self::canManageGrup($user, 'satpam')
+            || self::canManageGrup($user, 'cs');
+    }
+
     /** Pengelolaan role admin hanya untuk Super Admin / Administrator sistem. */
     public static function canManageAdmins(User $user): bool
     {

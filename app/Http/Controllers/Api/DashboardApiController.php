@@ -305,6 +305,9 @@ class DashboardApiController extends Controller
         $ppidItems = [];
 
         if (Schema::hasTable('jadwal_layanans')) {
+            if (class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::syncPpidDate($today);
+            }
             $petugasList = JadwalLayanan::with('user')
                 ->where('tanggal', $today)
                 ->orderBy('sesi', 'asc')
