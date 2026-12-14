@@ -132,7 +132,9 @@ class AuthController extends Controller
             )
             ->first();
 
-        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
+            ? \App\Support\SimpatiRoles::isSuperAdmin($user)
+            : (method_exists($user, 'isAdmin') ? $user->isAdmin() : false);
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
         $isKepalaBps = method_exists($user, 'isKepalaBps') ? $user->isKepalaBps() : false;
         $isMadya = method_exists($user, 'isPegawaiMadya') ? $user->isPegawaiMadya() : false;
@@ -209,7 +211,9 @@ class AuthController extends Controller
             )
             ->first();
 
-        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
+            ? \App\Support\SimpatiRoles::isSuperAdmin($user)
+            : (method_exists($user, 'isAdmin') ? $user->isAdmin() : false);
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
         $isKepalaBps = method_exists($user, 'isKepalaBps') ? $user->isKepalaBps() : false;
         $isMadya = method_exists($user, 'isPegawaiMadya') ? $user->isPegawaiMadya() : false;

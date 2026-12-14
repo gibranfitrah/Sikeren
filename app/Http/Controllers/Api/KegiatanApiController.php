@@ -46,7 +46,9 @@ class KegiatanApiController extends Controller
         $nip = $user->niplama ?? '';
         $nama = $user->nama_lengkap ?? '';
         $username = $user->username ?? '';
-        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
+            ? \App\Support\SimpatiRoles::isSuperAdmin($user)
+            : (method_exists($user, 'isAdmin') ? $user->isAdmin() : false);
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
 
         $taskIdsFromPenugasan = DB::table('penugasans')

@@ -81,7 +81,9 @@ class DashboardApiController extends Controller
         $nama = $user->nama_lengkap ?? '';
         $username = $user->username ?? '';
 
-        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
+            ? \App\Support\SimpatiRoles::isSuperAdmin($user)
+            : (method_exists($user, 'isAdmin') ? $user->isAdmin() : false);
         $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
         $isKepalaBps = method_exists($user, 'isKepalaBps') ? $user->isKepalaBps() : false;
@@ -378,7 +380,9 @@ class DashboardApiController extends Controller
                 $jamSelesai = substr($p->jam_selesai ?: ($p->grup === 'satpam' ? ($p->sesi == 2 ? '08:00' : '20:00') : ($p->sesi == 2 ? '15:30' : '12:00')), 0, 5);
                 $sesiLabel = $p->grup === 'satpam'
                     ? (($p->sesi == 2) ? 'Shift 2 (20:00 - 08:00 WITA)' : 'Shift 1 (08:00 - 20:00 WITA)')
-                    : ($p->grup === 'pst' ? "Sesi {$p->sesi} ({$jamMulai} - {$jamSelesai} WITA)" : ($areaTugas !== '' ? "Standby {$areaTugas}" : "{$jamMulai} - {$jamSelesai} WITA"));
+                    : (($p->grup === 'pst' || $p->grup === 'ppid')
+                        ? "Sesi {$p->sesi} ({$jamMulai} - {$jamSelesai} WITA)"
+                        : ($areaTugas !== '' ? "Standby {$areaTugas}" : "{$jamMulai} - {$jamSelesai} WITA"));
 
                 $absenMasuk = !empty($p->absen_masuk_at) ? Carbon::parse($p->absen_masuk_at)->format('H:i') : null;
                 $absenPulang = !empty($p->absen_pulang_at) ? Carbon::parse($p->absen_pulang_at)->format('H:i') : null;
@@ -412,6 +416,20 @@ class DashboardApiController extends Controller
                 } elseif ($p->grup === 'pst') {
                     $pstItems[] = $item;
                 }
+            }
+            // Urutkan & deduplikasi PPID per sesi (maksimal 1 petugas Sesi 1 + 1 petugas Sesi 2 persis DashboardController)
+            if (!empty($ppidItems)) {
+                usort($ppidItems, fn($a, $b) => ((int)($a['sesi'] ?? 1)) <=> ((int)($b['sesi'] ?? 1)));
+                $seenPpidSesi = [];
+                $uniquePpid = [];
+                foreach ($ppidItems as $pi) {
+                    $sKey = (int)($pi['sesi'] ?? 1);
+                    if (!isset($seenPpidSesi[$sKey])) {
+                        $seenPpidSesi[$sKey] = true;
+                        $uniquePpid[] = $pi;
+                    }
+                }
+                $ppidItems = $uniquePpid;
             }
         }
 
