@@ -77,9 +77,11 @@ class DashboardApiController extends Controller
         $today = Carbon::now($timezone)->format('Y-m-d');
         $currentTime = Carbon::now($timezone)->format('H:i:s');
 
-        $nip = $user->niplama ?? '';
-        $nama = $user->nama_lengkap ?? '';
-        $username = $user->username ?? '';
+        $nip = trim((string)($user->niplama ?? ''));
+        $nipbaru = trim((string)($user->nipbaru ?? ''));
+        $nama = trim((string)($user->nama_lengkap ?? ''));
+        $cleanName = trim(explode(',', $nama)[0]);
+        $username = trim((string)($user->username ?? ''));
 
         $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
             ? \App\Support\SimpatiRoles::isSuperAdmin($user)
@@ -116,13 +118,19 @@ class DashboardApiController extends Controller
             return $query;
         };
 
-        // Task IDs dari penugasan personal user (persis DashboardController.php baris 30-53)
-        $taskIdsFromPenugasan = penugasan::where(function ($q) use ($nip, $nama) {
-                if (!empty($nip)) {
+        // Task IDs dari penugasan personal user + sub_kegiatans (mendukung nama dengan/tanpa gelar & NIP lama/baru)
+        $taskIdsFromPenugasan = penugasan::where(function ($q) use ($nip, $nipbaru, $nama, $cleanName) {
+                if (!empty($nip) && $nip !== '-') {
                     $q->where('niplama', $nip)->orWhere('peserta', $nip);
+                }
+                if (!empty($nipbaru) && $nipbaru !== '-') {
+                    $q->orWhere('niplama', $nipbaru)->orWhere('peserta', $nipbaru);
                 }
                 if (!empty($nama)) {
                     $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
+                }
+                if (!empty($cleanName) && $cleanName !== $nama) {
+                    $q->orWhere('peserta', 'LIKE', '%' . $cleanName . '%');
                 }
             })
             ->pluck('id_kegiatan')
@@ -130,10 +138,35 @@ class DashboardApiController extends Controller
             ->unique()
             ->toArray();
 
-        $userTaskQuery = function () use ($nip, $nama, $username, $taskIdsFromPenugasan) {
-            return Task::where(function ($q) use ($nip, $nama, $username, $taskIdsFromPenugasan) {
-                if (!empty($nip)) {
+        $taskIdsFromSub = Schema::hasTable('sub_kegiatans')
+            ? SubKegiatan::where(function ($q) use ($nama, $cleanName, $username, $nip, $nipbaru) {
+                if (!empty($nama)) {
+                    $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
+                }
+                if (!empty($cleanName) && $cleanName !== $nama) {
+                    $q->orWhere('pj', 'LIKE', '%' . $cleanName . '%')->orWhere('anggota', 'LIKE', '%' . $cleanName . '%');
+                }
+                if (!empty($username)) {
+                    $q->orWhere('pj', $username)->orWhere('anggota', 'LIKE', '%' . $username . '%');
+                }
+                if (!empty($nip) && $nip !== '-') {
+                    $q->orWhere('anggota', 'LIKE', '%' . $nip . '%');
+                }
+                if (!empty($nipbaru) && $nipbaru !== '-') {
+                    $q->orWhere('anggota', 'LIKE', '%' . $nipbaru . '%');
+                }
+            })->pluck('task_id')->filter()->unique()->toArray()
+            : [];
+
+        $combinedTaskIds = array_unique(array_merge($taskIdsFromPenugasan, $taskIdsFromSub));
+
+        $userTaskQuery = function () use ($nip, $nipbaru, $nama, $cleanName, $username, $combinedTaskIds) {
+            return Task::where(function ($q) use ($nip, $nipbaru, $nama, $cleanName, $username, $combinedTaskIds) {
+                if (!empty($nip) && $nip !== '-') {
                     $q->where('owners', 'LIKE', '%' . $nip . '%');
+                }
+                if (!empty($nipbaru) && $nipbaru !== '-') {
+                    $q->orWhere('owners', 'LIKE', '%' . $nipbaru . '%');
                 }
                 if (!empty($nama)) {
                     $q->orWhere('owners', 'LIKE', '%' . $nama . '%')
@@ -142,11 +175,18 @@ class DashboardApiController extends Controller
                       ->orWhere('tim_dokumentasi', 'LIKE', '%' . $nama . '%')
                       ->orWhere('penanggung_jawab', 'LIKE', '%' . $nama . '%');
                 }
+                if (!empty($cleanName) && $cleanName !== $nama) {
+                    $q->orWhere('owners', 'LIKE', '%' . $cleanName . '%')
+                      ->orWhere('pemimpin', 'LIKE', '%' . $cleanName . '%')
+                      ->orWhere('notulis', 'LIKE', '%' . $cleanName . '%')
+                      ->orWhere('tim_dokumentasi', 'LIKE', '%' . $cleanName . '%')
+                      ->orWhere('penanggung_jawab', 'LIKE', '%' . $cleanName . '%');
+                }
                 if (!empty($username)) {
                     $q->orWhere('penanggung_jawab', $username);
                 }
-                if (!empty($taskIdsFromPenugasan)) {
-                    $q->orWhereIn('id', $taskIdsFromPenugasan);
+                if (!empty($combinedTaskIds)) {
+                    $q->orWhereIn('id', $combinedTaskIds);
                 }
             });
         };

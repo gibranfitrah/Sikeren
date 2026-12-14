@@ -38,26 +38,40 @@ class KegiatanApiController extends Controller
             return response()->json(['success' => false, 'message' => 'User not found'], 401);
         }
 
-        $today = Carbon::now('Asia/Singapore')->format('Y-m-d');
+        $timezone = config('app.timezone', 'Asia/Makassar');
+        $today = Carbon::now($timezone)->format('Y-m-d');
         $search = $request->input('search');
-        $type = $request->input('type'); // 'all', 'today', 'upcoming', 'rapat', 'kegiatan'
+        $type = $request->input('type'); // 'all', 'today', 'upcoming', 'rapat', 'kegiatan', 'history'
         $scope = $request->input('scope', 'auto'); // 'my', 'office', 'auto'
 
-        $nip = $user->niplama ?? '';
-        $nama = $user->nama_lengkap ?? '';
-        $username = $user->username ?? '';
+        // Sinkronisasi status kegiatan yang sudah melewati tanggal menjadi 'Selesai' (persis Website)
+        if (method_exists(Task::class, 'updateExpiredKegiatanStatus')) {
+            Task::updateExpiredKegiatanStatus();
+        }
+
+        $nip = trim((string)($user->niplama ?? ''));
+        $nipbaru = trim((string)($user->nipbaru ?? ''));
+        $nama = trim((string)($user->nama_lengkap ?? ''));
+        $cleanName = trim(explode(',', $nama)[0]);
+        $username = trim((string)($user->username ?? ''));
         $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
             ? \App\Support\SimpatiRoles::isSuperAdmin($user)
             : (method_exists($user, 'isAdmin') ? $user->isAdmin() : false);
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
 
         $taskIdsFromPenugasan = DB::table('penugasans')
-            ->where(function ($q) use ($nip, $nama) {
-                if (!empty($nip)) {
+            ->where(function ($q) use ($nip, $nipbaru, $nama, $cleanName) {
+                if (!empty($nip) && $nip !== '-') {
                     $q->where('niplama', $nip)->orWhere('peserta', $nip);
+                }
+                if (!empty($nipbaru) && $nipbaru !== '-') {
+                    $q->orWhere('niplama', $nipbaru)->orWhere('peserta', $nipbaru);
                 }
                 if (!empty($nama)) {
                     $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
+                }
+                if (!empty($cleanName) && $cleanName !== $nama) {
+                    $q->orWhere('peserta', 'LIKE', '%' . $cleanName . '%');
                 }
             })
             ->pluck('id_kegiatan')
@@ -67,15 +81,21 @@ class KegiatanApiController extends Controller
 
         $taskIdsFromSub = DB::getSchemaBuilder()->hasTable('sub_kegiatans')
             ? DB::table('sub_kegiatans')
-                ->where(function ($q) use ($nama, $username, $nip) {
+                ->where(function ($q) use ($nama, $cleanName, $username, $nip, $nipbaru) {
                     if (!empty($nama)) {
                         $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
+                    }
+                    if (!empty($cleanName) && $cleanName !== $nama) {
+                        $q->orWhere('pj', 'LIKE', '%' . $cleanName . '%')->orWhere('anggota', 'LIKE', '%' . $cleanName . '%');
                     }
                     if (!empty($username)) {
                         $q->orWhere('pj', $username)->orWhere('anggota', 'LIKE', '%' . $username . '%');
                     }
-                    if (!empty($nip)) {
+                    if (!empty($nip) && $nip !== '-') {
                         $q->orWhere('anggota', 'LIKE', '%' . $nip . '%');
+                    }
+                    if (!empty($nipbaru) && $nipbaru !== '-') {
+                        $q->orWhere('anggota', 'LIKE', '%' . $nipbaru . '%');
                     }
                 })
                 ->pluck('task_id')
@@ -86,9 +106,12 @@ class KegiatanApiController extends Controller
 
         $allowedTaskIds = array_unique(array_merge($taskIdsFromPenugasan, $taskIdsFromSub));
 
-        $userFilter = function ($q) use ($nip, $nama, $username, $allowedTaskIds) {
-            if (!empty($nip)) {
+        $userFilter = function ($q) use ($nip, $nipbaru, $nama, $cleanName, $username, $allowedTaskIds) {
+            if (!empty($nip) && $nip !== '-') {
                 $q->where('owners', 'LIKE', '%' . $nip . '%');
+            }
+            if (!empty($nipbaru) && $nipbaru !== '-') {
+                $q->orWhere('owners', 'LIKE', '%' . $nipbaru . '%');
             }
             if (!empty($nama)) {
                 $q->orWhere('owners', 'LIKE', '%' . $nama . '%')
@@ -96,6 +119,13 @@ class KegiatanApiController extends Controller
                   ->orWhere('notulis', 'LIKE', '%' . $nama . '%')
                   ->orWhere('tim_dokumentasi', 'LIKE', '%' . $nama . '%')
                   ->orWhere('penanggung_jawab', 'LIKE', '%' . $nama . '%');
+            }
+            if (!empty($cleanName) && $cleanName !== $nama) {
+                $q->orWhere('owners', 'LIKE', '%' . $cleanName . '%')
+                  ->orWhere('pemimpin', 'LIKE', '%' . $cleanName . '%')
+                  ->orWhere('notulis', 'LIKE', '%' . $cleanName . '%')
+                  ->orWhere('tim_dokumentasi', 'LIKE', '%' . $cleanName . '%')
+                  ->orWhere('penanggung_jawab', 'LIKE', '%' . $cleanName . '%');
             }
             if (!empty($username)) {
                 $q->orWhere('penanggung_jawab', $username);
@@ -237,10 +267,10 @@ class KegiatanApiController extends Controller
             return $t->start_date > $today;
         })->count();
 
-        $totalRapat = $allTasks->where('jenis', 'Rapat')->count();
-        $totalKegiatan = $allTasks->where('jenis', 'Kegiatan')->count();
+        $totalRapat = $allTasks->filter(fn($t) => strtolower((string)($t->jenis ?? '')) === 'rapat')->count();
+        $totalKegiatan = $allTasks->filter(fn($t) => strtolower((string)($t->jenis ?? '')) !== 'rapat')->count();
 
-        // Apply tab filters
+        // Apply tab filters (sinkron dengan logika status selesai Website)
         if ($type === 'today') {
             $baseQuery->where('start_date', '<=', $today)
                       ->where(function($q) use ($today) {
@@ -250,23 +280,35 @@ class KegiatanApiController extends Controller
         } elseif ($type === 'upcoming') {
             $baseQuery->where('start_date', '>', $today);
         } elseif ($type === 'history') {
-            $baseQuery->where('date_akhir', '<', $today);
+            $baseQuery->where(function ($q) use ($today) {
+                $q->whereRaw('LOWER(status) = ?', ['selesai'])
+                  ->orWhere('notulen_selesai', 1)
+                  ->orWhere('progress', '>=', 100)
+                  ->orWhere(function ($sub) use ($today) {
+                      $sub->whereNotNull('date_akhir')->where('date_akhir', '<', $today);
+                  })
+                  ->orWhere(function ($sub) use ($today) {
+                      $sub->whereNull('date_akhir')->whereNotNull('start_date')->where('start_date', '<', $today);
+                  });
+            });
         } elseif ($type === 'rapat') {
             $baseQuery->where('jenis', 'Rapat');
         } elseif ($type === 'kegiatan') {
-            $baseQuery->where('jenis', 'Kegiatan');
+            $baseQuery->where(function ($q) {
+                $q->whereNull('jenis')->orWhere('jenis', '!=', 'Rapat');
+            });
         }
 
         $tasks = $baseQuery->orderBy('start_date', 'desc')
-                           ->orderBy('start_jam', 'asc')
+                           ->orderBy('id', 'desc')
                            ->get();
 
         // Format tasks
         $formatted = $tasks->map(function ($t) use ($today, $subPjByTaskId, $hasJadwalPimpinanCol) {
-            $startDate = Carbon::parse($t->start_date);
+            $startDate = !empty($t->start_date) ? Carbon::parse($t->start_date) : Carbon::now();
 
-            $isToday = ($t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : true));
-            $isUpcoming = $t->start_date > $today;
+            $isToday = (!empty($t->start_date) && $t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : $t->start_date === $today));
+            $isUpcoming = (!empty($t->start_date) && $t->start_date > $today);
             $isJadwalPimpinan = (strtolower(trim((string)($t->jenis ?? ''))) === 'jadwal pimpinan')
                 || ($hasJadwalPimpinanCol && !empty($t->is_jadwal_pimpinan));
 
