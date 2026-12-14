@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
@@ -8,7 +8,7 @@
     <link rel="shortcut icon" href="{{ asset('favicon.ico') }}?v=2" type="image/x-icon">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('assets/img/apple-icon.png') }}?v=2">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <link rel="stylesheet" href="{{ asset('build/assets/app-Bv9IVi4G.css') }}">
+    <link rel="stylesheet" href="{{ asset('build/assets/app-D_z8x-ud.css') }}">
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -190,7 +190,7 @@
                                 Tunjukkan kode QR ini kepada <strong>Petugas / Penanggung Jawab (PJ)</strong> di ruangan rapat, atau pindai langsung dengan kamera HP untuk memverifikasi kehadiran Anda.
                             </p>
                             <p class="text-[10px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded-xl px-2.5 py-1.5 mt-2 font-medium">
-                                💡 <strong>Tips:</strong> Jika memindai dengan kamera HP, pastikan HP dan laptop terhubung ke jaringan Wi-Fi yang sama.
+                                ðŸ’¡ <strong>Tips:</strong> Jika memindai dengan kamera HP, pastikan HP dan laptop terhubung ke jaringan Wi-Fi yang sama.
                             </p>
                         @endif
                     </div>

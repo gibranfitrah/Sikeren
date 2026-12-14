@@ -191,7 +191,7 @@ class SimpatiJadwalController extends Controller
             } else {
                 $model->keterangan = 'Digantikan oleh ' . $model->pengganti_nama;
             }
-            if ($model->grup === 'pst') {
+            if (in_array($model->grup, ['pst', 'ppid'], true)) {
                 $shouldNotifyAssigned = true;
             }
         } elseif (in_array($model->status, ['Izin', 'Cuti', 'Sakit', 'Tugas Luar', 'Berhalangan', 'Diganti'], true)) {
@@ -297,7 +297,7 @@ class SimpatiJadwalController extends Controller
             if (!$model->keterangan) {
                 $model->keterangan = 'Digantikan oleh ' . $model->pengganti_nama;
             }
-            if ($model->grup === 'pst') {
+            if (in_array($model->grup, ['pst', 'ppid'], true)) {
                 $shouldNotifyAssigned = true;
             }
         } elseif (in_array($model->status, ['Berhalangan', 'Izin', 'Cuti', 'Sakit', 'Tugas Luar', 'Diganti'], true)) {
@@ -427,6 +427,33 @@ class SimpatiJadwalController extends Controller
         $imported = 0;
         $skipped  = [];
         $line     = 1;
+        $overwriteSistem = filter_var($request->input('overwrite_sistem', false), FILTER_VALIDATE_BOOLEAN);
+
+        // Jika opsi "Timpa Jadwal Sistem" dicentang, hapus dulu jadwal sistem/otomatis pada tanggal-tanggal yang ada di Excel
+        if ($overwriteSistem && Schema::hasTable('jadwal_layanans')) {
+            $uploadDates = [];
+            $uploadMonths = [];
+            foreach ($rows as $previewRow) {
+                if (count(array_filter($previewRow, fn ($v) => $v !== null && $v !== '')) === 0) {
+                    continue;
+                }
+                $dStr = $this->parseTanggal($previewRow[$headerMap['tanggal']] ?? null);
+                if ($dStr !== null) {
+                    $uploadDates[$dStr] = true;
+                    $uploadMonths[substr($dStr, 0, 7)] = true;
+                }
+            }
+            if (!empty($uploadDates)) {
+                JadwalLayanan::where('grup', $grup)
+                    ->whereIn('tanggal', array_keys($uploadDates))
+                    ->whereIn('sumber', ['sistem', 'upload'])
+                    ->delete();
+                foreach (array_keys($uploadMonths) as $ym) {
+                    [$yNum, $mNum] = array_map('intval', explode('-', $ym));
+                    \Illuminate\Support\Facades\Cache::put("ppid_month_synced_v1_{$yNum}_{$mNum}", true, now()->addHours(24));
+                }
+            }
+        }
 
         foreach ($rows as $row) {
             $line++;
@@ -1041,11 +1068,15 @@ class SimpatiJadwalController extends Controller
             }
 
             return false;
-        })->map(function ($p) use ($allUsersForMap) {
-            $fl = \App\Support\PstRotationHelper::isOfficialFrontliner($p->niplama, $p->nama);
+        })->map(function ($p) use ($allUsersForMap, $grup) {
+            $fl = ($grup === 'pst') && \App\Support\PstRotationHelper::isOfficialFrontliner($p->niplama, $p->nama);
             $resolvedU = class_exists(\App\Support\PstRotationHelper::class)
                 ? \App\Support\PstRotationHelper::resolveUserByOfficer($p->user_id, $p->niplama, $p->nama, $allUsersForMap)
                 : null;
+            $roleLbl = $grup === 'ppid'
+                ? 'Petugas PPID'
+                : ($grup === 'satpam' ? 'Satpam' : ($grup === 'cs' ? 'Cleaning Service' : ($fl ? 'Frontliner' : 'Petugas Layanan')));
+            $rawWa = trim((string)($p->no_wa ?? ''));
             return [
                 'id'            => $p->id,
                 'user_id'       => $resolvedU ? $resolvedU->id : $p->user_id,
@@ -1053,12 +1084,19 @@ class SimpatiJadwalController extends Controller
                 'nama_lengkap'  => $p->nama,
                 'niplama'       => $p->niplama,
                 'jabatan'       => $p->jabatan,
+                'no_wa'         => $rawWa,
                 'is_frontliner' => $fl,
-                'role_label'    => $fl ? 'Frontliner' : 'Petugas Layanan',
+                'role_label'    => $roleLbl,
             ];
         })->values();
 
-        $categoryLabel = $isFrontliner ? 'Frontliner PST' : 'Petugas Layanan Biasa';
+        $categoryLabel = $grup === 'ppid'
+            ? 'Petugas PPID'
+            : ($grup === 'satpam'
+                ? 'Petugas Satpam'
+                : ($grup === 'cs'
+                    ? 'Cleaning Service (CS)'
+                    : ($isFrontliner ? 'Frontliner PST' : 'Petugas Layanan Biasa')));
 
         return response()->json([
             'success'        => true,
@@ -1242,7 +1280,7 @@ class SimpatiJadwalController extends Controller
             $reasonBlocked = 'Sudah diisi / digantikan oleh ' . $jadwal->pengganti_nama . '.';
         } elseif ($isSelf) {
             $reasonBlocked = 'Anda adalah petugas asal yang berhalangan pada jadwal ini.';
-        } elseif ($jadwal->grup === 'pst' && !$user->isAdmin() && $isFl !== $userIsFl) {
+        } elseif ($jadwal->grup === 'pst' && !SimpatiRoles::isSuperAdmin($user) && $isFl !== $userIsFl) {
             $canClaim = false;
             $reasonBlocked = $isFl
                 ? 'Pengganti Frontliner PST hanya dapat diambil oleh sesama petugas Frontliner.'
@@ -1532,6 +1570,214 @@ class SimpatiJadwalController extends Controller
             'pengganti_nama' => $jadwal->pengganti_nama,
             'message'        => 'Petugas CS ' . ($jadwal->area_tugas ?: '') . ' berhasil digantikan oleh ' . $jadwal->pengganti_nama . '.',
         ]);
+    }
+
+    /**
+     * Hapus / Reset seluruh jadwal bulan tertentu untuk satu grup agar siap diunggah Excel baru tanpa bentrok jadwal sistem.
+     */
+    public function resetBulan(Request $request)
+    {
+        $user = $this->authorizeSimpati();
+
+        $request->validate([
+            'grup'  => 'required|in:' . implode(',', array_keys(SimpatiRoles::GRUPS)),
+            'bulan' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'scope' => 'nullable|in:all,sistem',
+        ]);
+
+        $grup = $request->input('grup');
+        $this->authorizeGrup($user, $grup);
+
+        [$tahun, $bulan] = array_map('intval', explode('-', $request->input('bulan')));
+        $scope = $request->input('scope', 'all');
+
+        $query = JadwalLayanan::where('grup', $grup)
+            ->whereYear('tanggal', $tahun)
+            ->whereMonth('tanggal', $bulan);
+
+        if ($scope === 'sistem') {
+            $query->where('sumber', 'sistem');
+        }
+
+        $deleted = $query->delete();
+
+        // Tandai bulan ini agar auto-sync tidak langsung mengisi ulang sebelum admin mengunggah / generate baru
+        \Illuminate\Support\Facades\Cache::put("ppid_month_synced_v1_{$tahun}_{$bulan}", true, now()->addHours(24));
+        \Illuminate\Support\Facades\Cache::put("pst_sync_month_v2_{$tahun}_{$bulan}", true, now()->addHours(24));
+
+        $bulanLabel = Carbon::create($tahun, $bulan, 1)->translatedFormat('F Y');
+        $scopeLabel = $scope === 'sistem' ? 'jadwal otomatis sistem' : 'seluruh jadwal';
+
+        return $this->backWithSuccess(
+            $request,
+            "Berhasil mereset {$deleted} entri ({$scopeLabel}) " . SimpatiRoles::grupLabel($grup) . " pada bulan {$bulanLabel}."
+        );
+    }
+
+    /**
+     * Kumpulkan data laporan bulanan Absensi & Evaluasi Satpam untuk ekspor Excel/PDF.
+     */
+    protected function buildSatpamMonthlyReportData(string $bulanInput): array
+    {
+        if (!preg_match('/^\d{4}-\d{2}$/', $bulanInput)) {
+            $bulanInput = Carbon::now('Asia/Makassar')->format('Y-m');
+        }
+        [$tahun, $bulan] = array_map('intval', explode('-', $bulanInput));
+        $firstDay = Carbon::create($tahun, $bulan, 1);
+        $bulanLabel = $firstDay->locale('id')->translatedFormat('F Y');
+
+        $absensiRows = Schema::hasTable('jadwal_layanans')
+            ? JadwalLayanan::where('grup', 'satpam')
+                ->whereYear('tanggal', $tahun)
+                ->whereMonth('tanggal', $bulan)
+                ->orderBy('tanggal', 'asc')
+                ->orderBy('sesi', 'asc')
+                ->orderBy('nama', 'asc')
+                ->get()
+            : collect();
+
+        $evaluasiRows = Schema::hasTable('satpam_evaluasis')
+            ? \App\SatpamEvaluasi::whereYear('tanggal', $tahun)
+                ->whereMonth('tanggal', $bulan)
+                ->orderBy('tanggal', 'asc')
+                ->orderBy('id', 'asc')
+                ->get()
+            : collect();
+
+        $evalByName = $evaluasiRows->groupBy(fn ($e) => strtolower(trim((string) $e->nama_satpam)));
+        $perPetugasMap = [];
+
+        foreach ($absensiRows as $row) {
+            $key = strtolower(trim((string) $row->nama));
+            if (!isset($perPetugasMap[$key])) {
+                $perPetugasMap[$key] = [
+                    'nama'         => $row->nama,
+                    'total_shift'  => 0,
+                    'absen_masuk'  => 0,
+                    'absen_pulang' => 0,
+                    'tidak_hadir'  => 0,
+                    'avg_skor'     => null,
+                ];
+            }
+            $perPetugasMap[$key]['total_shift']++;
+            $stLower = strtolower((string) $row->status);
+            if (!empty($row->absen_masuk_at) || in_array($stLower, ['hadir', 'selesai'], true)) {
+                $perPetugasMap[$key]['absen_masuk']++;
+            }
+            if (!empty($row->absen_pulang_at) || $stLower === 'selesai') {
+                $perPetugasMap[$key]['absen_pulang']++;
+            }
+            if (str_contains($stLower, 'tidak') || $stLower === 'alpa') {
+                $perPetugasMap[$key]['tidak_hadir']++;
+            }
+        }
+
+        foreach ($perPetugasMap as $key => &$pp) {
+            if ($evalByName->has($key)) {
+                $pp['avg_skor'] = round((float) $evalByName->get($key)->avg('skor'), 2);
+            }
+        }
+        unset($pp);
+
+        $perPetugas = array_values($perPetugasMap);
+        usort($perPetugas, fn ($a, $b) => strcmp($a['nama'], $b['nama']));
+
+        $summary = [
+            'total_shift' => $absensiRows->count(),
+            'hadir'       => $absensiRows->filter(fn ($r) => !empty($r->absen_masuk_at) || in_array(strtolower((string) $r->status), ['hadir', 'selesai'], true))->count(),
+            'selesai'     => $absensiRows->filter(fn ($r) => !empty($r->absen_pulang_at) || strtolower((string) $r->status) === 'selesai')->count(),
+            'tidak_hadir' => $absensiRows->filter(fn ($r) => str_contains(strtolower((string) $r->status), 'tidak') || strtolower((string) $r->status) === 'alpa')->count(),
+            'total_eval'  => $evaluasiRows->count(),
+            'avg_skor'    => $evaluasiRows->count() > 0 ? round((float) $evaluasiRows->avg('skor'), 2) : 0,
+        ];
+
+        return [
+            'bulanInput'   => $bulanInput,
+            'bulanLabel'   => $bulanLabel,
+            'printedAt'    => Carbon::now('Asia/Makassar')->translatedFormat('d F Y H:i'),
+            'summary'      => $summary,
+            'perPetugas'   => $perPetugas,
+            'absensiRows'  => $absensiRows,
+            'evaluasiRows' => $evaluasiRows,
+        ];
+    }
+
+    /**
+     * Ekspor Laporan Bulanan Absensi & Evaluasi Satpam ke Excel (.xlsx)
+     */
+    public function satpamExportExcel(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user && SimpatiRoles::canAbsenSatpam($user), 403, 'Hanya Super Admin, Admin Satpam, atau Admin CS yang dapat mengekspor laporan Satpam.');
+
+        $data = $this->buildSatpamMonthlyReportData((string) $request->query('bulan', Carbon::now('Asia/Makassar')->format('Y-m')));
+
+        $rows = [];
+        foreach ($data['absensiRows'] as $idx => $r) {
+            $rows[] = [
+                $idx + 1,
+                'Absensi Shift',
+                $r->tanggal,
+                $r->sesi == 2 ? 'Shift 2 (20:00-08:00)' : 'Shift 1 (08:00-20:00)',
+                $r->nama,
+                !empty($r->absen_masuk_at) ? Carbon::parse($r->absen_masuk_at)->format('H:i') : '-',
+                !empty($r->absen_pulang_at) ? Carbon::parse($r->absen_pulang_at)->format('H:i') : '-',
+                $r->status,
+                '-',
+                $r->absen_catatan ?: ($r->keterangan ?: '-'),
+            ];
+        }
+        foreach ($data['evaluasiRows'] as $idx => $e) {
+            $rows[] = [
+                $idx + 1,
+                'Evaluasi Kinerja',
+                $e->tanggal ? Carbon::parse($e->tanggal)->toDateString() : '-',
+                $e->shift == 2 ? 'Shift 2 (20:00-08:00)' : 'Shift 1 (08:00-20:00)',
+                $e->nama_satpam,
+                '-',
+                '-',
+                $e->kategori,
+                $e->skor . '/5',
+                $e->catatan . ($e->tindak_lanjut ? ' | Tindak Lanjut: ' . $e->tindak_lanjut : '') . ' (Oleh: ' . ($e->evaluator_nama ?: 'Admin') . ')',
+            ];
+        }
+
+        $headings = ['No', 'Jenis Data', 'Tanggal', 'Shift', 'Nama Satpam', 'Absen Masuk', 'Absen Pulang', 'Status / Kategori', 'Skor', 'Catatan & Keterangan'];
+
+        $export = new class($rows, $headings) implements FromArray, WithHeadings {
+            public function __construct(private array $rows, private array $headings)
+            {
+            }
+
+            public function headings(): array
+            {
+                return $this->headings;
+            }
+
+            public function array(): array
+            {
+                return $this->rows;
+            }
+        };
+
+        $filename = 'laporan-satpam-' . str_replace('-', '', $data['bulanInput']) . '.xlsx';
+        return Excel::download($export, $filename, \Maatwebsite\Excel\Excel::XLSX);
+    }
+
+    /**
+     * Ekspor Laporan Bulanan Absensi & Evaluasi Satpam ke PDF
+     */
+    public function satpamExportPdf(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user && SimpatiRoles::canAbsenSatpam($user), 403, 'Hanya Super Admin, Admin Satpam, atau Admin CS yang dapat mengekspor laporan Satpam.');
+
+        $data = $this->buildSatpamMonthlyReportData((string) $request->query('bulan', Carbon::now('Asia/Makassar')->format('Y-m')));
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.simpati.satpam_laporan_pdf', $data)
+            ->setPaper('a4', 'landscape');
+
+        return $pdf->download('laporan-satpam-' . str_replace('-', '', $data['bulanInput']) . '.pdf');
     }
 
     protected function formatJam($mulai, $selesai): string

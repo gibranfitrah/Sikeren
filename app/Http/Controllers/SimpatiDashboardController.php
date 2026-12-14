@@ -21,8 +21,10 @@ class SimpatiDashboardController extends Controller
         abort_unless($user && $user->canAccessSimpati(), 403, 'Akses terbatas! Halaman ini hanya untuk Administrator, Ketua Tim/PJ, dan role admin SIMPATI.');
 
         if (class_exists(\App\Support\PstRotationHelper::class)) {
+            $todayWita = now('Asia/Makassar')->toDateString();
             \App\Support\PstRotationHelper::ensureDatabaseSeeded();
-            \App\Support\PstRotationHelper::syncPpidDate(now('Asia/Makassar')->toDateString());
+            \App\Support\PstRotationHelper::syncDate($todayWita);
+            \App\Support\PstRotationHelper::syncPpidDate($todayWita);
         }
 
         $counts = [];

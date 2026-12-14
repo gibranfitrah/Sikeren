@@ -92,6 +92,31 @@
                             Unggah Jadwal
                         </button>
                     @endif
+                    @if($grup === 'satpam')
+                        <a href="{{ route('simpati.satpam.export_excel', ['bulan' => $bulanInput]) }}"
+                           class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold hover:bg-emerald-100 transition"
+                           title="Unduh Laporan Absensi &amp; Evaluasi Satpam (Excel)">
+                            &#128202; Export Excel
+                        </a>
+                        <a href="{{ route('simpati.satpam.export_pdf', ['bulan' => $bulanInput]) }}"
+                           class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100 transition"
+                           title="Unduh Laporan Absensi &amp; Evaluasi Satpam (PDF)">
+                            &#128196; Export PDF
+                        </a>
+                    @endif
+                    <form method="POST" action="{{ route('simpati.jadwal.reset_bulan') }}" class="inline"
+                          onsubmit="return confirm('Hapus / reset seluruh jadwal {{ $grupLabel }} pada bulan {{ $bulanLabel }}?\n\nTindakan ini berguna sebelum mengunggah jadwal Excel baru agar tidak bentrok dengan rotasi otomatis.')">
+                        @csrf
+                        <input type="hidden" name="grup" value="{{ $grup }}">
+                        <input type="hidden" name="bulan" value="{{ $bulanInput }}">
+                        <input type="hidden" name="scope" value="all">
+                        <button type="submit"
+                                class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-rose-200 text-rose-600 text-xs font-bold hover:bg-rose-50 transition"
+                                title="Hapus / reset jadwal bulan ini sebelum unggah jadwal baru">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                            Reset Bulan Ini
+                        </button>
+                    </form>
                     <button type="button" @click="openAdd()"
                             class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-700 transition shadow-sm">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
@@ -249,10 +274,24 @@
                                     <p class="font-semibold text-gray-800">{{ $e['nama'] }}</p>
                                     <p class="text-[11px] text-gray-400">{{ $e['niplama'] }}</p>
                                     @if(!empty($e['pengganti_nama']))
-                                        <span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-                                            Diganti: {{ $e['pengganti_nama'] }}
-                                        </span>
+                                        @php
+                                            $waPengText = rawurlencode(
+                                                "Halo {$e['pengganti_nama']}, Anda ditunjuk sebagai petugas pengganti {$grupLabel} "
+                                                . "menggantikan {$e['nama']} pada " . \Carbon\Carbon::parse($e['tanggal'])->translatedFormat('l, d F Y')
+                                                . ($e['sesi'] ? " (Sesi {$e['sesi']})" : '') . " di BPS Provinsi Sulawesi Tenggara. Terima kasih."
+                                            );
+                                        @endphp
+                                        <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+                                                Diganti: {{ $e['pengganti_nama'] }}
+                                            </span>
+                                            <a href="https://wa.me/?text={{ $waPengText }}" target="_blank" rel="noopener"
+                                               class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition"
+                                               title="Kirim info penugasan pengganti via WhatsApp">
+                                                &#128172; Kirim WA
+                                            </a>
+                                        </div>
                                     @endif
                                 </td>
                                 <td class="px-6 py-3.5 text-xs text-gray-600 whitespace-nowrap">
@@ -625,6 +664,13 @@
                     <p class="text-[11px] text-gray-400 mt-1">Maks. 5 MB — gunakan Template Excel agar kolom terbaca.</p>
                 </label>
 
+                <label class="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 mb-4 cursor-pointer">
+                    <input type="checkbox" name="overwrite_sistem" value="1" checked class="mt-0.5 rounded border-amber-400 text-blue-600 focus:ring-blue-500">
+                    <span class="text-[11px] text-amber-950 leading-relaxed">
+                        <strong>Timpa jadwal sistem / otomatis</strong> pada tanggal-tanggal di file Excel (mencegah duplikasi jadwal rotasi otomatis).
+                    </span>
+                </label>
+
                 <div class="flex items-center justify-between gap-2">
                     <a href="{{ route('simpati.jadwal.template', ['grup' => $grup]) }}" class="text-xs font-bold text-blue-600 hover:underline">Unduh template dulu</a>
                     <div class="flex gap-2">
@@ -672,9 +718,17 @@
                 </div>
             </div>
 
-            <div class="flex items-center justify-end gap-2 mt-6">
-                <button type="button" onclick="closeModalPengganti()" class="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold transition cursor-pointer">Batal</button>
-                <button type="button" onclick="submitPengganti()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer shadow-xs">Konfirmasi &amp; Simpan</button>
+            <div class="flex items-center justify-between flex-wrap gap-2 mt-6">
+                <a id="btnKirimWaPengganti" href="#" target="_blank" rel="noopener"
+                   onclick="return openWaPengganti(event)"
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition cursor-pointer">
+                    <span>&#128172;</span>
+                    <span>Kirim Info via WhatsApp</span>
+                </a>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="closeModalPengganti()" class="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold transition cursor-pointer">Batal</button>
+                    <button type="button" onclick="submitPengganti()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer shadow-xs">Konfirmasi &amp; Simpan</button>
+                </div>
             </div>
         </div>
     </div>
@@ -910,8 +964,15 @@
             .then(r => r.json())
             .then(res => {
                 if (badgeKategori) {
-                    badgeKategori.textContent = res.category || (res.is_frontliner ? 'Frontliner PST' : 'Petugas Layanan Biasa');
-                    if (res.is_frontliner) {
+                    const activeGrup = '{{ $grup }}';
+                    badgeKategori.textContent = res.category || (res.is_frontliner ? 'Frontliner PST' : 'Petugas Layanan');
+                    if (activeGrup === 'ppid') {
+                        badgeKategori.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200';
+                        if (descKategori) descKategori.textContent = 'Pilih rekan Petugas PPID yang menggantikan. Notifikasi penugasan akan langsung dikirim dan tampil di Dashboard.';
+                    } else if (activeGrup === 'satpam' || activeGrup === 'cs') {
+                        badgeKategori.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200';
+                        if (descKategori) descKategori.textContent = 'Pilih rekan pengganti yang tersedia pada tanggal dan sesi ini.';
+                    } else if (res.is_frontliner) {
                         badgeKategori.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300';
                         if (descKategori) descKategori.textContent = 'Petugas yang berhalangan adalah Frontliner PST. Pengganti hanya dapat dipilih dari sesama Frontliner.';
                     } else {
@@ -932,6 +993,7 @@
                         opt.dataset.nama = p.nama_lengkap || p.nama;
                         opt.dataset.nip = p.niplama || '';
                         opt.dataset.userid = p.user_id || '';
+                        opt.dataset.nowa = p.no_wa || '';
                         selectPengganti.appendChild(opt);
                     });
                 } else {
@@ -952,9 +1014,36 @@
         currentSubstituteContext = null;
     }
 
+    function openWaPengganti(e) {
+        if (!currentSubstituteContext) return false;
+        const selectPengganti = document.getElementById('selectPetugasPengganti');
+        const selectedOpt = selectPengganti ? selectPengganti.options[selectPengganti.selectedIndex] : null;
+        const userNama = selectedOpt ? (selectedOpt.dataset.nama || '') : '';
+        const rawWa = selectedOpt ? (selectedOpt.dataset.nowa || '') : '';
+        if (!selectPengganti || !selectPengganti.value || !userNama) {
+            e.preventDefault();
+            alert('Pilih terlebih dahulu petugas pengganti sebelum mengirim info WhatsApp.');
+            return false;
+        }
+        const catatan = (document.getElementById('modalCatatanPengganti')?.value || '').trim();
+        const sesiTxt = currentSubstituteContext.sesi ? ('Sesi ' + currentSubstituteContext.sesi) : 'Jadwal Harian';
+        const pesan = 'Halo ' + userNama + ', Anda ditunjuk sebagai petugas pengganti {{ $grupLabel }} '
+            + 'menggantikan ' + currentSubstituteContext.nama
+            + ' pada tanggal ' + currentSubstituteContext.tanggal + ' (' + sesiTxt + ')'
+            + (catatan ? ' — Catatan: ' + catatan : '')
+            + '. Info lengkap sudah tampil di Dashboard SIKEREN. Terima kasih.';
+        let phone = rawWa.replace(/[^0-9]/g, '');
+        if (phone.startsWith('0')) phone = '62' + phone.substring(1);
+        const waUrl = (phone ? 'https://wa.me/' + phone : 'https://wa.me/') + '?text=' + encodeURIComponent(pesan);
+        const btn = document.getElementById('btnKirimWaPengganti');
+        if (btn) btn.href = waUrl;
+        return true;
+    }
+
     function submitPengganti() {
         if (!currentSubstituteContext) return;
         const selectPengganti = document.getElementById('selectPetugasPengganti');
+        const selectedOpt = selectPengganti ? selectPengganti.options[selectPengganti.selectedIndex] : null;
         const userId = selectedOpt ? (selectedOpt.dataset.userid || selectPengganti.value) : selectPengganti.value;
         const userNama = selectedOpt ? (selectedOpt.dataset.nama || selectedOpt.text) : '';
         const userNip = selectedOpt ? (selectedOpt.dataset.nip || '') : '';

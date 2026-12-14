@@ -28,16 +28,7 @@
     $pjNama = $task->penanggung_jawab ?? ($task->pemimpin ?? '-');
 
     $currentUser = \App\Support\SsoAuth::user();
-    $isPj = false;
-    if ($currentUser) {
-        $cName = strtolower(trim($currentUser->nama_lengkap ?? ''));
-        $cUser = strtolower(trim($currentUser->username ?? ''));
-        $cNip  = trim($currentUser->nipbaru ?? ($currentUser->niplama ?? ''));
-        $pjTarget = strtolower(trim($pjNama));
-        
-        $isPj = ($pjTarget && (str_contains($pjTarget, $cName) || str_contains($cName, $pjTarget) || $cUser === $pjTarget || $cNip === $pjTarget))
-                || ($currentUser->canAccessDetailKegiatan($task) ?? false);
-    }
+    $isPj = $currentUser && ($currentUser->canApproveTask($task) || ($currentUser->canAccessDetailKegiatan($task) ?? false));
 
     $setujuVal  = (int)($task->setuju_rapat ?? 0);
     $isDone     = ($stLower === 'selesai');

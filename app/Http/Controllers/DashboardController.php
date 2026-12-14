@@ -216,7 +216,7 @@ class DashboardController extends Controller
             }
         } catch (\Throwable $e) {}
 
-        if ($user->isAdmin()) {
+        if (\App\Support\SimpatiRoles::isSuperAdmin($user)) {
             $kegiatan_selesai = Task::where(function($q) use ($todayStr) {
                     $q->whereRaw('LOWER(status) = ?', ['selesai'])
                       ->orWhere('notulen_selesai', 1)
@@ -1007,7 +1007,8 @@ class DashboardController extends Controller
                     }
                 }
                 if ($authNip !== '' && $cNorm !== '' && class_exists(\App\Support\PstRotationHelper::class)) {
-                    foreach (\App\Support\PstRotationHelper::PST_MASTER as $m) {
+                    $masterCheck = array_merge(\App\Support\PstRotationHelper::PST_MASTER, \App\Support\PstRotationHelper::OFFICIAL_PPID);
+                    foreach ($masterCheck as $m) {
                         if (trim((string)($m['niplama'] ?? '')) !== $authNip) {
                             continue;
                         }
@@ -1023,7 +1024,7 @@ class DashboardController extends Controller
             };
 
             $replacedRows = \App\JadwalLayanan::with(['user', 'pengganti'])
-                ->where('grup', 'pst')
+                ->whereIn('grup', ['pst', 'ppid'])
                 ->where('tanggal', '>=', $today)
                 ->where(function ($q) {
                     $q->where(function ($sub) {
@@ -1046,7 +1047,8 @@ class DashboardController extends Controller
                 $pNip = $rr->pengganti ? trim((string)($rr->pengganti->niplama ?? '')) : '';
                 $tglStr = $rr->tanggal instanceof \Carbon\Carbon ? $rr->tanggal->format('Y-m-d') : Carbon::parse($rr->tanggal)->format('Y-m-d');
                 $tglLabel = Carbon::parse($tglStr)->locale('id')->translatedFormat('l, d F Y');
-                $isFlRow = class_exists(\App\Support\PstRotationHelper::class)
+                $isPpidRow = ($rr->grup === 'ppid');
+                $isFlRow = (!$isPpidRow && class_exists(\App\Support\PstRotationHelper::class))
                     ? \App\Support\PstRotationHelper::isOfficialFrontliner($rr->niplama, $rr->nama)
                     : false;
                 $jamLabel = ($rr->sesi == 2)
@@ -1055,12 +1057,13 @@ class DashboardController extends Controller
 
                 $entry = (object) [
                     'id'              => $rr->id,
+                    'grup'            => $rr->grup,
                     'tanggal'         => $tglStr,
                     'tanggal_label'   => $tglLabel,
                     'is_today'        => ($tglStr === $today),
                     'sesi'            => (int)($rr->sesi ?: 1),
                     'jam_label'       => $jamLabel,
-                    'kategori'        => $isFlRow ? 'Frontliner PST' : 'Petugas Layanan PST',
+                    'kategori'        => $isPpidRow ? 'Petugas PPID' : ($isFlRow ? 'Frontliner PST' : 'Petugas Layanan PST'),
                     'is_frontliner'   => $isFlRow,
                     'nama_asal'       => $rr->nama,
                     'pengganti_nama'  => $pName,

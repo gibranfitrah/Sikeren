@@ -234,120 +234,156 @@ class RapatController extends Controller
 
         $taskId = $task->id;
 
-        // 6. Simpan Penugasan untuk seluruh peserta rapat
+        // 6. Simpan Penugasan & Kirim Notifikasi ke Seluruh Pihak yang Ditugaskan
+        //    (Anggota/Peserta, Pemimpin Rapat, Ketua Tim/PJ, Notulis, & Tim Dokumentasi)
+        $allUsers = User::all();
         $kunciFcm = [];
-        foreach ($pegawai as $nip) {
-            $user = User::where('niplama', $nip)->orWhere('nipbaru', $nip)->orWhere('nama_lengkap', $nip)->first();
+        $sentNotifKeys = [];
+        $tglLabel = date('d M Y', strtotime($request->start_date));
+        $jamLabel = substr((string)$request->start_jam, 0, 5);
 
-            $tugas = new penugasan();
-            $tugas->id_kegiatan      = $taskId;
-            $tugas->niplama          = $user ? $user->niplama : $nip;
-            $tugas->peserta          = $user ? $user->nama_lengkap : (string)$nip;
-            $tugas->status_kehadiran = 'Belum Hadir';
-            $tugas->save();
+        $sendRapatNotif = function (?User $recipient, string $roleKey, string $type, string $judul, string $pesan, string $url, string $legacyTipe = 'rapat') use (&$sentNotifKeys, &$kunciFcm) {
+            if (!$recipient || empty($recipient->id)) {
+                return;
+            }
+            $dedupKey = ((int)$recipient->id) . '|' . $roleKey;
+            if (isset($sentNotifKeys[$dedupKey])) {
+                return;
+            }
+            $sentNotifKeys[$dedupKey] = true;
 
-            // Cari User penerima notifikasi
-            if ($user && $user->id !== \App\Support\SsoAuth::id()) {
+            $payload = [
+                'judul' => $judul,
+                'pesan' => $pesan,
+                'url'   => $url,
+            ];
+
+            if (class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::insertNotificationRow($recipient, (int)$recipient->id, $type, $payload, $legacyTipe);
+            } else {
                 DB::table('notifications')->insert([
                     'id'              => (string) Str::uuid(),
-                    'type'            => 'App\Notifications\UndanganRapatNotification',
+                    'type'            => $type,
                     'notifiable_type' => 'App\User',
-                    'notifiable_id'   => $user->id,
-                    'data'            => json_encode([
-                        'judul' => 'Undangan Rapat: ' . $request->text,
-                        'pesan' => 'Anda diundang oleh ' . $pjNama . ' (Ketua Tim / PJ) untuk mengikuti rapat "' . $request->text . '" pada ' . date('d M Y', strtotime($request->start_date)) . ' pukul ' . substr($request->start_jam, 0, 5) . ' WITA. Tempat: ' . $tempatDesc,
-                        'url'   => '/rapat/tiket-qr/' . $taskId,
-                    ]),
+                    'notifiable_id'   => $recipient->id,
+                    'data'            => json_encode($payload),
                     'read_at'         => null,
                     'created_at'      => now(),
                     'updated_at'      => now(),
                 ]);
+            }
 
-                if (!empty($user->token_google)) {
-                    $kunciFcm[] = $user->token_google;
+            if (!empty($recipient->token_google)) {
+                $kunciFcm[] = $recipient->token_google;
+            }
+        };
+
+        $resolveMultipleUsers = function ($rawVal) use ($allUsers): array {
+            $found = [];
+            if (empty($rawVal)) {
+                return $found;
+            }
+            $items = is_array($rawVal) ? $rawVal : [(string)$rawVal];
+            foreach ($items as $item) {
+                $uExact = User::findByIdentifier((string)$item, $allUsers);
+                if ($uExact) {
+                    $found[(int)$uExact->id] = $uExact;
+                    continue;
+                }
+                // Jika berisi beberapa nama dipisah titik koma / baris baru
+                foreach (preg_split('/[;\n]+/', (string)$item) as $part) {
+                    $uPart = User::findByIdentifier($part, $allUsers);
+                    if ($uPart) {
+                        $found[(int)$uPart->id] = $uPart;
+                    }
+                }
+            }
+            return array_values($found);
+        };
+
+        // 6a. Simpan Penugasan & Notifikasi untuk seluruh Anggota / Peserta Rapat yang dipilih
+        if (is_array($pegawai)) {
+            foreach ($pegawai as $nipOrName) {
+                $user = User::findByIdentifier((string)$nipOrName, $allUsers);
+
+                $tugas = new penugasan();
+                $tugas->id_kegiatan      = $taskId;
+                $tugas->niplama          = $user ? $user->niplama : (string)$nipOrName;
+                $tugas->peserta          = $user ? $user->nama_lengkap : (string)$nipOrName;
+                $tugas->status_kehadiran = 'Belum Hadir';
+                $tugas->save();
+
+                if ($user) {
+                    $sendRapatNotif(
+                        $user,
+                        'peserta',
+                        'App\Notifications\UndanganRapatNotification',
+                        'Undangan Rapat: ' . $request->text,
+                        'Anda ditugaskan sebagai peserta rapat "' . $request->text . '" oleh ' . $pjNama . ' pada ' . $tglLabel . ' pukul ' . $jamLabel . ' WITA. Tempat: ' . $tempatDesc,
+                        '/daftarkegiatan/' . $taskId,
+                        'rapat_undangan'
+                    );
                 }
             }
         }
 
-        // 7. Notifikasi Khusus untuk Pemimpin Rapat (Untuk Persetujuan)
-        $userPemimpin = User::where('nama_lengkap', $request->pemimpin)->orWhere('username', $request->pemimpin)->first();
-        if ($userPemimpin && $userPemimpin->id !== \App\Support\SsoAuth::id()) {
-            DB::table('notifications')->insert([
-                'id'              => (string) Str::uuid(),
-                'type'            => 'App\Notifications\ApprovalRapatNotification',
-                'notifiable_type' => 'App\User',
-                'notifiable_id'   => $userPemimpin->id,
-                'data'            => json_encode([
-                    'judul' => 'Permohonan Persetujuan Rapat',
-                    'pesan' => 'Anda ditunjuk sebagai Pemimpin Rapat untuk "' . $request->text . '" oleh ' . $pjNama . '. Silakan periksa dan berikan persetujuan pelaksanaan rapat.',
-                    'url'   => '/daftar_kegiatan',
-                ]),
-                'read_at'         => null,
-                'created_at'      => now(),
-                'updated_at'      => now(),
-            ]);
+        // 7. Notifikasi Khusus untuk Pemimpin Rapat (Untuk Persetujuan — langsung arahkan ke detail rapat)
+        $userPemimpin = User::findByIdentifier($request->pemimpin, $allUsers);
+        if ($userPemimpin) {
+            $sendRapatNotif(
+                $userPemimpin,
+                'pemimpin',
+                'App\Notifications\ApprovalRapatNotification',
+                'Permohonan Persetujuan Rapat: ' . $request->text,
+                'Anda ditunjuk sebagai Pemimpin Rapat untuk "' . $request->text . '" pada ' . $tglLabel . ' pukul ' . $jamLabel . ' WITA. Silakan buka detail rapat untuk Menyetujui atau Menolak pelaksanaan rapat.',
+                '/daftarkegiatan/' . $taskId,
+                'rapat_approval'
+            );
         }
 
-        // 7b. Notifikasi Khusus untuk Penanggung Jawab (PJ) jika ditunjuk oleh Admin / User Lain
-        if (!empty($pjNama) && $pjNama !== $request->pemimpin) {
-            $userPj = User::where('nama_lengkap', $pjNama)->orWhere('username', $pjNama)->first();
-            if ($userPj && $userPj->id !== \App\Support\SsoAuth::id() && (!$userPemimpin || $userPemimpin->id !== $userPj->id)) {
-                DB::table('notifications')->insert([
-                    'id'              => (string) Str::uuid(),
-                    'type'            => 'App\Notifications\PenugasanKegiatanNotification',
-                    'notifiable_type' => 'App\User',
-                    'notifiable_id'   => $userPj->id,
-                    'data'            => json_encode([
-                        'judul' => 'Penunjukan Penanggung Jawab Rapat: ' . $request->text,
-                        'pesan' => 'Anda ditunjuk sebagai Penanggung Jawab (PJ) untuk rapat "' . $request->text . '" pada ' . date('d M Y', strtotime($request->start_date)) . '.',
-                        'url'   => '/daftar_kegiatan',
-                    ]),
-                    'read_at'         => null,
-                    'created_at'      => now(),
-                    'updated_at'      => now(),
-                ]);
+        // 7b. Notifikasi Khusus untuk Ketua Tim / Penanggung Jawab (PJ) Rapat
+        if (!empty($pjNama)) {
+            $userPj = User::findByIdentifier($pjNama, $allUsers);
+            if ($userPj && (!$userPemimpin || (int)$userPemimpin->id !== (int)$userPj->id)) {
+                $sendRapatNotif(
+                    $userPj,
+                    'pj',
+                    'App\Notifications\PenugasanKegiatanNotification',
+                    'Penunjukan Ketua Tim / PJ Rapat: ' . $request->text,
+                    'Anda ditunjuk sebagai Ketua Tim / Penanggung Jawab (PJ) untuk rapat "' . $request->text . '" pada ' . $tglLabel . ' pukul ' . $jamLabel . ' WITA. Anda dapat meninjau & menyetujui rapat ini.',
+                    '/daftarkegiatan/' . $taskId,
+                    'rapat_pj'
+                );
             }
         }
 
         // 8. Notifikasi Khusus untuk Notulis
-        $userNotulis = User::where('nama_lengkap', $request->notulis)->orWhere('username', $request->notulis)->first();
-        if ($userNotulis && $userNotulis->id !== \App\Support\SsoAuth::id()) {
-            DB::table('notifications')->insert([
-                'id'              => (string) Str::uuid(),
-                'type'            => 'App\Notifications\NotulisRapatNotification',
-                'notifiable_type' => 'App\User',
-                'notifiable_id'   => $userNotulis->id,
-                'data'            => json_encode([
-                    'judul' => 'Penugasan Notulis (Menunggu Persetujuan)',
-                    'pesan' => 'Anda ditugaskan sebagai Notulis pada rapat "' . $request->text . '" oleh ' . $pjNama . '. Status saat ini sedang menunggu persetujuan pemimpin rapat.',
-                    'url'   => '/daftarkegiatan/' . $task->id,
-                ]),
-                'read_at'         => null,
-                'created_at'      => now(),
-                'updated_at'      => now(),
-            ]);
+        foreach ($resolveMultipleUsers($request->notulis) as $userNotulis) {
+            $sendRapatNotif(
+                $userNotulis,
+                'notulis',
+                'App\Notifications\NotulisRapatNotification',
+                'Penugasan Notulis Rapat: ' . $request->text,
+                'Anda ditugaskan sebagai Notulis pada rapat "' . $request->text . '" oleh ' . $pjNama . ' (' . $tglLabel . ' pukul ' . $jamLabel . ' WITA).',
+                '/daftarkegiatan/' . $taskId,
+                'rapat_notulis'
+            );
         }
 
         // 8b. Notifikasi Khusus untuk Tim Dokumentasi
-        if (!empty($request->tim_dokumentasi)) {
-            $userDok = User::where('nama_lengkap', $request->tim_dokumentasi)->orWhere('username', $request->tim_dokumentasi)->first();
-            if ($userDok && $userDok->id !== \App\Support\SsoAuth::id()) {
-                DB::table('notifications')->insert([
-                    'id'              => (string) Str::uuid(),
-                    'type'            => 'App\Notifications\PeranKhususNotification',
-                    'notifiable_type' => 'App\User',
-                    'notifiable_id'   => $userDok->id,
-                    'data'            => json_encode([
-                        'judul' => 'Penugasan Tim Dokumentasi (Menunggu Persetujuan)',
-                        'pesan' => 'Anda ditugaskan sebagai Tim Dokumentasi pada rapat "' . $request->text . '" oleh ' . $pjNama . '. Status saat ini sedang menunggu persetujuan pemimpin rapat.',
-                        'url'   => '/daftarkegiatan/' . $task->id,
-                    ]),
-                    'read_at'         => null,
-                    'created_at'      => now(),
-                    'updated_at'      => now(),
-                ]);
-            }
+        foreach ($resolveMultipleUsers($request->tim_dokumentasi) as $userDok) {
+            $sendRapatNotif(
+                $userDok,
+                'dokumentasi',
+                'App\Notifications\PeranKhususNotification',
+                'Penugasan Tim Dokumentasi Rapat: ' . $request->text,
+                'Anda ditugaskan sebagai Tim Dokumentasi pada rapat "' . $request->text . '" oleh ' . $pjNama . ' (' . $tglLabel . ' pukul ' . $jamLabel . ' WITA).',
+                '/daftarkegiatan/' . $taskId,
+                'rapat_dokumentasi'
+            );
         }
+
+        $kunciFcm = array_values(array_unique($kunciFcm));
 
         // 9. Kirim Push Notification ke Google FCM jika token tersedia
         if (!empty($kunciFcm)) {

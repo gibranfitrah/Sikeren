@@ -103,11 +103,7 @@
                         @forelse ($rapatList as $post)
                         @php
                             $canAccessRapat = $currentUser && $currentUser->canAccessDetailKegiatan($post);
-                            $isPemimpinThisRapat = $currentUser && (
-                                strcasecmp($currentUser->nama_lengkap ?? '', $post->pemimpin ?? '') === 0 ||
-                                strcasecmp($currentUser->username ?? '', $post->pemimpin ?? '') === 0 ||
-                                (isset($currentUser->level) && strtolower($currentUser->level) === 'admin')
-                            );
+                            $isPemimpinThisRapat = $currentUser && $currentUser->canApproveTask($post);
                             $dateStr = \Carbon\Carbon::parse($post->start_date)->translatedFormat('d M Y');
                             $searchHaystack = strtolower(($post->text ?? '') . ' ' . $dateStr . ' ' . ($post->tempat ?? '') . ' ' . ($post->pemimpin ?? '') . ' ' . ($post->notulis ?? ''));
                         @endphp

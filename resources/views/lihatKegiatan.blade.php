@@ -23,40 +23,31 @@
     $rapatSuratLink = $firstItem->surat ?? ($task->surat ?? null);
     $rapatId = $firstItem->id ?? ($task->id ?? $id);
 
-    $currentUserNama = trim(\App\Support\SsoAuth::user()->nama_lengkap ?? (\App\Support\SsoAuth::user()->name ?? ''));
-    $currentUserNip = trim(\App\Support\SsoAuth::user()->niplama ?? '');
-    $currentUserNipBaru = trim(\App\Support\SsoAuth::user()->nipbaru ?? '');
-    $isAdmin = \App\Support\SsoAuth::check() && (\App\Support\SsoAuth::user()->isAdmin() || (isset(\App\Support\SsoAuth::user()->level) && strtolower(\App\Support\SsoAuth::user()->level) === 'admin'));
+    $authUserObj = \App\Support\SsoAuth::user();
+    $currentUserNama = trim($authUserObj->nama_lengkap ?? ($authUserObj->name ?? ''));
+    $currentUserNip = trim($authUserObj->niplama ?? '');
+    $currentUserNipBaru = trim($authUserObj->nipbaru ?? '');
+    $isAdmin = $authUserObj && (\App\Support\SimpatiRoles::isSuperAdmin($authUserObj) || (isset($authUserObj->level) && strtolower($authUserObj->level) === 'admin'));
     $rapatPj = $firstItem->penanggung_jawab ?? ($task->penanggung_jawab ?? '');
 
-    $isPjRapat = \App\Support\SsoAuth::check() && (
-        (!empty($rapatPj) && (
-            strcasecmp($currentUserNama, trim($rapatPj)) === 0 ||
-            $currentUserNip === trim($rapatPj) ||
-            $currentUserNipBaru === trim($rapatPj) ||
-            str_contains(strtolower($rapatPj), strtolower($currentUserNama)) ||
-            str_contains(strtolower($currentUserNama), strtolower($rapatPj))
-        ))
-    );
+    $isPjRapat = $authUserObj && $authUserObj->matchesPersonIdentifier($rapatPj);
 
-    $isUserPeserta = $kegiatans->contains(function($p) use ($currentUserNip, $currentUserNipBaru, $currentUserNama) {
+    $isUserPeserta = $kegiatans->contains(function($p) use ($currentUserNip, $currentUserNipBaru, $authUserObj) {
         return ($currentUserNip && $currentUserNip !== '-' && $p->def === $currentUserNip) ||
                ($currentUserNipBaru && $currentUserNipBaru !== '-' && $p->nipbaru === $currentUserNipBaru) ||
-               (!empty($currentUserNama) && strcasecmp($p->abc ?? '', $currentUserNama) === 0);
+               ($authUserObj && $authUserObj->matchesPersonIdentifier($p->abc ?? ''));
     });
 
-    $isPemimpin = \App\Support\SsoAuth::check() && (
-        strcasecmp($currentUserNama, trim($rapatPemimpin ?? '')) === 0 ||
-        $currentUserNip === trim($rapatPemimpin ?? '') ||
+    // Pemimpin Rapat maupun Ketua Tim / PJ yang ditunjuk (serta Super Admin) berhak menyetujui / menolak rapat
+    $isPemimpin = $authUserObj && (
+        $authUserObj->matchesPersonIdentifier($rapatPemimpin ?? '') ||
+        $isPjRapat ||
         $isAdmin
     );
-    $isNotulis = \App\Support\SsoAuth::check() && (
-        strcasecmp($currentUserNama, trim($rapatNotulis ?? '')) === 0 ||
-        strcasecmp($currentUserNama, trim($rapatDokumentasi ?? '')) === 0 ||
-        strcasecmp($currentUserNama, trim($rapatPj ?? '')) === 0 ||
-        $currentUserNip === trim($rapatNotulis ?? '') ||
-        $currentUserNip === trim($rapatDokumentasi ?? '') ||
-        $currentUserNip === trim($rapatPj ?? '') ||
+    $isNotulis = $authUserObj && (
+        $authUserObj->matchesPersonIdentifier($rapatNotulis ?? '') ||
+        $authUserObj->matchesPersonIdentifier($rapatDokumentasi ?? '') ||
+        $isPjRapat ||
         $isPemimpin ||
         $isAdmin
     );

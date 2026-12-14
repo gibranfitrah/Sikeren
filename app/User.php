@@ -283,7 +283,7 @@ class User extends Authenticatable
             return in_array($testRole, ['super_admin', 'admin_pst'], true);
         }
 
-        if ($this->isAdmin()) {
+        if ($this->isAdmin() || \App\Support\SimpatiRoles::isSuperAdmin($this) || \App\Support\SimpatiRoles::hasRole($this, 'admin_pst')) {
             return true;
         }
 
@@ -642,7 +642,7 @@ class User extends Authenticatable
     public function canAccessDetailKegiatan($task = null)
     {
         // 1. Super Administrator memiliki akses penuh ke seluruh kegiatan & rapat
-        if ($this->isAdmin()) {
+        if ($this->isAdmin() || \App\Support\SimpatiRoles::isSuperAdmin($this)) {
             return true;
         }
 
@@ -878,5 +878,158 @@ class User extends Authenticatable
 
         // Jika dari tim lain dan TIDAK DITUNJUK, maka akses ditolak
         return false;
+    }
+
+    /**
+     * Normalisasi nama pegawai (hapus gelar depan/belakang & tanda baca agar
+     * "Muhammad Rizal Karim, S.ST." selalu cocok dengan "Muhammad Rizal Karim, SST" atau "Muhammad Rizal Karim").
+     */
+    public static function normalizePersonName(?string $raw): string
+    {
+        $s = trim((string) $raw);
+        if ($s === '' || $s === '-') {
+            return '';
+        }
+        // Ambil bagian sebelum koma pertama (gelar belakang biasanya setelah koma)
+        $beforeComma = explode(',', $s)[0];
+        // Hapus gelar depan umum (Dr., Ir., H., Hj., Prof.)
+        $beforeComma = preg_replace('/^(?:prof\.?|dr\.?|ir\.?|h\.?|hj\.?)\s+/i', '', trim($beforeComma));
+        // Hapus gelar belakang yang tidak dipisah koma (S.ST, SST, S.Tr.Stat, S.Stat, S.Si, M.Si, S.E, SE, S.P, S.Ikom, ST, dll.)
+        $beforeComma = preg_replace('/\b(?:s\.?tr\.?stat\.?|s\.?stat\.?|s\.?st\.?|sst|s\.?si\.?|m\.?si\.?|m\.?ec\.?dev\.?|m\.?e\.?k\.?k\.?|m\.?e\.?|m\.?a\.?|m\.?p\.?p\.?|m\.?s\.?e\.?|s\.?e\.?|s\.?p\.?|s\.?pd\.?|s\.?psi\.?|s\.?h\.?|s\.?t\.?|s\.?ikom\.?|a\.?md\.?(?:kom)?\.?)\b/i', '', $beforeComma);
+        $clean = preg_replace('/[^a-z0-9\s]/i', ' ', $beforeComma);
+        $clean = preg_replace('/\s+/', ' ', strtolower(trim($clean)));
+        return $clean;
+    }
+
+    /**
+     * Cek apakah user login ini cocok dengan string nama / NIP / username target (mendukung variasi gelar & sesi SSO).
+     */
+    public function matchesPersonIdentifier(?string $target): bool
+    {
+        $tRaw = trim((string) $target);
+        if ($tRaw === '' || $tRaw === '-') {
+            return false;
+        }
+
+        $tLower = strtolower($tRaw);
+        $tNorm  = self::normalizePersonName($tRaw);
+
+        $myNips = array_filter([
+            trim((string) ($this->niplama ?? '')),
+            trim((string) ($this->nipbaru ?? '')),
+            trim((string) session('sso_user.nip', '')),
+            trim((string) session('sso_user.nipbaru', '')),
+        ], fn ($v) => $v !== '' && $v !== '-');
+
+        foreach ($myNips as $nip) {
+            if ($tRaw === $nip || str_contains($tRaw, $nip)) {
+                return true;
+            }
+        }
+
+        $myUsernames = array_filter([
+            strtolower(trim((string) ($this->username ?? ''))),
+            strtolower(trim((string) session('sso_user.username', ''))),
+        ], fn ($v) => $v !== '');
+
+        foreach ($myUsernames as $uname) {
+            if ($tLower === $uname) {
+                return true;
+            }
+        }
+
+        $myNamesRaw = array_filter([
+            trim((string) ($this->nama_lengkap ?? '')),
+            trim((string) ($this->name ?? '')),
+            trim((string) session('sso_user.nama', '')),
+        ], fn ($v) => $v !== '');
+
+        foreach ($myNamesRaw as $mRaw) {
+            if (strcasecmp($mRaw, $tRaw) === 0) {
+                return true;
+            }
+            $mNorm = self::normalizePersonName($mRaw);
+            if ($mNorm !== '' && $tNorm !== '') {
+                if ($mNorm === $tNorm) {
+                    return true;
+                }
+                // Cocokkan bila salah satu mengandung nama penuh lainnya (minimal 2 kata / >= 6 karakter)
+                if (strlen($mNorm) >= 6 && strlen($tNorm) >= 6 && (str_contains($mNorm, $tNorm) || str_contains($tNorm, $mNorm))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Cek apakah user login berhak menyetujui / menolak rapat atau kegiatan ini:
+     * Super Admin / Admin, Pemimpin Rapat, atau Ketua Tim / Penanggung Jawab (PJ).
+     */
+    public function canApproveTask($task): bool
+    {
+        if (!$task) {
+            return false;
+        }
+        if ($this->isAdmin() || \App\Support\SimpatiRoles::isSuperAdmin($this)) {
+            return true;
+        }
+        $pemimpin = is_object($task) ? ($task->pemimpin ?? null) : ($task['pemimpin'] ?? null);
+        $pj       = is_object($task) ? ($task->penanggung_jawab ?? null) : ($task['penanggung_jawab'] ?? null);
+
+        return $this->matchesPersonIdentifier($pemimpin)
+            || $this->matchesPersonIdentifier($pj);
+    }
+
+    /**
+     * Cari User di database berdasarkan NIP lama, NIP baru, username, nama lengkap, atau variasi nama/gelar.
+     */
+    public static function findByIdentifier(?string $identifier, $allUsers = null): ?self
+    {
+        $raw = trim((string) $identifier);
+        if ($raw === '' || $raw === '-') {
+            return null;
+        }
+
+        $users = $allUsers ?? self::all();
+        $rawLower = strtolower($raw);
+        $rawNorm  = self::normalizePersonName($raw);
+
+        // 1. Cocokkan persis berdasarkan NIP / username / nama_lengkap
+        foreach ($users as $u) {
+            if (!empty($u->niplama) && trim((string) $u->niplama) === $raw) {
+                return $u;
+            }
+            if (!empty($u->nipbaru) && trim((string) $u->nipbaru) === $raw) {
+                return $u;
+            }
+            if (!empty($u->username) && strtolower(trim((string) $u->username)) === $rawLower) {
+                return $u;
+            }
+            if (!empty($u->nama_lengkap) && strcasecmp(trim((string) $u->nama_lengkap), $raw) === 0) {
+                return $u;
+            }
+        }
+
+        // 2. Cocokkan berdasarkan nama yang sudah dinormalisasi (abaikan variasi gelar S.ST. vs SST)
+        if ($rawNorm !== '') {
+            foreach ($users as $u) {
+                $uNorm = self::normalizePersonName($u->nama_lengkap ?? '');
+                if ($uNorm !== '' && $uNorm === $rawNorm) {
+                    return $u;
+                }
+            }
+            if (strlen($rawNorm) >= 6) {
+                foreach ($users as $u) {
+                    $uNorm = self::normalizePersonName($u->nama_lengkap ?? '');
+                    if ($uNorm !== '' && strlen($uNorm) >= 6 && (str_contains($uNorm, $rawNorm) || str_contains($rawNorm, $uNorm))) {
+                        return $u;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 }

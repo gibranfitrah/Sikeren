@@ -537,67 +537,86 @@ class KegiatanController extends Controller
 
         $pjNama = $request->input('penanggung_jawab') ?: (\App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : 'Ketua Tim / PJ');
 
-        // Notifikasi ke seluruh peserta penugasan
+        $allUsers = User::all();
+        $targetUrl = ($request->jenis === 'Rapat' || !empty($request->start_jam)) ? ('/daftarkegiatan/' . $request->tes) : ('/detail_kegiatan/' . $request->tes);
+        $sentKeys = [];
+
+        $sendNotifKeg = function (?User $recipient, string $roleKey, string $type, string $judul, string $pesan) use (&$sentKeys, &$kunci, $targetUrl) {
+            if (!$recipient || empty($recipient->id)) {
+                return;
+            }
+            $k = ((int)$recipient->id) . '|' . $roleKey;
+            if (isset($sentKeys[$k])) {
+                return;
+            }
+            $sentKeys[$k] = true;
+            $payload = ['judul' => $judul, 'pesan' => $pesan, 'url' => $targetUrl];
+            if (class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::insertNotificationRow($recipient, (int)$recipient->id, $type, $payload, 'rapat');
+            } else {
+                DB::table('notifications')->insert([
+                    'id'              => (string) Str::uuid(),
+                    'type'            => $type,
+                    'notifiable_type' => 'App\User',
+                    'notifiable_id'   => $recipient->id,
+                    'data'            => json_encode($payload),
+                    'read_at'         => null,
+                    'created_at'      => now(),
+                    'updated_at'      => now(),
+                ]);
+            }
+            if (!empty($recipient->token_google)) {
+                $kunci[] = $recipient->token_google;
+            }
+        };
+
+        // Notifikasi ke seluruh peserta penugasan (termasuk bila pembuat menunjuk dirinya sendiri)
         if (is_array($pegawai)) {
             foreach ($pegawai as $nip) {
+                $user = User::findByIdentifier((string)$nip, $allUsers);
                 $tugas = new penugasan();
                 $tugas->id_kegiatan = $request->tes;
-                $tugas->niplama     = $nip;
+                $tugas->niplama     = $user ? $user->niplama : (string)$nip;
+                if ($user && !empty($user->nama_lengkap)) {
+                    $tugas->peserta = $user->nama_lengkap;
+                }
                 $tugas->save();
 
-                $user = User::where('niplama', $nip)->first();
-                if ($user && $user->id !== \App\Support\SsoAuth::id()) {
-                    DB::table('notifications')->insert([
-                        'id'              => (string) Str::uuid(),
-                        'type'            => 'App\Notifications\PenugasanNotification',
-                        'notifiable_type' => 'App\User',
-                        'notifiable_id'   => $user->id,
-                        'data'            => json_encode([
-                            'judul' => 'Undangan Penugasan Kegiatan: ' . ($request->text ?? $request->agenda),
-                            'pesan' => 'Anda ditugaskan oleh ' . $pjNama . ' (Ketua Tim / PJ) untuk kegiatan: ' . ($request->text ?? $request->agenda),
-                            'url'   => ($request->jenis === 'Rapat' || !empty($request->start_jam)) ? ('/rapat/tiket-qr/' . $request->tes) : ('/detail_kegiatan/' . $request->tes),
-                        ]),
-                        'read_at'         => null,
-                        'created_at'      => now(),
-                        'updated_at'      => now(),
-                    ]);
-
-                    if (!empty($user->token_google)) {
-                        $kunci[] = $user->token_google;
-                    }
+                if ($user) {
+                    $sendNotifKeg(
+                        $user,
+                        'peserta',
+                        'App\Notifications\PenugasanNotification',
+                        'Undangan Penugasan Kegiatan: ' . ($request->text ?? $request->agenda),
+                        'Anda ditugaskan oleh ' . $pjNama . ' (Ketua Tim / PJ) untuk kegiatan: ' . ($request->text ?? $request->agenda)
+                    );
                 }
             }
         }
 
-        // Notifikasi Peran Khusus
+        // Notifikasi Peran Khusus (Pemimpin Rapat, Ketua Tim/PJ, Notulis, Tim Dokumentasi)
         $roles_to_notify = [
-            ['role' => 'Pemimpin Rapat', 'name' => $request->input('pemimpin'), 'msg' => 'Anda ditunjuk sebagai Pemimpin Rapat oleh ' . $pjNama . '. Harap tinjau kegiatan ini.'],
-            ['role' => 'Notulis', 'name' => $request->input('notulis'), 'msg' => 'Anda ditunjuk sebagai Notulis untuk rapat ini oleh ' . $pjNama . '.'],
-            ['role' => 'Tim Dokumentasi', 'name' => $request->input('tim_dokumentasi'), 'msg' => 'Anda ditunjuk sebagai Tim Dokumentasi untuk kegiatan ini oleh ' . $pjNama . '.'],
-            ['role' => 'Penanggung Jawab', 'name' => $request->input('penanggung_jawab'), 'msg' => 'Anda ditunjuk sebagai Penanggung Jawab untuk kegiatan ini.']
+            ['key' => 'pemimpin', 'role' => 'Pemimpin Rapat', 'type' => 'App\Notifications\ApprovalRapatNotification', 'name' => $request->input('pemimpin'), 'msg' => 'Anda ditunjuk sebagai Pemimpin Rapat oleh ' . $pjNama . '. Harap tinjau dan setujui pelaksanaan rapat ini.'],
+            ['key' => 'pj', 'role' => 'Ketua Tim / PJ', 'type' => 'App\Notifications\PenugasanKegiatanNotification', 'name' => $request->input('penanggung_jawab'), 'msg' => 'Anda ditunjuk sebagai Ketua Tim / Penanggung Jawab (PJ) untuk kegiatan/rapat ini.'],
+            ['key' => 'notulis', 'role' => 'Notulis', 'type' => 'App\Notifications\NotulisRapatNotification', 'name' => $request->input('notulis'), 'msg' => 'Anda ditunjuk sebagai Notulis untuk rapat ini oleh ' . $pjNama . '.'],
+            ['key' => 'dokumentasi', 'role' => 'Tim Dokumentasi', 'type' => 'App\Notifications\PeranKhususNotification', 'name' => $request->input('tim_dokumentasi'), 'msg' => 'Anda ditunjuk sebagai Tim Dokumentasi untuk kegiatan ini oleh ' . $pjNama . '.'],
         ];
 
         foreach ($roles_to_notify as $role) {
             if (!empty($role['name'])) {
-                $userRole = User::where('nama_lengkap', $role['name'])->first();
-                if ($userRole && $userRole->id !== \App\Support\SsoAuth::id()) {
-                    DB::table('notifications')->insert([
-                        'id'              => (string) Str::uuid(),
-                        'type'            => 'App\Notifications\PeranKhususNotification',
-                        'notifiable_type' => 'App\User',
-                        'notifiable_id'   => $userRole->id,
-                        'data'            => json_encode([
-                            'judul' => 'Penugasan ' . $role['role'],
-                            'pesan' => $role['msg'] . ' Topik: ' . ($request->text ?? $request->agenda),
-                            'url'   => ($request->jenis === 'Rapat' || !empty($request->start_jam)) ? ('/rapat/tiket-qr/' . $request->tes) : ('/detail_kegiatan/' . $request->tes),
-                        ]),
-                        'read_at'         => null,
-                        'created_at'      => now(),
-                        'updated_at'      => now(),
-                    ]);
+                $userRole = User::findByIdentifier((string)$role['name'], $allUsers);
+                if ($userRole) {
+                    $sendNotifKeg(
+                        $userRole,
+                        $role['key'],
+                        $role['type'],
+                        'Penugasan ' . $role['role'] . ': ' . ($request->text ?? $request->agenda),
+                        $role['msg'] . ' Topik: ' . ($request->text ?? $request->agenda)
+                    );
                 }
             }
         }
+        $kunci = array_values(array_unique($kunci));
 
         // Kirim FCM Push Notification
         if (!empty($kunci)) {

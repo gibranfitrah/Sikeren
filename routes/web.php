@@ -264,6 +264,7 @@ Route::post('/kegiatan/{id}/status', [\App\Http\Controllers\KegiatanController::
     Route::get('/admin/simpati/jadwal/template', [\App\Http\Controllers\SimpatiJadwalController::class, 'template'])->name('simpati.jadwal.template');
     Route::get('/admin/simpati/jadwal/rekap', [\App\Http\Controllers\SimpatiJadwalController::class, 'rekap'])->name('simpati.jadwal.rekap');
     Route::post('/admin/simpati/jadwal/generate-otomatis', [\App\Http\Controllers\SimpatiJadwalController::class, 'generateOtomatis'])->name('simpati.jadwal.generate_otomatis');
+    Route::post('/admin/simpati/jadwal/reset-bulan', [\App\Http\Controllers\SimpatiJadwalController::class, 'resetBulan'])->name('simpati.jadwal.reset_bulan');
     Route::post('/admin/simpati/jadwal', [\App\Http\Controllers\SimpatiJadwalController::class, 'store'])->name('simpati.jadwal.store');
     Route::post('/admin/simpati/jadwal/upload', [\App\Http\Controllers\SimpatiJadwalController::class, 'upload'])->name('simpati.jadwal.upload');
     Route::post('/admin/simpati/jadwal/{id}/status', [\App\Http\Controllers\SimpatiJadwalController::class, 'updateStatus'])->name('simpati.jadwal.status');
@@ -297,6 +298,8 @@ Route::post('/kegiatan/{id}/status', [\App\Http\Controllers\KegiatanController::
     Route::post('/api/simpati/satpam/absen', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamAbsen'])->name('simpati.satpam.absen');
     Route::get('/api/simpati/satpam/evaluasi', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamEvaluasiIndex'])->name('simpati.satpam.evaluasi.index');
     Route::post('/api/simpati/satpam/evaluasi', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamEvaluasiStore'])->name('simpati.satpam.evaluasi.store');
+    Route::get('/admin/simpati/satpam/export-excel', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamExportExcel'])->name('simpati.satpam.export_excel');
+    Route::get('/admin/simpati/satpam/export-pdf', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamExportPdf'])->name('simpati.satpam.export_pdf');
     Route::post('/api/simpati/cs/ganti', [\App\Http\Controllers\SimpatiJadwalController::class, 'csGanti'])->name('simpati.cs.ganti');
 
     // Jadwal Pimpinan khusus Time Schedule (Hanya terlihat oleh Super Admin)

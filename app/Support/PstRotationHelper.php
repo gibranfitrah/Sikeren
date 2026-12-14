@@ -156,6 +156,95 @@ class PstRotationHelper
     /**
      * 53 Pegawai PST & Frontliner BPS Prov Sultra beserta pembagian kelompok 1-13
      */
+    public const OFFICIAL_PST_SCHEDULE = [
+        // Format: 'YYYY-MM-DD' => [1 => [frontliner_ipds, petugas1, petugas2, petugas3], 2 => [...]]
+        // Sesuai Jadwal Resmi PST Desember 2026 (Frontliner dari IPDS selalu di posisi 1 / Baris 1)
+        '2026-12-01' => [
+            1 => ['340055818', '340018482', '340054307', '340059507'], // juned (FL) | Mula, wulan, Erni
+            2 => ['340062017', '340056946', '340060106', '340057915'], // Rian (FL)  | Ayu, Firda, Aci
+        ],
+        '2026-12-02' => [
+            1 => ['340057141', '340053923', '340057916', '340055487'], // Ipung (FL) | Parlindungan, Tito, Adiman
+            2 => ['340058386', '340060478', '340055840', '340059787'], // Rizal (FL) | Agri, Miftah, Tino
+        ],
+        '2026-12-03' => [
+            1 => ['340060763', '340057562', '340056847', '340056827'], // Wildan (FL) | ika, jaka, Fani
+            2 => ['340060221', '340056478', '340054309', '340066522'], // Haidar (FL) | Vianey, Zaima, mala
+        ],
+        '2026-12-04' => [
+            1 => ['340056900', '340055950', '340058507', '340016400'], // Suci (FL)   | Rahmina, Syifa, Tia
+            2 => ['340053916', '340017760', '340017375', '340017755'], // Hendri (FL) | Vitria, Sasa, Farha
+        ],
+        '2026-12-07' => [
+            1 => ['340054412', '340019247', '340017759', '340017751'], // Ridwan (FL) | Azwar, Irna, Uli
+            2 => ['340055818', '340050091', '340050193', '340053226'], // juned (FL)  | Imet, Lya, Titin
+        ],
+        '2026-12-08' => [
+            1 => ['340062017', '340056681', '340060193', '340017268'], // Rian (FL)  | Haris, Maudy, La Emi
+            2 => ['340057141', '340058670', '340060478', '340054307'], // Ipung (FL) | Denny, Agri, wulan
+        ],
+        '2026-12-09' => [
+            1 => ['340058386', '340059507', '340055950', '340060106'], // Rizal (FL)  | Erni, Rahmina, Firda
+            2 => ['340060763', '340057915', '340053923', '340057916'], // Wildan (FL) | Aci, Parlindungan, Tito
+        ],
+        '2026-12-10' => [
+            1 => ['340060221', '340059787', '340055487', '340055840'], // Haidar (FL) | Tino, Adiman, Miftah
+            2 => ['340053916', '340017760', '340057562', '340056847'], // Hendri (FL) | Vitria, ika, jaka
+        ],
+        '2026-12-11' => [
+            1 => ['340056900', '340056827', '340056478', '340054309'], // Suci (FL)   | Fani, Vianey, Zaima
+            2 => ['340054412', '340066522', '340056946', '340058507'], // Ridwan (FL) | mala, Ayu, Syifa
+        ],
+        '2026-12-14' => [
+            1 => ['340055818', '340016400', '340018482', '340017375'], // juned (FL) | Tia, Mula, Sasa
+            2 => ['340062017', '340017755', '340019247', '340017759'], // Rian (FL)  | Farha, Azwar, Irna
+        ],
+        '2026-12-15' => [
+            1 => ['340057141', '340017751', '340055487', '340050193'], // Ipung (FL) | Uli, Adiman, Lya
+            2 => ['340058386', '340056478', '340056681', '340060193'], // Rizal (FL) | Vianey, Haris, Maudy
+        ],
+        '2026-12-16' => [
+            1 => ['340060763', '340017268', '340058670', '340060478'], // Wildan (FL) | La Emi, Denny, Agri
+            2 => ['340060221', '340054307', '340056847', '340056946'], // Haidar (FL) | wulan, jaka, Ayu
+        ],
+        '2026-12-17' => [
+            1 => ['340054412', '340060106', '340057915', '340053923'], // Ridwan (FL) | Firda, Aci, Parlindungan
+            2 => ['340053916', '340057916', '340059787', '340017760'], // Hendri (FL) | Tito, Tino, Vitria
+        ],
+        '2026-12-18' => [
+            1 => ['340056900', '340055840', '340050091', '340057562'], // Suci (FL)  | Miftah, Imet, ika
+            2 => ['340055818', '340059507', '340056827', '340053226'], // juned (FL) | Erni, Fani, Titin
+        ],
+        '2026-12-21' => [
+            1 => ['340062017', '340054309', '340066522', '340018482'], // Rian (FL)  | Zaima, mala, Mula
+            2 => ['340057141', '340058507', '340016400', '340055950'], // Ipung (FL) | Syifa, Tia, Rahmina
+        ],
+        '2026-12-22' => [
+            1 => ['340058386', '340017375', '340017755', '340019247'], // Rizal (FL)  | Sasa, Farha, Azwar
+            2 => ['340060763', '340017759', '340017751', '340050091'], // Wildan (FL) | Irna, Uli, Imet
+        ],
+        '2026-12-23' => [
+            1 => ['340060221', '340050193', '340053226', '340056681'], // Haidar (FL) | Lya, Titin, Haris
+            2 => ['340056900', '340060193', '340017268', '340058670'], // Suci (FL)   | Maudy, La Emi, Denny
+        ],
+        '2026-12-28' => [
+            1 => ['340053916', '340060478', '340054307', '340059507'], // Hendri (FL) | Agri, wulan, Erni
+            2 => ['340054412', '340056946', '340060106', '340057915'], // Ridwan (FL) | Ayu, Firda, Aci
+        ],
+        '2026-12-29' => [
+            1 => ['340055818', '340053923', '340055487', '340059787'], // juned (FL) | Parlindungan, Adiman, Tino
+            2 => ['340062017', '340017760', '340055840', '340057916'], // Rian (FL)  | Vitria, Miftah, Tito
+        ],
+        '2026-12-30' => [
+            1 => ['340057141', '340057562', '340056847', '340056827'], // Ipung (FL) | ika, jaka, Fani
+            2 => ['340058386', '340056478', '340054309', '340066522'], // Rizal (FL) | Vianey, Zaima, mala
+        ],
+        '2026-12-31' => [
+            1 => ['340060763', '340018482', '340058507', '340016400'], // Wildan (FL) | Mula, Syifa, Tia
+            2 => ['340060221', '340055950', '340017375', '340017755'], // Haidar (FL) | Rahmina, Sasa, Farha
+        ],
+    ];
+
     public const PST_MASTER = [
         // Kelompok 1
         ['kelompok' => 1, 'role' => 'frontliner', 'urutan' => 1, 'panggilan' => 'Ipung', 'niplama' => '340057141', 'nama' => 'Muh. Arifiansyah Ayub', 'image_path' => '340057141.jpg'],
@@ -1201,14 +1290,17 @@ class PstRotationHelper
      */
     public static function notifyPstReplacementAssigned(JadwalLayanan $jadwal, ?User $penggantiUser = null, bool $notifyPeers = false, bool $deduplicate = false, ?string $penggantiNip = null): int
     {
-        if ($jadwal->grup !== 'pst' || !Schema::hasTable('notifications') || !Schema::hasTable('users')) {
+        if (!in_array($jadwal->grup, ['pst', 'ppid'], true) || !Schema::hasTable('notifications') || !Schema::hasTable('users')) {
             return 0;
         }
 
+        $isPpid = ($jadwal->grup === 'ppid');
         $allUsers = User::all();
         $usersById = $allUsers->keyBy('id');
-        $isFl = self::isOfficialFrontliner($jadwal->niplama, $jadwal->nama);
-        $kategoriLabel = $isFl ? 'Frontliner PST' : 'Petugas Layanan PST';
+        $isFl = !$isPpid && self::isOfficialFrontliner($jadwal->niplama, $jadwal->nama);
+        $kategoriLabel = $isPpid ? 'Petugas PPID' : ($isFl ? 'Frontliner PST' : 'Petugas Layanan PST');
+        $dashboardLabel = $isPpid ? 'Dashboard Pelayanan PPID' : 'Dashboard Pelayanan PST';
+        $legacyTipe = $isPpid ? 'ppid_ganti' : 'pst_ganti';
 
         $penggantiNamaRaw = trim((string)($jadwal->pengganti_nama ?? ''));
         if ($penggantiNamaRaw === '' && !empty($jadwal->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $jadwal->keterangan, $mPeng)) {
@@ -1218,7 +1310,7 @@ class PstRotationHelper
         $resolvedNip = trim((string)($penggantiNip ?? ''));
         if ($resolvedNip === '' && $penggantiNamaRaw !== '') {
             if (Schema::hasTable('petugas_layanans')) {
-                $plMatch = PetugasLayanan::where('grup', 'pst')
+                $plMatch = PetugasLayanan::where('grup', $jadwal->grup)
                     ->where('nama', $penggantiNamaRaw)
                     ->first();
                 if ($plMatch && !empty($plMatch->niplama)) {
@@ -1227,7 +1319,8 @@ class PstRotationHelper
             }
             if ($resolvedNip === '') {
                 $baseLower = strtolower(trim(explode(',', $penggantiNamaRaw)[0]));
-                foreach (self::PST_MASTER as $m) {
+                $masterList = $isPpid ? self::OFFICIAL_PPID : self::PST_MASTER;
+                foreach ($masterList as $m) {
                     $mNamaBase = strtolower(trim(explode(',', $m['nama'])[0]));
                     if ($baseLower === $mNamaBase || stripos($mNamaBase, $baseLower) !== false || stripos($baseLower, $mNamaBase) !== false) {
                         $resolvedNip = trim((string)$m['niplama']);
@@ -1258,7 +1351,7 @@ class PstRotationHelper
         $sent = 0;
         $notifiedIds = [];
 
-        $pushNotif = function (int $uid, string $type, string $judul, string $pesan, ?User $fallbackRecipient = null) use (&$sent, &$notifiedIds, $usersById, $jadwal, $isFl, $kategoriLabel, $tglLabel, $sesiLabel, $penggantiNama, $resolvedNip, $deduplicate) {
+        $pushNotif = function (int $uid, string $type, string $judul, string $pesan, ?User $fallbackRecipient = null) use (&$sent, &$notifiedIds, $usersById, $jadwal, $isFl, $kategoriLabel, $tglLabel, $sesiLabel, $penggantiNama, $resolvedNip, $deduplicate, $legacyTipe) {
             if ($uid <= 0 || in_array($uid, $notifiedIds, true)) {
                 return;
             }
@@ -1270,6 +1363,7 @@ class PstRotationHelper
                 'judul'             => $judul,
                 'pesan'             => $pesan,
                 'jadwal_id'         => (int)$jadwal->id,
+                'grup'              => $jadwal->grup,
                 'is_frontliner'     => $isFl,
                 'kategori'          => $kategoriLabel,
                 'nama_asal'         => $jadwal->nama,
@@ -1280,7 +1374,7 @@ class PstRotationHelper
                 'url'               => '/dashboard#petugas-bertugas-hari-ini',
             ];
             $recObj = $usersById->get($uid) ?: $fallbackRecipient;
-            if (self::insertNotificationRow($recObj, $uid, $type, $payload, 'pst_ganti')) {
+            if (self::insertNotificationRow($recObj, $uid, $type, $payload, $legacyTipe)) {
                 $sent++;
             }
         };
@@ -1291,7 +1385,7 @@ class PstRotationHelper
                 (int)$penggantiResolved->id,
                 'App\Notifications\PstPenggantiAssignedNotification',
                 "Penugasan Pengganti {$kategoriLabel}",
-                "Anda ditunjuk menggantikan {$jadwal->nama} sebagai {$kategoriLabel} pada {$tglLabel} ({$sesiLabel}). Nama Anda kini tampil di Dashboard Pelayanan PST.",
+                "Anda ditunjuk menggantikan {$jadwal->nama} sebagai {$kategoriLabel} pada {$tglLabel} ({$sesiLabel}). Nama Anda kini tampil di {$dashboardLabel}.",
                 $penggantiResolved
             );
         } elseif ($resolvedNip !== '') {
@@ -1305,7 +1399,7 @@ class PstRotationHelper
                 $ssoFallbackUid,
                 'App\Notifications\PstPenggantiAssignedNotification',
                 "Penugasan Pengganti {$kategoriLabel}",
-                "Anda ditunjuk menggantikan {$jadwal->nama} sebagai {$kategoriLabel} pada {$tglLabel} ({$sesiLabel}). Nama Anda kini tampil di Dashboard Pelayanan PST.",
+                "Anda ditunjuk menggantikan {$jadwal->nama} sebagai {$kategoriLabel} pada {$tglLabel} ({$sesiLabel}). Nama Anda kini tampil di {$dashboardLabel}.",
                 $virtualRecipient
             );
         }
@@ -1410,6 +1504,51 @@ class PstRotationHelper
      */
     public static function getRosterForDate(Carbon $date): array
     {
+        $dateStr = $date->toDateString();
+
+        // 1. Jika tanggal berada pada Jadwal Resmi PST (Desember 2026), gunakan tepat jadwal tersebut
+        //    dengan Frontliner dari IPDS selalu di Baris 1 + 3 Petugas Layanan PST di Baris 2-4
+        if (isset(self::OFFICIAL_PST_SCHEDULE[$dateStr])) {
+            $masterByNip = [];
+            foreach (self::PST_MASTER as $m) {
+                $masterByNip[trim((string)$m['niplama'])] = (object) $m;
+            }
+            $buildSession = function (array $nips) use ($masterByNip): array {
+                $list = [];
+                foreach ($nips as $idx => $nip) {
+                    $cleanNip = trim((string)$nip);
+                    if (isset($masterByNip[$cleanNip])) {
+                        $obj = clone $masterByNip[$cleanNip];
+                        $obj->urutan = $idx + 1;
+                        $list[] = $obj;
+                    }
+                }
+                usort($list, function ($a, $b) {
+                    $isFlA = self::isOfficialFrontliner($a->niplama ?? '', $a->nama ?? '');
+                    $isFlB = self::isOfficialFrontliner($b->niplama ?? '', $b->nama ?? '');
+                    if ($isFlA !== $isFlB) {
+                        return $isFlA ? -1 : 1;
+                    }
+                    return ($a->urutan ?? 2) <=> ($b->urutan ?? 2);
+                });
+                return $list;
+            };
+
+            $sesi1 = $buildSession(self::OFFICIAL_PST_SCHEDULE[$dateStr][1] ?? []);
+            $sesi2 = $buildSession(self::OFFICIAL_PST_SCHEDULE[$dateStr][2] ?? []);
+
+            return [
+                'sesi_1' => $sesi1,
+                'sesi_2' => $sesi2,
+                'all'    => array_merge($sesi1, $sesi2),
+            ];
+        }
+
+        // 2. Desember 2026 di luar jadwal resmi (akhir pekan & libur Natal 24-25 Des): tidak ada jadwal PST
+        if ($date->year === 2026 && $date->month === 12) {
+            return ['sesi_1' => [], 'sesi_2' => [], 'all' => []];
+        }
+
         // Bagi master menjadi kelompok 1 s.d 13
         $groups = [];
         for ($k = 1; $k <= 13; $k++) {
@@ -1466,7 +1605,9 @@ class PstRotationHelper
     }
 
     /**
-     * Sinkronkan jadwal_layanans untuk satu tanggal tertentu (jika belum terisi)
+     * Sinkronkan jadwal_layanans PST untuk satu tanggal tertentu.
+     * - Untuk tanggal jadwal resmi Desember 2026: otomatis mengganti baris 'sistem' lama yang tidak sesuai
+     *   tanpa menimpa baris manual/upload atau baris yang sudah diberi pengganti/status khusus.
      */
     public static function syncDate(string $dateStr): void
     {
@@ -1480,10 +1621,62 @@ class PstRotationHelper
                 return;
             }
 
-            // Jika hari ini sudah terisi jadwal (minimal 8), tidak perlu insert ulang
-            $existingCount = JadwalLayanan::where('grup', 'pst')->where('tanggal', $dateStr)->count();
-            if ($existingCount >= 8) {
+            $roster = self::getRosterForDate($date);
+            $isOfficialDec2026 = ($date->year === 2026 && $date->month === 12);
+            $existingRows = JadwalLayanan::where('grup', 'pst')->where('tanggal', $dateStr)->get();
+
+            // Jika hari libur resmi Desember 2026 (24-25 Des), bersihkan baris sistem lama bila belum disentuh manual
+            if (empty($roster['all'])) {
+                if ($isOfficialDec2026 && $existingRows->isNotEmpty()) {
+                    JadwalLayanan::where('grup', 'pst')
+                        ->where('tanggal', $dateStr)
+                        ->where('sumber', 'sistem')
+                        ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                        ->where(function ($q) {
+                            $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
+                        })
+                        ->delete();
+                }
                 return;
+            }
+
+            // Jika bukan jadwal resmi Des 2026 dan sudah lengkap (>= 8), tidak perlu insert ulang
+            if (!$isOfficialDec2026 && $existingRows->count() >= 8) {
+                return;
+            }
+
+            // Untuk Des 2026: cek apakah baris 'sistem' lama masih memakai rotasi lama (tidak cocok jadwal resmi)
+            if ($isOfficialDec2026 && $existingRows->isNotEmpty()) {
+                $expectedPairs = [];
+                foreach ([1 => $roster['sesi_1'], 2 => $roster['sesi_2']] as $sNum => $list) {
+                    foreach ($list as $p) {
+                        $expectedPairs[$sNum . ':' . trim((string)$p->niplama)] = true;
+                    }
+                }
+                $hasMismatch = false;
+                $matchedExpected = 0;
+                foreach ($existingRows as $r) {
+                    $k = ((int)($r->sesi ?: 1)) . ':' . trim((string)($r->niplama ?? ''));
+                    if (isset($expectedPairs[$k])) {
+                        $matchedExpected++;
+                    } elseif ($r->sumber === 'sistem' && empty($r->pengganti_nama) && in_array($r->status, ['Bertugas', 'Terjadwal'], true)) {
+                        $hasMismatch = true;
+                    }
+                }
+                if (!$hasMismatch && $existingRows->count() >= 8 && $matchedExpected >= 8) {
+                    return;
+                }
+                if ($hasMismatch) {
+                    JadwalLayanan::where('grup', 'pst')
+                        ->where('tanggal', $dateStr)
+                        ->where('sumber', 'sistem')
+                        ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                        ->where(function ($q) {
+                            $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
+                        })
+                        ->delete();
+                    $existingRows = JadwalLayanan::where('grup', 'pst')->where('tanggal', $dateStr)->get();
+                }
             }
 
             self::ensureDatabaseSeeded();
@@ -1493,11 +1686,19 @@ class PstRotationHelper
                 $dbPetugas = PetugasLayanan::where('grup', 'pst')->get()->keyBy('niplama');
             }
 
-            $roster = self::getRosterForDate($date);
+            $existingKeySet = [];
+            foreach ($existingRows as $r) {
+                $existingKeySet[((int)($r->sesi ?: 1)) . ':' . trim((string)($r->niplama ?? ''))] = true;
+            }
+
             $toInsert = [];
             $now = now();
+            $s1End = $date->isFriday() ? '11:30:00' : '12:00:00';
 
             foreach ($roster['sesi_1'] as $p) {
+                if (isset($existingKeySet['1:' . trim((string)$p->niplama)])) {
+                    continue;
+                }
                 $dbP = $dbPetugas[$p->niplama] ?? null;
                 $isFrontliner = self::isOfficialFrontliner($p->niplama, $p->nama);
                 $toInsert[] = [
@@ -1505,19 +1706,22 @@ class PstRotationHelper
                     'tanggal'     => $dateStr,
                     'sesi'        => 1,
                     'jam_mulai'   => '08:00:00',
-                    'jam_selesai' => '11:30:00',
+                    'jam_selesai' => $s1End,
                     'user_id'     => $dbP ? $dbP->user_id : null,
                     'niplama'     => $p->niplama,
                     'nama'        => $p->nama,
                     'status'      => 'Bertugas',
                     'sumber'      => 'sistem',
-                    'keterangan'  => $isFrontliner ? 'Frontliner PST Sesi 1' : 'Petugas Pelayanan PST Sesi 1',
+                    'keterangan'  => $isFrontliner ? 'Frontliner PST (IPDS) Sesi 1' : 'Petugas Pelayanan PST Sesi 1',
                     'created_at'  => $now,
                     'updated_at'  => $now,
                 ];
             }
 
             foreach ($roster['sesi_2'] as $p) {
+                if (isset($existingKeySet['2:' . trim((string)$p->niplama)])) {
+                    continue;
+                }
                 $dbP = $dbPetugas[$p->niplama] ?? null;
                 $isFrontliner = self::isOfficialFrontliner($p->niplama, $p->nama);
                 $toInsert[] = [
@@ -1531,7 +1735,7 @@ class PstRotationHelper
                     'nama'        => $p->nama,
                     'status'      => 'Bertugas',
                     'sumber'      => 'sistem',
-                    'keterangan'  => $isFrontliner ? 'Frontliner PST Sesi 2' : 'Petugas Pelayanan PST Sesi 2',
+                    'keterangan'  => $isFrontliner ? 'Frontliner PST (IPDS) Sesi 2' : 'Petugas Pelayanan PST Sesi 2',
                     'created_at'  => $now,
                     'updated_at'  => $now,
                 ];
@@ -1546,7 +1750,7 @@ class PstRotationHelper
     }
 
     /**
-     * Sinkronkan otomatis jadwal seluruh hari kerja dalam 1 bulan penuh secara BATCH (0.01 detik)
+     * Sinkronkan otomatis jadwal seluruh hari kerja dalam 1 bulan penuh secara BATCH (cepat & aman)
      */
     public static function syncMonth(int $tahun, int $bulan): int
     {
@@ -1554,24 +1758,45 @@ class PstRotationHelper
             return 0;
         }
 
-        $cacheKey = "pst_sync_month_{$tahun}_{$bulan}";
+        $cacheKey = "pst_sync_month_v2_{$tahun}_{$bulan}";
         if (\Illuminate\Support\Facades\Cache::has($cacheKey)) {
             return 0;
         }
 
         try {
-            // Cek cepat apakah bulan ini sudah terisi jadwal (minimal 50 entri)
-            $existingCount = JadwalLayanan::where('grup', 'pst')
-                ->whereYear('tanggal', $tahun)
-                ->whereMonth('tanggal', $bulan)
-                ->count();
+            $isOfficialDec2026 = ($tahun === 2026 && $bulan === 12);
 
-            if ($existingCount >= 50) {
-                \Illuminate\Support\Facades\Cache::put($cacheKey, true, now()->addDays(7));
-                return 0;
+            // Untuk bulan selain Des 2026, cek cepat apakah bulan ini sudah terisi jadwal (minimal 50 entri)
+            if (!$isOfficialDec2026) {
+                $existingCount = JadwalLayanan::where('grup', 'pst')
+                    ->whereYear('tanggal', $tahun)
+                    ->whereMonth('tanggal', $bulan)
+                    ->count();
+
+                if ($existingCount >= 50) {
+                    \Illuminate\Support\Facades\Cache::put($cacheKey, true, now()->addDays(7));
+                    return 0;
+                }
             }
 
             self::ensureDatabaseSeeded();
+
+            // Untuk Desember 2026 (jadwal resmi Excel): sinkronkan per hari agar jadwal lama 'sistem' bersih tertimpa
+            if ($isOfficialDec2026) {
+                $start = Carbon::create($tahun, $bulan, 1);
+                $daysInMonth = $start->daysInMonth;
+                for ($day = 1; $day <= $daysInMonth; $day++) {
+                    $d = Carbon::create($tahun, $bulan, $day);
+                    if (!$d->isWeekend()) {
+                        self::syncDate($d->toDateString());
+                    }
+                }
+                \Illuminate\Support\Facades\Cache::put($cacheKey, true, now()->addHours(6));
+                return JadwalLayanan::where('grup', 'pst')
+                    ->whereYear('tanggal', $tahun)
+                    ->whereMonth('tanggal', $bulan)
+                    ->count();
+            }
 
             // Cek tanggal mana saja yang sudah ada jadwal di bulan ini (hanya 1 query ringkas!)
             $existingDates = JadwalLayanan::where('grup', 'pst')

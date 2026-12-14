@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
@@ -11,7 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <link rel="stylesheet" href="{{ asset('build/assets/app-Bv9IVi4G.css') }}">
+    <link rel="stylesheet" href="{{ asset('build/assets/app-D_z8x-ud.css') }}">
 
     <style>
         body { font-family: 'Inter', sans-serif; }
@@ -48,7 +48,7 @@
                 {{ $task->text ?? ($task->agenda ?? 'Rapat Koordinasi BPS') }}
             </h1>
             <p class="text-sm text-slate-400 mt-2">
-                {{ \Carbon\Carbon::parse($task->start_date ?? date('Y-m-d'))->translatedFormat('l, d F Y') }} • {{ substr($task->start_jam ?? '08:30', 0, 5) }} WITA - {{ !empty($task->end_jam) ? substr($task->end_jam, 0, 5) . ' WITA' : 'Selesai' }}
+                {{ \Carbon\Carbon::parse($task->start_date ?? date('Y-m-d'))->translatedFormat('l, d F Y') }} â€¢ {{ substr($task->start_jam ?? '08:30', 0, 5) }} WITA - {{ !empty($task->end_jam) ? substr($task->end_jam, 0, 5) . ' WITA' : 'Selesai' }}
             </p>
         </div>
 

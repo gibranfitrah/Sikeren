@@ -77,9 +77,49 @@ class SimpatiRoles
         'admin_zoom'      => [],
     ];
 
-    /** Akun tester yang diizinkan memakai Mode Uji Role (Switch Role) untuk testing semua role. */
-    public const TESTER_NIPS = ['340058386'];
-    public const TESTER_USERNAMES = ['rizal.karim', 'admin'];
+    /** Daftar resmi pemegang role Admin SIKEREN / SIMPATI BPS Provinsi Sulawesi Tenggara. */
+    public const OFFICIAL_ADMIN_ROLES = [
+        // Super Admin: Fatchur Rochman (fatoer) & Muhammad Rizal Karim (rizal)
+        ['role' => 'super_admin',   'niplama' => '340016171', 'username' => 'fatoer',          'nama' => 'Fatchur Rochman'],
+        ['role' => 'super_admin',   'niplama' => '340058386', 'username' => 'rizal.karim',     'nama' => 'Muhammad Rizal Karim'],
+
+        // Admin SDM: Ardiman Adami & La Ode Haerul Saleh Wahid
+        ['role' => 'admin_sdm',     'niplama' => '340055490', 'username' => 'ardie_adami',     'nama' => 'Ardiman Adami'],
+        ['role' => 'admin_sdm',     'niplama' => '340055500', 'username' => 'laode.haerul',    'nama' => 'La Ode Haerul Saleh Wahid'],
+
+        // Admin PST: Arizka Selviana & Suci Safitriani
+        ['role' => 'admin_pst',     'niplama' => '340056221', 'username' => 'arizka.selviana', 'nama' => 'Arizka Selviana'],
+        ['role' => 'admin_pst',     'niplama' => '340056900', 'username' => 'safitriani',      'nama' => 'Suci Safitriani'],
+
+        // Admin PPID: Wa Ode Vitria Astika Sari & Ardin Jani
+        ['role' => 'admin_ppid',    'niplama' => '340017760', 'username' => 'vitria',          'nama' => 'Wa Ode Vitria Astika Sari'],
+        ['role' => 'admin_ppid',    'niplama' => '340064240', 'username' => 'ardinjani',       'nama' => 'Ardin Jani'],
+
+        // Admin Satpam: Irma Suryani & Emmanuella Caesarah Agatha Sumenge
+        ['role' => 'admin_satpam',  'niplama' => '340056159', 'username' => 'irma.suryani',    'nama' => 'Irma Suryani'],
+        ['role' => 'admin_satpam',  'niplama' => '340062815', 'username' => 'emmanuella-pppk', 'nama' => 'Emmanuella Caesarah Agatha Sumenge'],
+
+        // Admin Cleaning Service (CS): Irma Suryani & Emmanuella Caesarah Agatha Sumenge
+        ['role' => 'admin_cs',      'niplama' => '340056159', 'username' => 'irma.suryani',    'nama' => 'Irma Suryani'],
+        ['role' => 'admin_cs',      'niplama' => '340062815', 'username' => 'emmanuella-pppk', 'nama' => 'Emmanuella Caesarah Agatha Sumenge'],
+
+        // Admin Ruangan: Irma Suryani & Fitharia Susiyanti
+        ['role' => 'admin_ruangan', 'niplama' => '340056159', 'username' => 'irma.suryani',    'nama' => 'Irma Suryani'],
+        ['role' => 'admin_ruangan', 'niplama' => '340055494', 'username' => 'fitha',           'nama' => 'Fitharia Susiyanti'],
+
+        // Admin Zoom: Rian Alfa Nurfalah & Ardin Jani
+        ['role' => 'admin_zoom',    'niplama' => '340062017', 'username' => 'rianalfa',        'nama' => 'Rian Alfa Nurfalah'],
+        ['role' => 'admin_zoom',    'niplama' => '340064240', 'username' => 'ardinjani',       'nama' => 'Ardin Jani'],
+    ];
+
+    /** Penanda versi sinkronisasi satu kali untuk daftar resmi role admin. */
+    public const OFFICIAL_ROLES_STAMP_VERSION = '20261214_v1';
+
+    protected static bool $officialRolesChecked = false;
+
+    /** Akun tester yang diizinkan memakai Mode Uji Role (hanya aktif jika ENABLE_ROLE_TESTER=true di .env). */
+    public const TESTER_NIPS = [];
+    public const TESTER_USERNAMES = ['admin'];
 
     /** Daftar seluruh role yang bisa disimulasikan lewat Mode Uji Role. */
     public const TEST_ROLES = [
@@ -109,73 +149,40 @@ class SimpatiRoles
 
     /**
      * Cek apakah Mode Uji Role diaktifkan lewat .env (ENABLE_ROLE_TESTER=true/false).
+     * Default: false (nonaktif untuk produksi).
      */
     public static function isRoleTesterEnabled(): bool
     {
         $raw = function_exists('config')
-            ? config('app.enable_role_tester', env('ENABLE_ROLE_TESTER', true))
-            : env('ENABLE_ROLE_TESTER', true);
+            ? config('app.enable_role_tester', env('ENABLE_ROLE_TESTER', false))
+            : env('ENABLE_ROLE_TESTER', false);
 
         if (is_bool($raw)) {
             return $raw;
         }
         $parsed = filter_var($raw, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        return $parsed === null ? true : $parsed;
+        return $parsed === null ? false : $parsed;
     }
 
     /**
-     * Cek apakah akun berhak memakai Mode Uji Role (Muhammad Rizal Karim 340058386 / Super Admin asli).
+     * Cek apakah akun berhak memakai Mode Uji Role.
+     * Nonaktif untuk akun pegawai (termasuk Muhammad Rizal Karim & Super Admin BPS) karena sudah memakai role asli.
+     * Hanya aktif untuk akun Administrator lokal apabila ENABLE_ROLE_TESTER=true di .env.
      */
     public static function isTesterAccount(?User $user): bool
     {
-        if ($user === null) {
+        if ($user === null || !self::isRoleTesterEnabled()) {
             return false;
         }
 
-        $nip        = trim((string) ($user->niplama ?: session('sso_user.nip', '')));
-        $sessionNip = trim((string) session('sso_user.nip', ''));
         $username   = strtolower(trim((string) ($user->username ?: session('sso_user.username', ''))));
         $sessionUsr = strtolower(trim((string) session('sso_user.username', '')));
-        $email      = strtolower(trim((string) ($user->email ?: session('sso_user.email', ''))));
-        $sessionEml = strtolower(trim((string) session('sso_user.email', '')));
-        $nama       = strtolower(trim((string) ($user->nama_lengkap ?: session('sso_user.nama', ''))));
-        $sessionNm  = strtolower(trim((string) session('sso_user.nama', '')));
-
-        // Akun khusus tester Muhammad Rizal Karim selalu aktif untuk uji coba semua role admin & agenda
-        if (
-            in_array($nip, self::TESTER_NIPS, true)
-            || in_array($sessionNip, self::TESTER_NIPS, true)
-            || in_array($username, ['rizal.karim'], true)
-            || in_array($sessionUsr, ['rizal.karim'], true)
-            || $email === 'rizal.karim@bps.go.id'
-            || $sessionEml === 'rizal.karim@bps.go.id'
-            || str_contains($nama, 'rizal karim')
-            || str_contains($sessionNm, 'rizal karim')
-        ) {
-            return true;
-        }
-
-        if (!self::isRoleTesterEnabled()) {
-            return false;
-        }
 
         if (in_array($username, self::TESTER_USERNAMES, true) || in_array($sessionUsr, self::TESTER_USERNAMES, true)) {
             return true;
         }
         if (method_exists($user, 'isRawAdmin') && $user->isRawAdmin()) {
             return true;
-        }
-
-        // Cek apakah memegang role super_admin asli di DB
-        try {
-            if (Schema::hasTable('simpati_admin_roles') && !empty($user->id)) {
-                return \DB::table('simpati_admin_roles')
-                    ->where('user_id', $user->id)
-                    ->where('role', 'super_admin')
-                    ->exists();
-            }
-        } catch (\Throwable $e) {
-            // abaikan
         }
 
         return false;
@@ -200,6 +207,88 @@ class SimpatiRoles
         return null;
     }
 
+    /**
+     * Sinkronisasi satu kali daftar resmi role admin ke tabel simpati_admin_roles.
+     * Setelah stamp file dibuat, perubahan manual Super Admin di menu Kelola Admin tidak akan tertimpa.
+     */
+    public static function ensureOfficialRolesSynced(): void
+    {
+        if (self::$officialRolesChecked) {
+            return;
+        }
+        self::$officialRolesChecked = true;
+
+        try {
+            $stampPath = storage_path('app/simpati_official_roles_' . self::OFFICIAL_ROLES_STAMP_VERSION . '.lock');
+            if (is_file($stampPath)) {
+                return;
+            }
+            if (!Schema::hasTable('simpati_admin_roles')) {
+                return;
+            }
+            self::seedOfficialRoles(true);
+        } catch (\Throwable $e) {
+            // Abaikan bila DB belum siap saat boot/CLI
+        }
+    }
+
+    /**
+     * Terapkan daftar resmi pemegang role admin (OFFICIAL_ADMIN_ROLES) ke tabel simpati_admin_roles.
+     */
+    public static function seedOfficialRoles(bool $resetExisting = true): array
+    {
+        $result = ['inserted' => 0, 'missing' => []];
+
+        if (!Schema::hasTable('simpati_admin_roles')) {
+            return $result;
+        }
+
+        if ($resetExisting) {
+            \DB::table('simpati_admin_roles')->delete();
+        }
+
+        $now = now();
+        foreach (self::OFFICIAL_ADMIN_ROLES as $entry) {
+            $user = null;
+
+            if (!empty($entry['niplama'])) {
+                $user = User::where('niplama', $entry['niplama'])->first();
+            }
+            if (!$user && !empty($entry['username'])) {
+                $user = User::where('username', $entry['username'])->first();
+            }
+            if (!$user && !empty($entry['nama'])) {
+                $user = User::where('nama_lengkap', 'like', '%' . $entry['nama'] . '%')->first();
+            }
+            if (!$user && !empty($entry['nama']) && method_exists(User::class, 'findByIdentifier')) {
+                $user = User::findByIdentifier($entry['nama']);
+            }
+
+            if ($user) {
+                \DB::table('simpati_admin_roles')->updateOrInsert(
+                    ['user_id' => $user->id, 'role' => $entry['role']],
+                    ['created_at' => $now, 'updated_at' => $now]
+                );
+                $result['inserted']++;
+            } else {
+                $result['missing'][] = $entry;
+            }
+        }
+
+        try {
+            $stampPath = storage_path('app/simpati_official_roles_' . self::OFFICIAL_ROLES_STAMP_VERSION . '.lock');
+            $dir = dirname($stampPath);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+            @file_put_contents($stampPath, 'synced_at=' . date('c') . ';inserted=' . $result['inserted'] . PHP_EOL);
+        } catch (\Throwable $e) {
+            // Abaikan bila direktori storage tidak dapat ditulis
+        }
+
+        return $result;
+    }
+
     /** Daftar role milik user (kosong bila tabel belum tersedia). */
     public static function userRoles(User $user): array
     {
@@ -211,6 +300,8 @@ class SimpatiRoles
         if ($testRole !== null) {
             return in_array($testRole, self::ALL, true) ? [$testRole] : [];
         }
+
+        self::ensureOfficialRolesSynced();
 
         try {
             if (!Schema::hasTable('simpati_admin_roles')) {

@@ -434,7 +434,7 @@ class BookingRuanganController extends Controller
                 $csUserIds = $csOfficers->pluck('user_id')->filter()->unique()->all();
 
                 $adminCsIds = DB::table('simpati_admin_roles')
-                    ->where('role', 'admin_satpam_cs')
+                    ->whereIn('role', ['admin_cs', 'admin_satpam_cs'])
                     ->pluck('user_id')
                     ->all();
 

@@ -43,7 +43,7 @@ class SubKegiatanController extends Controller
         // Master data for modal / creation
         $currentUser = \App\Support\SsoAuth::user();
         $tasksQuery = Task::orderBy('id', 'desc');
-        if ($currentUser && !$currentUser->isAdmin()) {
+        if ($currentUser && !\App\Support\SimpatiRoles::isSuperAdmin($currentUser)) {
             $tasks = $tasksQuery->get()->filter(function ($t) use ($currentUser) {
                 return $currentUser->canAccessDetailKegiatan($t);
             })->values();

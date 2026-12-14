@@ -407,52 +407,62 @@
             @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
             @php
                 $u = \App\Support\SsoAuth::user();
-                $isSuperAdmin = $u->isAdmin();
-                $isAdminPst = $u->isAdminPst();
-                $activeRouteName = request()->route() ? request()->route()->getName() : '';
-                $currentGrup = request('grup');
-                $simpatiOpen = str_starts_with((string) $activeRouteName, 'simpati');
+                $isSuperAdmin = \App\Support\SimpatiRoles::isSuperAdmin($u);
                 $canManageSimpatiAdmins = \App\Support\SimpatiRoles::canManageAdmins($u);
+                $canManageSdm = \App\Support\SimpatiRoles::canManageSdm($u);
+                $canManageRuangan = \App\Support\SimpatiRoles::canManageRuangan($u);
+                $canManageZoom = \App\Support\SimpatiRoles::canManageZoom($u);
+                $manageableGrups = \App\Support\SimpatiRoles::manageableGrups($u);
+                $activeRouteName = request()->route() ? request()->route()->getName() : '';
+                $currentGrup = request('grup') ?: request('tab');
+                $simpatiOpen = str_starts_with((string) $activeRouteName, 'simpati')
+                    || str_starts_with((string) $activeRouteName, 'admin.pakaian');
 
                 $simpatiSub = [];
 
-                if ($isAdminPst && !$isSuperAdmin) {
-                    // Admin PST murni: Akses Petugas Layanan, Jadwal, dan Rekap
-                    $simpatiSub[] = [
-                        'route' => 'simpati.petugas.index',
-                        'params' => ['tab' => 'pst'],
-                        'label' => 'Petugas Layanan',
-                    ];
-                    $simpatiSub[] = [
-                        'route' => 'simpati.jadwal.index',
-                        'params' => ['grup' => 'pst'],
-                        'label' => 'Jadwal Layanan PST',
-                        'force_active' => true,
-                    ];
-                    $simpatiSub[] = [
-                        'route' => 'simpati.jadwal.rekap',
-                        'params' => ['grup' => 'pst'],
-                        'label' => 'Rekap Kehadiran PST',
-                    ];
-                } else {
-                    // Super Admin & Admin SIMPATI (SDM, Satpam, CS, PPID, dll)
+                if ($isSuperAdmin) {
+                    // Super Admin (Fatchur Rochman, Muhammad Rizal Karim, Administrator): akses penuh semua menu SIMPATI
                     $simpatiSub[] = ['route' => 'simpati.dashboard', 'params' => [], 'label' => 'Dashboard'];
                     $simpatiSub[] = ['route' => 'simpati.petugas.index', 'params' => ['tab' => 'pst'], 'label' => 'Petugas Layanan'];
                     $simpatiSub[] = ['route' => 'simpati.jadwal.index', 'params' => ['grup' => 'pst'], 'label' => 'Jadwal Layanan PST'];
                     $simpatiSub[] = ['route' => 'simpati.upacara.index', 'params' => [], 'label' => 'Petugas Upacara'];
                     $simpatiSub[] = ['route' => 'simpati.jadwal.index', 'params' => [], 'label' => 'Kelola Jadwal'];
                     $simpatiSub[] = ['route' => 'simpati.jadwal.rekap', 'params' => [], 'label' => 'Rekap Kehadiran'];
-
+                    $simpatiSub[] = ['route' => 'admin.pakaian.index', 'params' => [], 'label' => 'Pakaian Dinas & Hari Besar'];
                     if ($canManageSimpatiAdmins) {
                         $simpatiSub[] = ['route' => 'simpati.admins.index', 'params' => [], 'label' => 'Kelola Admin'];
                     }
                     $simpatiSub[] = ['route' => 'simpati.index', 'params' => [], 'label' => 'Integrasi SIMPATI'];
+                } else {
+                    // Admin per bidang (strict sesuai role yang dipegang)
+                    if (!empty($manageableGrups)) {
+                        foreach ($manageableGrups as $gKey) {
+                            $gUp = strtoupper($gKey);
+                            $simpatiSub[] = ['route' => 'simpati.petugas.index', 'params' => ['tab' => $gKey], 'label' => 'Petugas ' . $gUp];
+                            $simpatiSub[] = ['route' => 'simpati.jadwal.index', 'params' => ['grup' => $gKey], 'label' => 'Jadwal ' . $gUp];
+                            $simpatiSub[] = ['route' => 'simpati.jadwal.rekap', 'params' => ['grup' => $gKey], 'label' => 'Rekap ' . $gUp];
+                        }
+                    }
+                    if ($canManageSdm) {
+                        $simpatiSub[] = ['route' => 'simpati.upacara.index', 'params' => [], 'label' => 'Petugas Upacara'];
+                        $simpatiSub[] = ['route' => 'admin.pakaian.index', 'params' => [], 'label' => 'Pakaian Dinas & Hari Besar'];
+                    }
+                    if ($canManageRuangan || $canManageZoom) {
+                        $simpatiSub[] = [
+                            'route' => 'booking-ruangan.index',
+                            'params' => [],
+                            'label' => ($canManageRuangan && $canManageZoom) ? 'Ruangan & Zoom' : ($canManageRuangan ? 'Kelola Ruangan' : 'Kelola Zoom'),
+                        ];
+                    }
+                    if (empty($simpatiSub)) {
+                        $simpatiSub[] = ['route' => 'simpati.dashboard', 'params' => [], 'label' => 'Dashboard'];
+                    }
                 }
             @endphp
             <p class="sidebar-heading px-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 mt-4 whitespace-nowrap">Sistem & Integrasi</p>
             <div class="sidebar-divider my-1.5 border-t border-slate-800/80"></div>
 
-            <div x-data="{ simpatiOpen: {{ $simpatiOpen || ($isAdminPst && !$isSuperAdmin) ? 'true' : 'false' }} }">
+            <div x-data="{ simpatiOpen: {{ $simpatiOpen ? 'true' : 'false' }} }">
                 <button type="button"
                         @click="if (sidebarCollapsed) { toggleSidebar(); simpatiOpen = true; } else { simpatiOpen = !simpatiOpen; }"
                         :title="sidebarCollapsed ? 'SIMPATI' : ''"
@@ -467,11 +477,10 @@
                             $isSubActive = ($activeRouteName === $sub['route']);
                             if (isset($sub['params']['grup'])) {
                                 $isSubActive = $isSubActive && ($currentGrup === $sub['params']['grup']);
+                            } elseif (isset($sub['params']['tab'])) {
+                                $isSubActive = $isSubActive && ($currentGrup === $sub['params']['tab'] || ($isSuperAdmin && empty($currentGrup)));
                             } elseif ($sub['route'] === 'simpati.jadwal.index' && $currentGrup === 'pst') {
                                 $isSubActive = false;
-                            }
-                            if (!empty($sub['force_active']) && $isAdminPst && !$isSuperAdmin) {
-                                $isSubActive = true;
                             }
                         @endphp
                         <a href="{{ route($sub['route'], $sub['params'] ?? []) }}"

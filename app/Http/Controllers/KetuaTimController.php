@@ -243,14 +243,12 @@ class KetuaTimController extends Controller
         }
         $task = Task::create($taskData);
 
-        // 2. Simpan juga ke penugasans jika ada anggota
+        // 2. Simpan juga ke penugasans jika ada anggota (pakai pencarian nama fleksibel & insertNotificationRow)
+        $allUsers = User::all();
         $recordedUsers = [];
         $notifiedUserIds = [];
         foreach ($anggotaList as $namaOrNip) {
-            $user = User::where('nama_lengkap', $namaOrNip)
-                ->orWhere('niplama', $namaOrNip)
-                ->orWhere('username', $namaOrNip)
-                ->first();
+            $user = User::findByIdentifier((string)$namaOrNip, $allUsers);
 
             \App\penugasan::create([
                 'id_kegiatan' => $task->id,
@@ -259,26 +257,16 @@ class KetuaTimController extends Controller
             ]);
 
             if ($user) {
-                $recordedUsers[] = $user->id;
-            }
-
-            // Kirim notifikasi ke user yang ditugaskan
-            if ($user && $user->id !== \App\Support\SsoAuth::id()) {
+                $recordedUsers[] = (int)$user->id;
                 $notifiedUserIds[] = (int)$user->id;
-                DB::table('notifications')->insert([
-                    'id'              => (string) \Illuminate\Support\Str::uuid(),
-                    'type'            => 'App\Notifications\PenugasanKegiatanNotification',
-                    'notifiable_type' => 'App\User',
-                    'notifiable_id'   => $user->id,
-                    'data'            => json_encode([
-                        'judul' => 'Kegiatan Baru (' . $tim . '): ' . $request->agenda,
-                        'pesan' => 'Dibuat oleh ' . $creatorName . ' (PJ: ' . $request->pj . ') pada ' . date('d M Y', strtotime($startDate)) . ' di ' . $tempatVal . '.',
-                        'url'   => '/daftarkegiatan/' . $task->id,
-                    ]),
-                    'read_at'         => null,
-                    'created_at'      => now(),
-                    'updated_at'      => now(),
-                ]);
+                $payload = [
+                    'judul' => 'Kegiatan Baru (' . $tim . '): ' . $request->agenda,
+                    'pesan' => 'Dibuat oleh ' . $creatorName . ' (PJ: ' . $request->pj . ') pada ' . date('d M Y', strtotime($startDate)) . ' di ' . $tempatVal . '.',
+                    'url'   => '/daftarkegiatan/' . $task->id,
+                ];
+                if (class_exists(\App\Support\PstRotationHelper::class)) {
+                    \App\Support\PstRotationHelper::insertNotificationRow($user, (int)$user->id, 'App\Notifications\PenugasanKegiatanNotification', $payload, 'kegiatan');
+                }
             }
         }
 
@@ -324,15 +312,12 @@ class KetuaTimController extends Controller
             ]);
         }
 
-        // Pastikan Penanggung Jawab (PJ) selalu tersimpan di penugasan agar tugas langsung muncul di daftar tugas PJ
+        // Pastikan Penanggung Jawab (PJ) selalu tersimpan di penugasan & menerima notifikasi persetujuan
         if (!empty($request->pj)) {
-            $userPj = User::where('nama_lengkap', $request->pj)
-                ->orWhere('username', $request->pj)
-                ->orWhere('niplama', $request->pj)
-                ->first();
+            $userPj = User::findByIdentifier((string)$request->pj, $allUsers);
             
             $pjAlreadyRecorded = false;
-            if ($userPj && in_array($userPj->id, $recordedUsers, true)) {
+            if ($userPj && in_array((int)$userPj->id, $recordedUsers, true)) {
                 $pjAlreadyRecorded = true;
             }
 
@@ -343,6 +328,20 @@ class KetuaTimController extends Controller
                     'peserta'     => $userPj ? $userPj->nama_lengkap : $request->pj,
                     'keterangan'  => 'Penanggung Jawab (PJ)',
                 ]);
+            }
+
+            if ($userPj && class_exists(\App\Support\PstRotationHelper::class)) {
+                \App\Support\PstRotationHelper::insertNotificationRow(
+                    $userPj,
+                    (int)$userPj->id,
+                    'App\Notifications\ApprovalRapatNotification',
+                    [
+                        'judul' => 'Permohonan Persetujuan PJ: ' . $request->agenda,
+                        'pesan' => 'Anda ditunjuk sebagai Ketua Tim / PJ untuk "' . $request->agenda . '" (' . date('d M Y', strtotime($startDate)) . '). Silakan tinjau & setujui.',
+                        'url'   => '/daftarkegiatan/' . $task->id,
+                    ],
+                    'kegiatan_pj'
+                );
             }
         }
 

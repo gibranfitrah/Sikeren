@@ -19,14 +19,10 @@ class SimpatiAdminController extends Controller
     {
         $user = $this->authorizeManageAdmins();
 
-        // Auto-seed Admin Roles jika tabel masih kosong
+        // Sinkronisasi satu kali daftar resmi Admin Roles & fallback jika tabel masih kosong
+        SimpatiRoles::ensureOfficialRolesSynced();
         if (Schema::hasTable('simpati_admin_roles') && \DB::table('simpati_admin_roles')->count() === 0) {
-            $seederFile = database_path('seeds/SimpatiAdminRoleSeeder.php');
-            if (file_exists($seederFile)) {
-                require_once $seederFile;
-                $seeder = new \SimpatiAdminRoleSeeder();
-                $seeder->run();
-            }
+            SimpatiRoles::seedOfficialRoles(false);
         }
 
         $holders = [];

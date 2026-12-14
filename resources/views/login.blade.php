@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
@@ -20,8 +20,7 @@
     
     <!-- Vite for Tailwind CSS -->
     @vite(['resources/css/app.css'])
-    <link rel="stylesheet" href="{{ asset('build/assets/app-Bv9IVi4G.css') }}">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="{{ asset('build/assets/app-D_z8x-ud.css') }}">
     
     <style>
         body { font-family: 'Inter', sans-serif; }
@@ -373,7 +372,7 @@
 
                 <!-- Wrapper melayang + 3D tilt -->
                 <div class="sikeren-float-wrap w-full max-w-sm flex items-center justify-center">
-                    <div id="sikerenLogoCard" class="sikeren-logo-card w-full" title="SIKEREN — Sistem Kegiatan Terencana">
+                    <div id="sikerenLogoCard" class="sikeren-logo-card w-full" title="SIKEREN â€” Sistem Kegiatan Terencana">
                         <img src="{{ asset('assets/img/logo-sikeren.png') }}" alt="Logo SIKEREN" class="w-full h-auto block select-none pointer-events-none" draggable="false">
                         <div class="sikeren-logo-shine" style="-webkit-mask-image: url('{{ asset('assets/img/logo-sikeren.png') }}'); mask-image: url('{{ asset('assets/img/logo-sikeren.png') }}');"></div>
                     </div>

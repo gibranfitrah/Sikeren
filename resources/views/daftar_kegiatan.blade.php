@@ -34,7 +34,7 @@
     }
 
     $currentUser = \App\Support\SsoAuth::user();
-    $isPjUser = $currentUser && ($currentUser->isKetuaTimOrPj() || $currentUser->isAdmin());
+    $isPjUser = $currentUser && ($currentUser->isKetuaTimOrPj() || \App\Support\SimpatiRoles::isSuperAdmin($currentUser));
 @endphp
 
 <style>
@@ -782,11 +782,7 @@
                                 }
                             }
                             $canAccessRapat = $currentUser && $currentUser->canAccessDetailKegiatan($post);
-                            $isPemimpinThisRapat = $currentUser && (
-                                strcasecmp($currentUser->nama_lengkap ?? '', $post->pemimpin ?? '') === 0 ||
-                                strcasecmp($currentUser->username ?? '', $post->pemimpin ?? '') === 0 ||
-                                (isset($currentUser->level) && strtolower($currentUser->level) === 'admin')
-                            );
+                            $isPemimpinThisRapat = $currentUser && $currentUser->canApproveTask($post);
                         @endphp
                         <tr class="hover:bg-slate-50/60 transition-colors rapat-row">
                             <td class="px-4 sm:px-5 py-3">

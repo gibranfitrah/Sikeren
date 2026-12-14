@@ -22,24 +22,32 @@ Route::get('/berita-sisera/{id}', [SiseraBeritaController::class, 'show']);
 
 Route::get('/presensis-today', [PresensiApiController::class, 'today']);
 Route::get('/presensis-full-today', [PresensiApiController::class, 'fullToday']);
-Route::post('/presensi-create', [PresensiApiController::class, 'store']);
-Route::post('/generate-qr', [PresensiApiController::class, 'generate']);
 Route::get('/running-text', [PresensiApiController::class, 'index_running']);
 
 /*
 |--------------------------------------------------------------------------
-| STARLA API Integration - Jadwal Petugas PST
+| Endpoint Mutasi API & Integrasi STARLA (Dilindungi Bearer Token / API Key / Session)
+|--------------------------------------------------------------------------
+*/
+Route::middleware('api.auth')->group(function () {
+    Route::post('/presensi-create', [PresensiApiController::class, 'store']);
+    Route::post('/generate-qr', [PresensiApiController::class, 'generate']);
+    Route::post('/starla/pst-jadwal', [StarlaApiController::class, 'storeJadwalPst'])->name('api.starla.pst.store');
+    Route::resource('task', 'TaskController');
+    Route::resource('link', 'LinkController');
+});
+
+/*
+|--------------------------------------------------------------------------
+| STARLA API Integration - Read-only Public Feeds
 |--------------------------------------------------------------------------
 */
 Route::prefix('starla')->group(function () {
     Route::get('/pst-jadwal', [StarlaApiController::class, 'getJadwalPst'])->name('api.starla.pst.index');
-    Route::post('/pst-jadwal', [StarlaApiController::class, 'storeJadwalPst'])->name('api.starla.pst.store');
     Route::get('/petugas-hari-ini', [StarlaApiController::class, 'getPetugasHariIni'])->name('api.starla.petugas.hari_ini');
     Route::get('/ketersediaan', [StarlaApiController::class, 'getKetersediaanLive'])->name('api.starla.ketersediaan');
 });
 
-Route::resource('task', 'TaskController');
-Route::resource('link', 'LinkController');
 Route::middleware('auth:api')->get('/user', function (Request $request) {
     return $request->user();
 });

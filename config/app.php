@@ -51,7 +51,19 @@ return [
     |
     */
 
-    'enable_role_tester' => env('ENABLE_ROLE_TESTER', true),
+    'enable_role_tester' => env('ENABLE_ROLE_TESTER', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Internal & STARLA API Keys
+    |--------------------------------------------------------------------------
+    |
+    | Digunakan oleh middleware api.auth untuk mengamankan endpoint mutasi API.
+    |
+    */
+
+    'sikeren_api_key' => env('SIKEREN_API_KEY', ''),
+    'starla_api_key'  => env('STARLA_API_KEY', ''),
 
     /*
     |--------------------------------------------------------------------------

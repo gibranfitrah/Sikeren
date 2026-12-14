@@ -7,7 +7,7 @@
 
 @php
     $currentUser = $currentUser ?? \App\Support\SsoAuth::user();
-    $isPjUser = $currentUser && ($currentUser->isKetuaTimOrPj() || $currentUser->isAdmin());
+    $isPjUser = $currentUser && ($currentUser->isKetuaTimOrPj() || \App\Support\SimpatiRoles::isSuperAdmin($currentUser));
 @endphp
 
 <style>

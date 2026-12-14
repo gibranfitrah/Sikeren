@@ -94,7 +94,7 @@
     $providerChipLabel = $isBpsSsoLogin ? 'accounts.bps.go.id' : 'Sesi Lokal SIKEREN';
     $canSeeDevTools = $user && (
         (method_exists($user, 'isAdmin') && $user->isAdmin())
-        || (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin())
+        || \App\Support\SimpatiRoles::isSuperAdmin($user)
         || \App\Support\SimpatiRoles::isTesterAccount($user)
     );
 @endphp

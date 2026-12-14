@@ -305,36 +305,46 @@ class LihatKegiatanController extends Controller
                 return redirect()->back()->with(['error' => 'Aksi persetujuan ditolak: Jadwal rapat telah melewati batas waktu pelaksanaan (kedaluwarsa/batal).']);
             }
 
+            // Pastikan hanya Pemimpin Rapat, Ketua Tim/PJ, atau Super Admin yang dapat menyetujui/menolak
+            $actor = \App\Support\SsoAuth::user();
+            if ($actor && !$actor->canApproveTask($task)) {
+                return redirect()->back()->with(['error' => 'Aksi ditolak: Hanya Pemimpin Rapat, Ketua Tim/PJ, atau Super Admin yang dapat menyetujui atau menolak rapat ini.']);
+            }
+
             $task->update([
                 'setuju_rapat'    => $statusRapat,
                 'status_pemimpin' => $statusPemimpin,
                 'status'          => $statusTeks,
             ]);
 
-            $pjNama = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : ($task->penanggung_jawab ?: ($task->pemimpin ?: 'Ketua Tim / PJ'));
+            $pjNama = $actor ? $actor->nama_lengkap : ($task->penanggung_jawab ?: ($task->pemimpin ?: 'Ketua Tim / PJ'));
             $jenis = $task->jenis ?: 'Kegiatan';
 
-            // Kirim notifikasi realtime ke seluruh peserta dan anggota tim yang terlibat
+            // Kirim notifikasi realtime ke seluruh peserta, anggota tim, notulis, dan dokumentasi
+            $allUsers = User::all();
+            $usersById = $allUsers->keyBy('id');
             $participantIds = [];
 
             // Dari penugasans
             $penugasanUsers = \App\penugasan::where('id_kegiatan', $task->id)->get();
             foreach ($penugasanUsers as $p) {
-                $u = User::where('niplama', $p->niplama)
-                    ->orWhere('nama_lengkap', $p->peserta)
-                    ->first();
+                $u = User::findByIdentifier($p->niplama, $allUsers) ?: User::findByIdentifier($p->peserta, $allUsers);
                 if ($u) {
-                    $participantIds[] = $u->id;
+                    $participantIds[] = (int)$u->id;
                 }
             }
 
-            // Dari owners
+            // Dari owners (bisa berupa array atau string dipisah koma)
             $owners = $task->owners;
+            if (is_string($owners) && trim($owners) !== '') {
+                $decoded = json_decode($owners, true);
+                $owners = is_array($decoded) ? $decoded : array_filter(array_map('trim', explode(',', $owners)));
+            }
             if (is_array($owners)) {
                 foreach ($owners as $own) {
-                    $u = User::where('niplama', $own)->orWhere('nama_lengkap', $own)->orWhere('username', $own)->first();
+                    $u = User::findByIdentifier((string)$own, $allUsers);
                     if ($u) {
-                        $participantIds[] = $u->id;
+                        $participantIds[] = (int)$u->id;
                     }
                 }
             }
@@ -344,9 +354,9 @@ class LihatKegiatanController extends Controller
             foreach ($subMembers as $sub) {
                 if (!empty($sub->anggota_list)) {
                     foreach ($sub->anggota_list as $ang) {
-                        $u = User::where('nama_lengkap', $ang)->orWhere('username', $ang)->orWhere('niplama', $ang)->first();
+                        $u = User::findByIdentifier((string)$ang, $allUsers);
                         if ($u) {
-                            $participantIds[] = $u->id;
+                            $participantIds[] = (int)$u->id;
                         }
                     }
                 }
@@ -354,71 +364,68 @@ class LihatKegiatanController extends Controller
 
             $participantIds = array_unique(array_filter($participantIds));
 
-            $judulNotif = $statusRapat === 1 
-                ? ($jenis . ' Disetujui: ' . $task->text) 
+            $judulNotif = $statusRapat === 1
+                ? ($jenis . ' Disetujui: ' . $task->text)
                 : ($jenis . ' Ditolak: ' . $task->text);
 
             $pesanNotif = $statusRapat === 1
                 ? ($jenis . ' "' . $task->text . '" telah disetujui oleh ' . $pjNama . '. Agenda telah resmi aktif dan masuk ke Tugas Saya.')
                 : ($jenis . ' "' . $task->text . '" ditolak oleh ' . $pjNama . '.');
 
-            foreach ($participantIds as $userId) {
-                if ($userId !== \App\Support\SsoAuth::id()) {
+            $pushSafeNotif = function (?User $u, string $type, string $judul, string $pesan, string $url, string $legacy = 'rapat') {
+                if (!$u || empty($u->id)) {
+                    return;
+                }
+                $payload = ['judul' => $judul, 'pesan' => $pesan, 'url' => $url];
+                if (class_exists(\App\Support\PstRotationHelper::class)) {
+                    \App\Support\PstRotationHelper::insertNotificationRow($u, (int)$u->id, $type, $payload, $legacy);
+                } else {
                     DB::table('notifications')->insert([
                         'id'              => (string) Str::uuid(),
-                        'type'            => 'App\Notifications\KegiatanStatusNotification',
+                        'type'            => $type,
                         'notifiable_type' => 'App\User',
-                        'notifiable_id'   => $userId,
-                        'data'            => json_encode([
-                            'judul' => $judulNotif,
-                            'pesan' => $pesanNotif,
-                            'url'   => '/tugas-saya',
-                        ]),
+                        'notifiable_id'   => $u->id,
+                        'data'            => json_encode($payload),
                         'read_at'         => null,
                         'created_at'      => now(),
                         'updated_at'      => now(),
                     ]);
                 }
+            };
+
+            foreach ($participantIds as $userId) {
+                if ($userId !== (int)\App\Support\SsoAuth::id()) {
+                    $pushSafeNotif($usersById->get($userId), 'App\Notifications\KegiatanStatusNotification', $judulNotif, $pesanNotif, '/daftarkegiatan/' . $task->id, 'rapat_status');
+                }
             }
+
             // Notifikasi khusus untuk Notulis ketika Rapat Disetujui
             if ($statusRapat === 1 && !empty($task->notulis)) {
-                $userNotulis = User::where('nama_lengkap', $task->notulis)->orWhere('username', $task->notulis)->first();
-                if ($userNotulis && $userNotulis->id !== \App\Support\SsoAuth::id()) {
-                    DB::table('notifications')->insert([
-                        'id'              => (string) Str::uuid(),
-                        'type'            => 'App\Notifications\NotulisRapatNotification',
-                        'notifiable_type' => 'App\User',
-                        'notifiable_id'   => $userNotulis->id,
-                        'data'            => json_encode([
-                            'judul' => 'Rapat Disetujui - Silakan Isi Notulen',
-                            'pesan' => 'Rapat "' . $task->text . '" telah disetujui oleh ' . $pjNama . '. Silakan membuka detail rapat untuk mengisi Hasil Pembahasan Rapat, Tautan Bahan/Materi, dan Tautan Foto Dokumentasi.',
-                            'url'   => '/daftarkegiatan/' . $task->id,
-                        ]),
-                        'read_at'         => null,
-                        'created_at'      => now(),
-                        'updated_at'      => now(),
-                    ]);
+                $userNotulis = User::findByIdentifier($task->notulis, $allUsers);
+                if ($userNotulis) {
+                    $pushSafeNotif(
+                        $userNotulis,
+                        'App\Notifications\NotulisRapatNotification',
+                        'Rapat Disetujui - Silakan Isi Notulen',
+                        'Rapat "' . $task->text . '" telah disetujui oleh ' . $pjNama . '. Silakan membuka detail rapat untuk mengisi Hasil Pembahasan Rapat, Tautan Bahan/Materi, dan Tautan Foto Dokumentasi.',
+                        '/daftarkegiatan/' . $task->id,
+                        'rapat_notulis'
+                    );
                 }
             }
 
             // Notifikasi khusus untuk Tim Dokumentasi ketika Rapat Disetujui
             if ($statusRapat === 1 && !empty($task->tim_dokumentasi)) {
-                $userDok = User::where('nama_lengkap', $task->tim_dokumentasi)->orWhere('username', $task->tim_dokumentasi)->first();
-                if ($userDok && $userDok->id !== \App\Support\SsoAuth::id()) {
-                    DB::table('notifications')->insert([
-                        'id'              => (string) Str::uuid(),
-                        'type'            => 'App\Notifications\PeranKhususNotification',
-                        'notifiable_type' => 'App\User',
-                        'notifiable_id'   => $userDok->id,
-                        'data'            => json_encode([
-                            'judul' => 'Rapat Disetujui - Dokumentasi Rapat',
-                            'pesan' => 'Rapat "' . $task->text . '" telah disetujui oleh ' . $pjNama . '. Silakan menyiapkan dan menautkan foto dokumentasi pelaksanaan rapat.',
-                            'url'   => '/daftarkegiatan/' . $task->id,
-                        ]),
-                        'read_at'         => null,
-                        'created_at'      => now(),
-                        'updated_at'      => now(),
-                    ]);
+                $userDok = User::findByIdentifier($task->tim_dokumentasi, $allUsers);
+                if ($userDok) {
+                    $pushSafeNotif(
+                        $userDok,
+                        'App\Notifications\PeranKhususNotification',
+                        'Rapat Disetujui - Dokumentasi Rapat',
+                        'Rapat "' . $task->text . '" telah disetujui oleh ' . $pjNama . '. Silakan menyiapkan dan menautkan foto dokumentasi pelaksanaan rapat.',
+                        '/daftarkegiatan/' . $task->id,
+                        'rapat_dokumentasi'
+                    );
                 }
             }
         }

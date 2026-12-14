@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
@@ -6,7 +6,7 @@
     <title>Presensi Peserta Rapat - Sikeren Mobile</title>
     
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <link rel="stylesheet" href="{{ asset('build/assets/app-Bv9IVi4G.css') }}">
+    <link rel="stylesheet" href="{{ asset('build/assets/app-D_z8x-ud.css') }}">
 
     <style>
         :root {
@@ -661,9 +661,9 @@
                     <div>
                         <h4 class="text-xs font-bold text-slate-900">Daftar Kehadiran Peserta ({{ $pesertaList->count() }})</h4>
                         <p class="text-[10px] text-slate-500">
-                            Hadir: <strong class="text-emerald-600">{{ $countHadir }}</strong> • 
-                            Lain: <strong class="text-amber-600">{{ $countLain }}</strong> • 
-                            Tidak: <strong class="text-rose-600">{{ $countTidak }}</strong> •
+                            Hadir: <strong class="text-emerald-600">{{ $countHadir }}</strong> â€¢ 
+                            Lain: <strong class="text-amber-600">{{ $countLain }}</strong> â€¢ 
+                            Tidak: <strong class="text-rose-600">{{ $countTidak }}</strong> â€¢
                             Belum: <strong class="text-slate-500">{{ $countBelum }}</strong>
                         </p>
                     </div>
@@ -796,7 +796,7 @@
             resetPilihanPegawai();
 
             if (isManualMode) {
-                btn.innerText = '← Kembali ke Daftar Pegawai BPS';
+                btn.innerText = 'â† Kembali ke Daftar Pegawai BPS';
                 searchSec.classList.add('hidden');
                 manualSec.classList.remove('hidden');
                 document.getElementById('input-manual-name').focus();
