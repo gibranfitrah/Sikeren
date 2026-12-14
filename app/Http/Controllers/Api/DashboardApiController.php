@@ -289,6 +289,10 @@ class DashboardApiController extends Controller
                 : ($taskInRoom ? substr($taskInRoom->start_jam ?: '08:00', 0, 5) . ' - ' . substr($taskInRoom->end_jam ?: '17:00', 0, 5) . ' WITA' : '-');
             $activeOrganizer = $activeBooking ? ($activeBooking->pic_name ?? '-') : ($taskInRoom->pemimpin ?? '-');
 
+            $nextBooking = $venueBookings->first(function ($b) use ($currentTime) {
+                return $b->start_time > $currentTime;
+            });
+
             $ruanganStatus[] = [
                 'id'            => $venue->id,
                 'nama'          => $venue->name,
@@ -300,6 +304,9 @@ class DashboardApiController extends Controller
                 'active_agenda' => $activeTitle,
                 'active_time'   => $activeTime,
                 'organizer'     => $activeOrganizer,
+                'total_today'   => $venueBookings->count(),
+                'next_agenda'   => $nextBooking ? ($nextBooking->task->text ?? 'Rapat Terjadwal') : null,
+                'next_time'     => $nextBooking ? substr($nextBooking->start_time, 0, 5) . ' - ' . substr($nextBooking->end_time, 0, 5) . ' WITA' : null,
             ];
         }
 
@@ -316,6 +323,9 @@ class DashboardApiController extends Controller
             });
 
             $isInUse = !is_null($activeZ);
+            $nextZ = $zBookings->first(function ($b) use ($currentTime) {
+                return $b->start_time > $currentTime;
+            });
             $zoomStatus[] = [
                 'id'            => (string) $key,
                 'nama'          => is_array($zoom) ? ($zoom['name'] ?? $zoom['label'] ?? $key) : (string) $zoom,
@@ -324,6 +334,9 @@ class DashboardApiController extends Controller
                 'status_text'   => $isInUse ? 'Sedang Digunakan' : 'Tersedia',
                 'active_agenda' => $activeZ ? ($activeZ->task->text ?? 'Meeting Online') : '-',
                 'active_time'   => $activeZ ? substr($activeZ->start_time, 0, 5) . ' - ' . substr($activeZ->end_time, 0, 5) . ' WITA' : '-',
+                'total_today'   => $zBookings->count(),
+                'next_agenda'   => $nextZ ? ($nextZ->task->text ?? 'Meeting Online') : null,
+                'next_time'     => $nextZ ? substr($nextZ->start_time, 0, 5) . ' - ' . substr($nextZ->end_time, 0, 5) . ' WITA' : null,
             ];
         }
 
@@ -667,6 +680,7 @@ class DashboardApiController extends Controller
                 'nama_kegiatan'=> $sub->task ? $sub->task->text : '-',
                 'tim'          => $sub->tim ?: '-',
                 'pj'           => $sub->pj ?: '-',
+                'anggota'      => $sub->anggota ?: '-',
                 'end_date'     => $sub->end_date ? Carbon::parse($sub->end_date)->translatedFormat('d M Y') : '-',
                 'progress'     => (int) ($sub->progress ?? 0),
                 'status'       => $sub->status ?: 'Berjalan',
