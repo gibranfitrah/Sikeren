@@ -18,6 +18,7 @@ class SimpatiRoles
     /** Seluruh role admin SIMPATI. */
     public const ALL = [
         'super_admin',
+        'sekretaris',
         'admin_sdm',
         'admin_pst',
         'admin_ppid',
@@ -29,6 +30,7 @@ class SimpatiRoles
 
     public const LABELS = [
         'super_admin'     => 'Super Admin',
+        'sekretaris'      => 'Sekretaris Pimpinan',
         'admin_sdm'       => 'Admin SDM',
         'admin_pst'       => 'Admin PST',
         'admin_ppid'      => 'Admin PPID',
@@ -41,6 +43,7 @@ class SimpatiRoles
 
     public const DESCRIPTIONS = [
         'super_admin'     => 'Akses penuh seluruh sistem: SIMPATI (PST, PPID, Satpam, CS), SDM (Upacara & Pakaian Dinas), Booking Ruangan, Zoom, Time Schedule Pimpinan, dan Kelola Admin.',
+        'sekretaris'      => 'Khusus mengatur, menambah, mengubah, dan menghapus agenda/jadwal Kepala BPS pada Time Schedule Pimpinan.',
         'admin_sdm'       => 'Khusus pengelolaan SDM: Pakaian Dinas, Hari Besar, dan Petugas Upacara (tidak dapat mengelola PST, PPID, Satpam, CS, Ruangan, atau Zoom).',
         'admin_pst'       => 'Khusus mengelola Petugas, Jadwal, Penggantian, dan Rekap Kehadiran PST & Frontliner saja.',
         'admin_ppid'      => 'Khusus mengelola Petugas, Jadwal, dan Rekap Kehadiran PPID saja.',
@@ -54,6 +57,7 @@ class SimpatiRoles
     /** Ringkasan hak akses / cakupan modul untuk ditampilkan pada kartu Kelola Admin. */
     public const SCOPES = [
         'super_admin'     => ['Semua Modul', 'Kelola Admin', 'PST', 'PPID', 'Satpam', 'CS', 'SDM', 'Ruangan', 'Zoom'],
+        'sekretaris'      => ['Agenda Kepala BPS', 'Time Schedule Pimpinan'],
         'admin_sdm'       => ['Pakaian Dinas & Hari Besar', 'Petugas Upacara'],
         'admin_pst'       => ['Petugas PST & Frontliner', 'Jadwal & Rekap PST'],
         'admin_ppid'      => ['Petugas PPID', 'Jadwal & Rekap PPID'],
@@ -67,6 +71,7 @@ class SimpatiRoles
     /** Grup petugas SIMPATI yang boleh dikelola tiap role (strict sesuai tugas masing-masing). */
     public const MANAGES = [
         'super_admin'     => ['pst', 'ppid', 'satpam', 'cs'],
+        'sekretaris'      => [],
         'admin_sdm'       => [],
         'admin_pst'       => ['pst'],
         'admin_ppid'      => ['ppid'],
@@ -110,12 +115,17 @@ class SimpatiRoles
         // Admin Zoom: Rian Alfa Nurfalah & Ardin Jani
         ['role' => 'admin_zoom',    'niplama' => '340062017', 'username' => 'rianalfa',        'nama' => 'Rian Alfa Nurfalah'],
         ['role' => 'admin_zoom',    'niplama' => '340064240', 'username' => 'ardinjani',       'nama' => 'Ardin Jani'],
+
+        // Sekretaris Pimpinan (Agenda Kepala BPS): Masdiana, S.Pd.
+        ['role' => 'sekretaris',    'niplama' => '340065085', 'username' => '',                'nama' => 'Masdiana'],
     ];
 
     /** Penanda versi sinkronisasi satu kali untuk daftar resmi role admin. */
     public const OFFICIAL_ROLES_STAMP_VERSION = '20261214_v1';
+    public const SEKRETARIS_STAMP_VERSION = '20261215_v1';
 
     protected static bool $officialRolesChecked = false;
+    protected static bool $sekretarisChecked = false;
 
     /** Akun tester yang diizinkan memakai Mode Uji Role (hanya aktif jika ENABLE_ROLE_TESTER=true di .env). */
     public const TESTER_NIPS = [];
@@ -124,6 +134,7 @@ class SimpatiRoles
     /** Daftar seluruh role yang bisa disimulasikan lewat Mode Uji Role. */
     public const TEST_ROLES = [
         'super_admin'   => 'Super Admin (Akses Penuh)',
+        'sekretaris'    => 'Sekretaris Pimpinan (Agenda Kepala BPS)',
         'admin_sdm'     => 'Admin SDM (Pakaian Dinas & Upacara)',
         'admin_pst'     => 'Admin PST',
         'admin_ppid'    => 'Admin PPID',
@@ -233,6 +244,62 @@ class SimpatiRoles
     }
 
     /**
+     * Sinkronisasi non-destruktif satu kali untuk menambahkan Masdiana, S.Pd. (340065085)
+     * sebagai Sekretaris Pimpinan tanpa mengganggu role admin lain yang sudah ada.
+     */
+    public static function ensureSekretarisSynced(): void
+    {
+        if (self::$sekretarisChecked) {
+            return;
+        }
+        self::$sekretarisChecked = true;
+
+        try {
+            $stampPath = storage_path('app/simpati_sekretaris_role_' . self::SEKRETARIS_STAMP_VERSION . '.lock');
+            if (is_file($stampPath)) {
+                return;
+            }
+            if (!Schema::hasTable('simpati_admin_roles')) {
+                return;
+            }
+            self::seedSekretarisRole();
+        } catch (\Throwable $e) {
+            // Abaikan bila DB belum siap
+        }
+    }
+
+    public static function seedSekretarisRole(): bool
+    {
+        if (!Schema::hasTable('simpati_admin_roles')) {
+            return false;
+        }
+
+        $user = User::where('niplama', '340065085')->first();
+        if (!$user) {
+            $user = User::where('nama_lengkap', 'like', '%Masdiana%')->first();
+        }
+        if ($user) {
+            \DB::table('simpati_admin_roles')->updateOrInsert(
+                ['user_id' => $user->id, 'role' => 'sekretaris'],
+                ['created_at' => now(), 'updated_at' => now()]
+            );
+        }
+
+        try {
+            $stampPath = storage_path('app/simpati_sekretaris_role_' . self::SEKRETARIS_STAMP_VERSION . '.lock');
+            $dir = dirname($stampPath);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+            @file_put_contents($stampPath, 'synced_at=' . date('c') . ';user_id=' . ($user ? $user->id : 0) . PHP_EOL);
+        } catch (\Throwable $e) {
+            // abaikan
+        }
+
+        return (bool) $user;
+    }
+
+    /**
      * Terapkan daftar resmi pemegang role admin (OFFICIAL_ADMIN_ROLES) ke tabel simpati_admin_roles.
      */
     public static function seedOfficialRoles(bool $resetExisting = true): array
@@ -302,6 +369,7 @@ class SimpatiRoles
         }
 
         self::ensureOfficialRolesSynced();
+        self::ensureSekretarisSynced();
 
         try {
             if (!Schema::hasTable('simpati_admin_roles')) {
@@ -413,6 +481,34 @@ class SimpatiRoles
         return self::isSuperAdmin($user)
             || self::canManageGrup($user, 'satpam')
             || self::canManageGrup($user, 'cs');
+    }
+
+    /** Cek apakah user memegang role Sekretaris Pimpinan (Masdiana / role sekretaris di DB). */
+    public static function isSekretaris(?User $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        $testRole = self::activeTestRole($user);
+        if ($testRole !== null) {
+            return $testRole === 'sekretaris';
+        }
+        if (self::hasRole($user, 'sekretaris')) {
+            return true;
+        }
+        $nip = trim((string) ($user->niplama ?? ''));
+        return $nip === '340065085';
+    }
+
+    /** Pengelolaan Agenda / Jadwal Kepala BPS (Time Schedule Pimpinan): Super Admin, Sekretaris Pimpinan, & Pimpinan. */
+    public static function canManageAgendaPimpinan(?User $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        return self::isSuperAdmin($user)
+            || self::isSekretaris($user)
+            || (method_exists($user, 'isPimpinan') && $user->isPimpinan());
     }
 
     /** Pengelolaan role admin hanya untuk Super Admin / Administrator sistem. */

@@ -546,42 +546,84 @@ public function updateNotulen(Request $request)
 
     $updaterNama = \App\Support\SsoAuth::check() ? \App\Support\SsoAuth::user()->nama_lengkap : 'Notulis / Petugas Rapat';
 
-    // Kirim notifikasi realtime ke PJ / Ketua Tim & Pemimpin Rapat bahwa notulen & dokumentasi telah selesai diisi
+    // Kirim notifikasi "Rapat Telah Selesai" ke seluruh pihak terkait:
+    // PJ / Ketua Tim, Pemimpin Rapat, Peserta Rapat, Notulis, dan Tim Dokumentasi
+    $allUsers = User::all();
     $notifyUserIds = [];
-    if (!empty($task->penanggung_jawab)) {
-        $u = User::where('nama_lengkap', $task->penanggung_jawab)->orWhere('username', $task->penanggung_jawab)->first();
-        if ($u) $notifyUserIds[] = $u->id;
-    }
-    if (!empty($task->pemimpin)) {
-        $u = User::where('nama_lengkap', $task->pemimpin)->orWhere('username', $task->pemimpin)->first();
-        if ($u) $notifyUserIds[] = $u->id;
-    }
 
-    $notifyUserIds = array_unique(array_filter($notifyUserIds));
-    foreach ($notifyUserIds as $userId) {
-        if ($userId !== \App\Support\SsoAuth::id()) {
-            DB::table('notifications')->insert([
-                'id'              => (string) Str::uuid(),
-                'type'            => 'App\Notifications\KegiatanNotification',
-                'notifiable_type' => 'App\User',
-                'notifiable_id'   => $userId,
-                'data'            => json_encode([
-                    'judul' => 'Notulen & Dokumentasi Selesai: ' . $task->text,
-                    'pesan' => 'Notulen hasil pembahasan rapat, tautan materi, dan foto dokumentasi untuk rapat "' . $task->text . '" telah diisi dan diselesaikan oleh ' . $updaterNama . '. Status rapat telah Selesai.',
-                    'url'   => '/daftarkegiatan/' . $task->id,
-                ]),
-                'read_at'         => null,
-                'created_at'      => now(),
-                'updated_at'      => now(),
-            ]);
+    $collectByRaw = function ($raw) use (&$notifyUserIds, $allUsers) {
+        if (empty($raw)) {
+            return;
+        }
+        $items = [];
+        if (is_array($raw)) {
+            $items = $raw;
+        } else {
+            $str = trim((string) $raw);
+            $decoded = json_decode($str, true);
+            if (is_array($decoded)) {
+                $items = $decoded;
+            } else {
+                $items = preg_split('/[;\r\n]+/', $str) ?: [$str];
+            }
+        }
+        foreach ($items as $token) {
+            $token = trim((string) $token);
+            if ($token === '') {
+                continue;
+            }
+            $u = User::findByIdentifier($token, $allUsers);
+            if ($u) {
+                $notifyUserIds[] = (int) $u->id;
+            }
+        }
+    };
+
+    // 1. PJ / Ketua Tim & Pemimpin Rapat
+    $collectByRaw($task->penanggung_jawab ?? null);
+    $collectByRaw($task->pemimpin ?? null);
+
+    // 2. Notulis & Tim Dokumentasi
+    $collectByRaw($task->notulis ?? null);
+    $collectByRaw($task->tim_dokumentasi ?? null);
+
+    // 3. Seluruh Peserta Rapat (dari tabel penugasans dan kolom owners)
+    $collectByRaw($task->owners ?? null);
+    $penugasanRows = DB::table('penugasans')->where('id_kegiatan', $task->id)->get(['niplama', 'peserta']);
+    foreach ($penugasanRows as $pr) {
+        $u = !empty($pr->niplama) ? User::findByIdentifier($pr->niplama, $allUsers) : null;
+        if (!$u && !empty($pr->peserta)) {
+            $u = User::findByIdentifier($pr->peserta, $allUsers);
+        }
+        if ($u) {
+            $notifyUserIds[] = (int) $u->id;
         }
     }
 
+    $notifyUserIds = array_values(array_unique(array_filter($notifyUserIds)));
+    foreach ($notifyUserIds as $userId) {
+        \App\Support\PstRotationHelper::insertNotificationRow(
+            (int) $userId,
+            'App\\Notifications\\KegiatanNotification',
+            [
+                'judul'   => 'Rapat Telah Selesai: ' . $task->text,
+                'pesan'   => 'Rapat "' . $task->text . '" telah diselesaikan beserta notulen dan foto dokumentasi oleh ' . $updaterNama . '. Terima kasih atas partisipasi Anda.',
+                'url'     => '/daftarkegiatan/' . $task->id,
+                'type'    => 'rapat_selesai',
+                'task_id' => $task->id,
+            ]
+        );
+    }
+
+    $notifCount = count($notifyUserIds);
+    $doneMessage = "Rapat telah selesai! Notulen & foto dokumentasi tersimpan dan notifikasi telah dikirim ke {$notifCount} orang (PJ/Ketua Tim, Peserta Rapat, Notulis & Dokumentasi).";
+
     if ($request->expectsJson() || $request->ajax()) {
         return response()->json([
-            'success' => true,
-            'message' => 'Notulen & dokumentasi berhasil disimpan. Status kegiatan rapat telah Selesai.',
-            'task'    => [
+            'success'      => true,
+            'message'      => $doneMessage,
+            'notified_cnt' => $notifCount,
+            'task'         => [
                 'id'              => $task->id,
                 'notulen'         => $task->notulen,
                 'materi_link'     => $task->materi_link,
@@ -592,7 +634,7 @@ public function updateNotulen(Request $request)
         ]);
     }
 
-    return back()->with('success', 'Notulen & dokumentasi berhasil disimpan. Status kegiatan rapat telah Selesai.');
+    return back()->with('success', $doneMessage);
 }
 
 public function detailKegiatan($id)

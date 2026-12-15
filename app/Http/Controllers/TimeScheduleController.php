@@ -26,6 +26,9 @@ class TimeScheduleController extends Controller
     protected function canInputJadwalPimpinan(?User $user): bool
     {
         if (!$user) return false;
+        if (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::canManageAgendaPimpinan($user)) {
+            return true;
+        }
         if ($this->isSuperAdminUser($user)) return true;
         if ($user->isPimpinan()) return true;
         $role = strtolower((string)($user->role_label ?? ''));
@@ -36,6 +39,32 @@ class TimeScheduleController extends Controller
             || str_contains($role, 'kepala bagian umum')
             || str_contains($nama, 'sekretaris')
             || str_contains($uname, 'sekretaris');
+    }
+
+    protected function notifyKepalaBpsAgendaChange(Task $task, string $actionLabel, string $pengisi): void
+    {
+        try {
+            $kepala = User::where('niplama', '340013332')->first()
+                ?: User::where('nama_lengkap', 'like', '%Hadi Susanto%')->first();
+            if (!$kepala) {
+                return;
+            }
+            $tgl = $task->start_date ? Carbon::parse($task->start_date)->translatedFormat('d M Y') : '-';
+            $jam = ($task->start_jam ? substr((string) $task->start_jam, 0, 5) : '08:00')
+                . '–' . ($task->end_jam ? substr((string) $task->end_jam, 0, 5) : 'Selesai') . ' WITA';
+            \App\Support\PstRotationHelper::insertNotificationRow(
+                (int) $kepala->id,
+                'App\\Notifications\\JadwalPimpinanNotification',
+                [
+                    'judul' => "Agenda Kepala BPS {$actionLabel}: {$task->text}",
+                    'pesan' => "Agenda Kepala BPS \"{$task->text}\" pada {$tgl} ({$jam}) di " . ($task->tempat ?: 'Ruang Pimpinan') . " telah {$actionLabel} oleh {$pengisi}.",
+                    'url'   => '/time-schedule',
+                    'type'  => 'jadwal_pimpinan',
+                ]
+            );
+        } catch (\Throwable $e) {
+            // Jangan gagalkan simpan bila notifikasi terkendala
+        }
     }
 
     public function index(Request $request)
@@ -49,9 +78,10 @@ class TimeScheduleController extends Controller
 
         $isSuperAdmin = $this->isSuperAdminUser($user);
         $canInputPimpinan = $this->canInputJadwalPimpinan($user);
+        $isSekretaris = $user && class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::isSekretaris($user);
         $defaultPengisi = $user
-            ? trim(($user->role_label ? ($user->role_label . ' — ') : '') . ($user->nama_lengkap ?: $user->username))
-            : 'Sekretaris';
+            ? trim(($isSekretaris ? 'Sekretaris Pimpinan — ' : ($user->role_label ? ($user->role_label . ' — ') : '')) . ($user->nama_lengkap ?: $user->username))
+            : 'Sekretaris Pimpinan';
 
         $notifications = $user->unreadNotifications()->latest()->take(15)->get();
         $jumlah_notif = $user->unreadNotifications()->count();
@@ -130,11 +160,90 @@ class TimeScheduleController extends Controller
         }
 
         $task = Task::create($payload);
+        $this->notifyKepalaBpsAgendaChange($task, 'ditambahkan', $pengisi);
 
         return response()->json([
             'success' => true,
             'data'    => $task,
-            'message' => 'Jadwal Pimpinan berhasil ditambahkan (Diisi oleh: ' . $pengisi . '). Jadwal ini hanya terlihat oleh Super Admin di Time Schedule.',
+            'message' => 'Agenda Kepala BPS berhasil ditambahkan (Diisi oleh: ' . $pengisi . ').',
+        ]);
+    }
+
+    /**
+     * Perbarui Agenda / Jadwal Kepala BPS (oleh Sekretaris Pimpinan / Kepala BPS / Super Admin).
+     */
+    public function updateJadwalPimpinan(Request $request, $id)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user && $this->canInputJadwalPimpinan($user), 403, 'Anda tidak memiliki akses untuk mengubah Agenda Kepala BPS.');
+
+        $task = Task::findOrFail($id);
+        $hasJadwalPimpinanCol = Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
+        $isPimpinanTask = ($task->jenis === 'Jadwal Pimpinan') || ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan));
+        abort_unless($isPimpinanTask, 422, 'Item ini bukan Agenda Kepala BPS.');
+
+        $request->validate([
+            'agenda'      => 'required|string|max:255',
+            'start_date'  => 'required|date',
+            'date_akhir'  => 'nullable|date|after_or_equal:start_date',
+            'start_jam'   => 'nullable|string|max:10',
+            'end_jam'     => 'nullable|string|max:10',
+            'tempat'      => 'nullable|string|max:255',
+            'diisi_oleh'  => 'nullable|string|max:200',
+            'keterangan'  => 'nullable|string|max:500',
+            'status'      => 'nullable|string|max:50',
+        ]);
+
+        $startDate = $request->input('start_date');
+        $endDate   = $request->input('date_akhir') ?: $startDate;
+        $duration  = Carbon::parse($startDate)->diffInDays(Carbon::parse($endDate)) + 1;
+        $pengisi   = trim((string) $request->input('diisi_oleh', '')) ?: ($user->nama_lengkap ?: $user->username);
+
+        $task->text       = trim($request->input('agenda'));
+        $task->agenda     = trim((string) $request->input('keterangan', '')) ?: $task->text;
+        $task->tempat     = trim((string) $request->input('tempat', '')) ?: 'Ruang Pimpinan';
+        $task->start_date = $startDate;
+        $task->date_akhir = $endDate;
+        $task->start_jam  = $request->input('start_jam') ?: '08:00';
+        $task->end_jam    = $request->input('end_jam') ?: '12:00';
+        $task->duration   = $duration;
+        if ($request->filled('status')) {
+            $task->status = $request->input('status');
+        }
+        if (Schema::hasColumn('tasks', 'dibuat_oleh')) {
+            $task->dibuat_oleh = $pengisi;
+        }
+        $task->save();
+
+        $this->notifyKepalaBpsAgendaChange($task, 'diperbarui', $pengisi);
+
+        return response()->json([
+            'success' => true,
+            'data'    => $task,
+            'message' => 'Agenda Kepala BPS berhasil diperbarui.',
+        ]);
+    }
+
+    /**
+     * Hapus Agenda / Jadwal Kepala BPS (oleh Sekretaris Pimpinan / Kepala BPS / Super Admin).
+     */
+    public function destroyJadwalPimpinan(Request $request, $id)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user && $this->canInputJadwalPimpinan($user), 403, 'Anda tidak memiliki akses untuk menghapus Agenda Kepala BPS.');
+
+        $task = Task::findOrFail($id);
+        $hasJadwalPimpinanCol = Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
+        $isPimpinanTask = ($task->jenis === 'Jadwal Pimpinan') || ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan));
+        abort_unless($isPimpinanTask, 422, 'Item ini bukan Agenda Kepala BPS.');
+
+        $pengisi = $user->nama_lengkap ?: $user->username;
+        $this->notifyKepalaBpsAgendaChange($task, 'dihapus', $pengisi);
+        $task->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Agenda Kepala BPS berhasil dihapus.',
         ]);
     }
 
@@ -142,17 +251,18 @@ class TimeScheduleController extends Controller
     {
         $user = \App\Support\SsoAuth::user();
         $isSuperAdmin = $this->isSuperAdminUser($user);
+        $canViewPimpinan = $isSuperAdmin || $this->canInputJadwalPimpinan($user);
         $person = $request->input('person');
         $team = $request->input('team');
 
         $events = [];
 
-        // 1. Fetch Tasks (Rapat, Kegiatan, dan Jadwal Pimpinan khusus Super Admin)
+        // 1. Fetch Tasks (Rapat, Kegiatan, dan Jadwal Pimpinan untuk Super Admin, Sekretaris & Kepala BPS)
         $hasJadwalPimpinanCol = Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
         $tasksQuery = Task::with('creator');
 
-        // Jadwal Pimpinan HANYA terlihat oleh Super Admin (admin)
-        if (!$isSuperAdmin) {
+        // Jadwal Pimpinan hanya terlihat oleh Super Admin, Sekretaris Pimpinan (Masdiana), & Pimpinan
+        if (!$canViewPimpinan) {
             $tasksQuery->where(function ($q) use ($hasJadwalPimpinanCol) {
                 $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
                 if ($hasJadwalPimpinanCol) {
@@ -234,10 +344,15 @@ class TimeScheduleController extends Controller
                 'borderColor'     => $bgColor,
                 'textColor'       => '#ffffff',
                 'extendedProps'   => [
+                    'task_id'            => $task->id,
                     'raw_title'          => $task->text,
                     'agenda'             => $task->agenda ?: $task->text,
                     'type'               => $isJadwalPimpinan ? 'Jadwal Pimpinan' : ($task->jenis ?: 'Kegiatan'),
                     'is_jadwal_pimpinan' => $isJadwalPimpinan,
+                    'start_date'         => $startDate,
+                    'date_akhir'         => $rawEndDate,
+                    'start_jam'          => $startJamStr ?: '08:00',
+                    'end_jam'            => $endJamStr ?: '12:00',
                     'pj'                 => $task->penanggung_jawab ?? $task->pemimpin ?? '-',
                     'dibuat_oleh'        => $dibuatOleh,
                     'tim'                => $task->tim ?? '-',

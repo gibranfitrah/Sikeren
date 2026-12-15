@@ -82,7 +82,7 @@
                     Jadwal Terintegrasi
                 </span>
                 <span class="text-xs text-gray-400">•</span>
-                <span class="text-xs text-gray-500 font-medium">BPS Kabupaten / Kota</span>
+                <span class="text-xs text-gray-500 font-medium">BPS Provinsi Sulawesi Tenggara</span>
             </div>
             <h2 class="text-xl font-bold text-gray-900 mt-1">Time Schedule & Kalender Kerja Anggota</h2>
             <p class="text-xs text-gray-500 mt-0.5">Filter jadwal penugasan per personil atau per tim dengan opsi tampilan Bulanan, Mingguan, dan Harian.</p>
@@ -94,7 +94,7 @@
                         class="px-3.5 py-2 text-white text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                         style="background-color: #7c3aed;">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                    <span>Tambah Jadwal Pimpinan</span>
+                    <span>Tambah Agenda Kepala BPS</span>
                 </button>
             @endif
             <a href="{{ url('/dashboard') }}" class="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition inline-flex items-center gap-1">
@@ -229,6 +229,7 @@ document.addEventListener('DOMContentLoaded', function() {
             info.jsEvent.preventDefault();
             var props = info.event.extendedProps || {};
             var isPimpinan = !!props.is_jadwal_pimpinan;
+            var canEditPimpinan = @json((bool)($canInputPimpinan ?? false));
             var creatorLabel = isPimpinan ? 'Diisi Oleh' : 'Dibuat Oleh';
             var html = '<div class="text-left text-xs space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5">'
                 + '<p><strong>Jenis:</strong> ' + (props.type || '-') + '</p>'
@@ -240,18 +241,38 @@ document.addEventListener('DOMContentLoaded', function() {
                 + '<p><strong>Status:</strong> ' + (props.status || '-') + '</p>'
                 + '</div>';
             if (window.Swal) {
-                Swal.fire({
-                    title: props.raw_title || info.event.title,
-                    html: html,
-                    showCancelButton: !!info.event.url,
-                    confirmButtonText: info.event.url ? 'Buka Detail' : 'Tutup',
-                    cancelButtonText: 'Tutup',
-                    confirmButtonColor: isPimpinan ? '#7c3aed' : '#2563eb'
-                }).then(function(r) {
-                    if (r.isConfirmed && info.event.url) {
-                        window.location.href = info.event.url;
-                    }
-                });
+                if (isPimpinan && canEditPimpinan && props.task_id) {
+                    Swal.fire({
+                        title: props.raw_title || info.event.title,
+                        html: html,
+                        showDenyButton: true,
+                        showCancelButton: true,
+                        confirmButtonText: 'Edit Agenda',
+                        denyButtonText: 'Hapus Agenda',
+                        cancelButtonText: 'Tutup',
+                        confirmButtonColor: '#7c3aed',
+                        denyButtonColor: '#dc2626'
+                    }).then(function(r) {
+                        if (r.isConfirmed) {
+                            openJadwalPimpinanModal(props);
+                        } else if (r.isDenied) {
+                            deleteJadwalPimpinan(props.task_id, props.raw_title || info.event.title);
+                        }
+                    });
+                } else {
+                    Swal.fire({
+                        title: props.raw_title || info.event.title,
+                        html: html,
+                        showCancelButton: !!info.event.url,
+                        confirmButtonText: info.event.url ? 'Buka Detail' : 'Tutup',
+                        cancelButtonText: 'Tutup',
+                        confirmButtonColor: isPimpinan ? '#7c3aed' : '#2563eb'
+                    }).then(function(r) {
+                        if (r.isConfirmed && info.event.url) {
+                            window.location.href = info.event.url;
+                        }
+                    });
+                }
             } else if (info.event.url) {
                 window.location.href = info.event.url;
             }
@@ -272,36 +293,38 @@ document.addEventListener('DOMContentLoaded', function() {
     calendarInstance.render();
 });
 
-async function openJadwalPimpinanModal() {
+async function openJadwalPimpinanModal(existing = null) {
     const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
     const today = new Date().toISOString().slice(0, 10);
-    const defaultPengisi = @json($defaultPengisi ?? 'Sekretaris');
+    const defaultPengisi = @json($defaultPengisi ?? 'Sekretaris Pimpinan');
+    const isEdit = !!(existing && existing.task_id);
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
     const res = await Swal.fire({
-        title: 'Tambah Jadwal Pimpinan',
+        title: isEdit ? 'Edit Agenda Kepala BPS' : 'Tambah Agenda Kepala BPS',
         width: 520,
         html: '<div class="text-left text-xs space-y-2.5">'
             + '<p class="text-[11px] bg-purple-50 border border-purple-200 text-purple-800 rounded-lg px-3 py-2 font-medium">'
-            + 'Jadwal Pimpinan hanya dapat dilihat oleh <strong>Super Admin (admin)</strong> di Time Schedule beserta nama pengisinya.</p>'
-            + '<div><label class="block font-bold text-slate-700 mb-1">Agenda / Kegiatan Pimpinan *</label>'
-            + '<input id="jpAgenda" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Contoh: Rapat Koordinasi Gubernur / Kunjungan Kerja"></div>'
+            + 'Agenda Kepala BPS dikelola oleh <strong>Sekretaris Pimpinan (Masdiana)</strong>, Kepala BPS, &amp; Super Admin dan otomatis mengirim notifikasi ke Kepala BPS.</p>'
+            + '<div><label class="block font-bold text-slate-700 mb-1">Agenda / Kegiatan Kepala BPS *</label>'
+            + '<input id="jpAgenda" type="text" value="' + esc(isEdit ? existing.raw_title : '') + '" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Contoh: Rapat Koordinasi Gubernur / Kunjungan Kerja"></div>'
             + '<div class="grid grid-cols-2 gap-2">'
             + '<div><label class="block font-bold text-slate-700 mb-1">Tanggal Mulai *</label>'
-            + '<input id="jpStartDate" type="date" value="' + today + '" onchange="var e=document.getElementById(\'jpEndDate\'); if(!e.value||e.value<this.value)e.value=this.value;" class="w-full px-3 py-2 rounded-xl border border-slate-200"></div>'
+            + '<input id="jpStartDate" type="date" value="' + esc(isEdit ? existing.start_date : today) + '" onchange="var e=document.getElementById(\'jpEndDate\'); if(!e.value||e.value<this.value)e.value=this.value;" class="w-full px-3 py-2 rounded-xl border border-slate-200"></div>'
             + '<div><label class="block font-bold text-slate-700 mb-1">Tanggal Selesai</label>'
-            + '<input id="jpEndDate" type="date" value="' + today + '" class="w-full px-3 py-2 rounded-xl border border-slate-200"></div></div>'
+            + '<input id="jpEndDate" type="date" value="' + esc(isEdit ? existing.date_akhir : today) + '" class="w-full px-3 py-2 rounded-xl border border-slate-200"></div></div>'
             + '<div class="grid grid-cols-2 gap-2">'
             + '<div><label class="block font-bold text-slate-700 mb-1">Jam Mulai (WITA)</label>'
-            + '<input id="jpStartJam" type="time" value="08:00" class="w-full px-3 py-2 rounded-xl border border-slate-200"></div>'
+            + '<input id="jpStartJam" type="time" value="' + esc(isEdit ? existing.start_jam : '08:00') + '" class="w-full px-3 py-2 rounded-xl border border-slate-200"></div>'
             + '<div><label class="block font-bold text-slate-700 mb-1">Jam Selesai (WITA)</label>'
-            + '<input id="jpEndJam" type="time" value="12:00" class="w-full px-3 py-2 rounded-xl border border-slate-200"></div></div>'
+            + '<input id="jpEndJam" type="time" value="' + esc(isEdit ? existing.end_jam : '12:00') + '" class="w-full px-3 py-2 rounded-xl border border-slate-200"></div></div>'
             + '<div><label class="block font-bold text-slate-700 mb-1">Tempat / Lokasi</label>'
-            + '<input id="jpTempat" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Contoh: Ruang Kepala BPS / Kantor Gubernur"></div>'
+            + '<input id="jpTempat" type="text" value="' + esc(isEdit ? existing.tempat : '') + '" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Contoh: Ruang Kepala BPS / Kantor Gubernur"></div>'
             + '<div><label class="block font-bold text-slate-700 mb-1">Diisi Oleh (Nama / Jabatan Pengisi)</label>'
-            + '<input id="jpPengisi" type="text" value="' + defaultPengisi.replace(/"/g, '&quot;') + '" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Misal: Sekretaris — Nama"></div>'
+            + '<input id="jpPengisi" type="text" value="' + esc(isEdit ? (existing.dibuat_oleh || defaultPengisi) : defaultPengisi) + '" class="w-full px-3 py-2 rounded-xl border border-slate-200" placeholder="Misal: Sekretaris Pimpinan — Masdiana"></div>'
             + '</div>',
         showCancelButton: true,
-        confirmButtonText: 'Simpan Jadwal Pimpinan',
+        confirmButtonText: isEdit ? 'Simpan Perubahan' : 'Simpan Agenda Kepala BPS',
         cancelButtonText: 'Batal',
         confirmButtonColor: '#7c3aed',
         preConfirm: () => {
@@ -324,10 +347,13 @@ async function openJadwalPimpinanModal() {
     });
 
     if (!res.isConfirmed) return;
-    Swal.fire({ title: 'Menyimpan Jadwal Pimpinan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    Swal.fire({ title: isEdit ? 'Memperbarui Agenda Kepala BPS...' : 'Menyimpan Agenda Kepala BPS...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
     try {
-        const r = await fetch('{{ route("time-schedule.pimpinan.store", [], false) }}', {
-            method: 'POST',
+        const endpoint = isEdit
+            ? ('/time-schedule/jadwal-pimpinan/' + existing.task_id)
+            : '{{ route("time-schedule.pimpinan.store", [], false) }}';
+        const r = await fetch(endpoint, {
+            method: isEdit ? 'PUT' : 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'X-CSRF-TOKEN': csrf,
@@ -342,7 +368,41 @@ async function openJadwalPimpinanModal() {
             await Swal.fire({ icon: 'success', title: 'Tersimpan!', text: data.message, confirmButtonColor: '#7c3aed' });
             refreshCalendarEvents();
         } else {
-            Swal.fire({ icon: 'error', title: 'Gagal', text: data.message || 'Gagal menyimpan jadwal pimpinan.' });
+            Swal.fire({ icon: 'error', title: 'Gagal', text: data.message || 'Gagal menyimpan agenda Kepala BPS.' });
+        }
+    } catch (e) {
+        Swal.fire({ icon: 'error', title: 'Kesalahan', text: 'Gagal menghubungi server.' });
+    }
+}
+
+async function deleteJadwalPimpinan(taskId, title) {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '{{ csrf_token() }}';
+    const ok = await Swal.fire({
+        icon: 'warning',
+        title: 'Hapus Agenda Kepala BPS?',
+        text: 'Agenda "' + title + '" akan dihapus dari Time Schedule Pimpinan.',
+        showCancelButton: true,
+        confirmButtonText: 'Ya, Hapus',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: '#dc2626'
+    });
+    if (!ok.isConfirmed) return;
+    try {
+        const r = await fetch('/time-schedule/jadwal-pimpinan/' + taskId, {
+            method: 'DELETE',
+            headers: {
+                'X-CSRF-TOKEN': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin'
+        });
+        const data = await r.json();
+        if (r.ok && data.success) {
+            await Swal.fire({ icon: 'success', title: 'Terhapus!', text: data.message, confirmButtonColor: '#7c3aed' });
+            refreshCalendarEvents();
+        } else {
+            Swal.fire({ icon: 'error', title: 'Gagal', text: data.message || 'Gagal menghapus agenda.' });
         }
     } catch (e) {
         Swal.fire({ icon: 'error', title: 'Kesalahan', text: 'Gagal menghubungi server.' });

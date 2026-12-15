@@ -141,21 +141,34 @@ class DashboardController extends Controller
 
         $myDirectTaskIds = $kegiatansSaya->pluck('id')->map(fn($id) => (int)$id)->merge($subTaskIdsSaya)->unique()->all();
 
+        // Helper aman mengonversi field yang bisa berupa string atau array (mis. Task->owners) menjadi teks
+        $asFlatText = function ($val): string {
+            if (is_array($val)) {
+                return implode(' ', array_map(function ($item) {
+                    return is_scalar($item) ? (string) $item : (string) json_encode($item);
+                }, $val));
+            }
+            if (is_object($val)) {
+                return (string) json_encode($val);
+            }
+            return (string) ($val ?? '');
+        };
+
         // Helper: deteksi apakah sebuah agenda termasuk Agenda Kepala BPS (baik Rapat maupun Kegiatan)
-        $isKepalaBpsTask = function ($task) use ($hasJadwalPimpinanCol) {
-            if (strtolower(trim((string)($task->jenis ?? ''))) === 'jadwal pimpinan') {
+        $isKepalaBpsTask = function ($task) use ($hasJadwalPimpinanCol, $asFlatText) {
+            if (strtolower(trim($asFlatText($task->jenis ?? ''))) === 'jadwal pimpinan') {
                 return true;
             }
             if ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan)) {
                 return true;
             }
             $haystack = strtolower(
-                ($task->tim ?? '') . ' ' .
-                ($task->penanggung_jawab ?? '') . ' ' .
-                ($task->pemimpin ?? '') . ' ' .
-                ($task->owners ?? '') . ' ' .
-                ($task->text ?? '') . ' ' .
-                ($task->agenda ?? '')
+                $asFlatText($task->tim ?? '') . ' ' .
+                $asFlatText($task->penanggung_jawab ?? '') . ' ' .
+                $asFlatText($task->pemimpin ?? '') . ' ' .
+                $asFlatText($task->owners ?? '') . ' ' .
+                $asFlatText($task->text ?? '') . ' ' .
+                $asFlatText($task->agenda ?? '')
             );
             return str_contains($haystack, 'kepala bps')
                 || str_contains($haystack, '340013332')
@@ -165,12 +178,14 @@ class DashboardController extends Controller
                 || str_contains($haystack, 'pimpinan');
         };
 
+        $isSekretarisUser = \App\Support\SimpatiRoles::isSekretaris($user);
+
         // Filter Agenda BPS sesuai Hak Akses Role:
-        // - super_admin / kepala_bps (Pak Hadi) / madya: melihat seluruh agenda (Kepala BPS, Madya, PJ, Anggota)
+        // - super_admin / kepala_bps (Pak Hadi) / madya / sekretaris: melihat seluruh agenda (termasuk Agenda Kepala BPS)
         // - pj: melihat jadwal dirinya + jadwal anggota/tim yang berada di bawah tanggung jawabnya
         // - anggota: HANYA melihat jadwalnya sendiri beserta info PJ yang menunjuknya
-        $allTasks = $rawAllTasks->filter(function ($task) use ($agendaRole, $myDirectTaskIds, $pjTeams, $pjMemberNames, $user, $nama) {
-            if (in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya'], true)) {
+        $allTasks = $rawAllTasks->filter(function ($task) use ($agendaRole, $isSekretarisUser, $myDirectTaskIds, $pjTeams, $pjMemberNames, $user, $nama, $asFlatText) {
+            if ($isSekretarisUser || in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya', 'sekretaris'], true)) {
                 return true;
             }
             if (in_array((int)$task->id, $myDirectTaskIds, true)) {
@@ -180,10 +195,10 @@ class DashboardController extends Controller
                 if (!empty($task->id_user) && (int)$task->id_user === (int)$user->id) {
                     return true;
                 }
-                if (!empty($task->dibuat_oleh) && $nama !== '' && stripos($task->dibuat_oleh, $nama) !== false) {
+                if (!empty($task->dibuat_oleh) && $nama !== '' && stripos($asFlatText($task->dibuat_oleh), $nama) !== false) {
                     return true;
                 }
-                $taskTim = strtolower(trim((string)($task->tim ?? '')));
+                $taskTim = strtolower(trim($asFlatText($task->tim ?? '')));
                 if ($taskTim !== '' && !empty($pjTeams)) {
                     foreach ($pjTeams as $pt) {
                         if ($pt !== '' && (str_contains($taskTim, $pt) || str_contains($pt, $taskTim))) {
@@ -192,7 +207,12 @@ class DashboardController extends Controller
                     }
                 }
                 if (!empty($pjMemberNames)) {
-                    $taskPeople = strtolower(($task->owners ?? '') . ' ' . ($task->penanggung_jawab ?? '') . ' ' . ($task->pemimpin ?? '') . ' ' . ($task->notulis ?? ''));
+                    $taskPeople = strtolower(
+                        $asFlatText($task->owners ?? '') . ' ' .
+                        $asFlatText($task->penanggung_jawab ?? '') . ' ' .
+                        $asFlatText($task->pemimpin ?? '') . ' ' .
+                        $asFlatText($task->notulis ?? '')
+                    );
                     foreach ($pjMemberNames as $mLow) {
                         if (str_contains($taskPeople, $mLow)) {
                             return true;

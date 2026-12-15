@@ -711,8 +711,9 @@
                                             <button type="button" id="btn-cancel-edit-notulen-bottom" onclick="toggleEditNotulen(false)" class="hidden btn-secondary-action">
                                                 Batal
                                             </button>
-                                            <button type="submit" id="btn-submit-notulen" class="btn-primary-action">
-                                                <span id="btn-submit-notulen-text">Simpan Notulen & Dokumentasi</span>
+                                            <button type="submit" id="btn-submit-notulen" class="btn-approve">
+                                                <svg class="ui-icon-xs" style="color: #ffffff;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                                <span id="btn-submit-notulen-text">Selesai Rapat &amp; Simpan Notulen</span>
                                             </button>
                                         </div>
                                     </form>
@@ -1011,84 +1012,135 @@ function showToastSuccess(msg) {
     }
 }
 
-function handleNotulenSubmit(event, form) {
+async function handleNotulenSubmit(event, form) {
     event.preventDefault();
+
+    const notulenInput = form.querySelector('[name="notulen"]');
+    const materiInput  = form.querySelector('[name="materi_link"]');
+    const fotoInput    = form.querySelector('[name="foto_link"]');
+    const notulenVal   = (notulenInput?.value || '').trim();
+    const materiVal    = (materiInput?.value || '').trim();
+    const fotoVal      = (fotoInput?.value || '').trim();
+
+    if (!notulenVal) {
+        if (window.Swal) {
+            await Swal.fire({
+                icon: 'warning',
+                title: 'Notulen Belum Diisi',
+                text: 'Silakan isi hasil pembahasan rapat terlebih dahulu sebelum menyelesaikan rapat.',
+                confirmButtonText: 'Isi Sekarang',
+                confirmButtonColor: '#2563eb'
+            });
+        } else {
+            alert('Silakan isi hasil pembahasan rapat terlebih dahulu.');
+        }
+        if (notulenInput) notulenInput.focus();
+        return;
+    }
+
+    // SweetAlert Konfirmasi Selesai Rapat
+    const missingHints = [];
+    if (!materiVal) missingHints.push('Tautan Bahan / Materi belum diisi');
+    if (!fotoVal) missingHints.push('Tautan Foto Dokumentasi belum diisi');
+    const hintHtml = missingHints.length > 0
+        ? '<div class="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] text-left"><strong>Catatan kelengkapan:</strong><br>• ' + missingHints.join('<br>• ') + '</div>'
+        : '<div class="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] text-left">Notulen, tautan materi, dan foto dokumentasi sudah terisi lengkap.</div>';
+
+    let confirmed = false;
+    if (window.Swal) {
+        const resConfirm = await Swal.fire({
+            icon: 'question',
+            title: 'Konfirmasi Selesai Rapat',
+            html: '<p class="text-sm text-slate-700 leading-relaxed">Apakah notulen sudah mengisi semua tugasnya?</p>'
+                + hintHtml
+                + '<p class="mt-2.5 text-[11px] text-slate-500">Jika <strong>Ya</strong>, rapat akan berstatus <strong>Selesai</strong> dan notifikasi otomatis dikirim ke <strong>PJ/Ketua Tim, Peserta Rapat, Notulis, dan Tim Dokumentasi</strong>.</p>',
+            showCancelButton: true,
+            confirmButtonText: 'Ya, Selesaikan Rapat',
+            cancelButtonText: 'Tidak, Isi Dulu',
+            confirmButtonColor: '#059669',
+            cancelButtonColor: '#64748b',
+            reverseButtons: true
+        });
+        if (!resConfirm.isConfirmed) {
+            await Swal.fire({
+                icon: 'info',
+                title: 'Silakan Lengkapi Terlebih Dahulu',
+                text: 'Silakan isi semua tugas notulen, tautan materi, dan foto dokumentasi terlebih dahulu sebelum menyelesaikan rapat.',
+                confirmButtonText: 'Baik, Lengkapi Dulu',
+                confirmButtonColor: '#2563eb'
+            });
+            if (!fotoVal && fotoInput) {
+                fotoInput.focus();
+            } else if (notulenInput) {
+                notulenInput.focus();
+            }
+            return;
+        }
+        confirmed = true;
+    } else {
+        confirmed = confirm('Apakah notulen sudah mengisi semua tugasnya? Jika tidak silakan isi dulu, jika ya maka rapat akan selesai dan notifikasi dikirim ke seluruh tim.');
+        if (!confirmed) return;
+    }
+
     const btnSubmit = document.getElementById('btn-submit-notulen');
     const btnText = document.getElementById('btn-submit-notulen-text');
-    const originalText = btnText ? btnText.innerText : 'Simpan';
+    const originalText = btnText ? btnText.innerText : 'Selesai Rapat & Simpan Notulen';
 
     if (btnSubmit) {
         btnSubmit.disabled = true;
-        if (btnText) btnText.innerText = 'Menyimpan...';
+        if (btnText) btnText.innerText = 'Menyelesaikan Rapat...';
     }
 
     const formData = new FormData(form);
+    formData.append('selesai_rapat', '1');
 
-    fetch(form.action, {
-        method: 'POST',
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'application/json'
-        },
-        body: formData
-    })
-    .then(response => {
-        if (!response.ok) {
-            throw new Error('Gagal menyimpan notulen');
+    try {
+        const response = await fetch(form.action, {
+            method: 'POST',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            body: formData
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || 'Gagal menyimpan notulen');
         }
-        return response.json();
-    })
-    .then(data => {
-        if (data.success) {
-            window.isCurrentlyEditingNotulen = false;
-            
-            showToastSuccess(data.message || 'Notulen & foto dokumentasi berhasil disimpan!');
 
-            const notulenText = form.querySelector('[name="notulen"]')?.value || '';
-            const materiLink = form.querySelector('[name="materi_link"]')?.value || '';
-            const fotoLink = form.querySelector('[name="foto_link"]')?.value || '';
+        window.isCurrentlyEditingNotulen = false;
 
-            const notulenDisplayText = document.getElementById('notulen-display-text');
-            if (notulenDisplayText) notulenDisplayText.innerText = notulenText;
-
-            const materiLinkBtn = document.getElementById('materi-link-btn');
-            if (materiLinkBtn) {
-                if (materiLink) {
-                    materiLinkBtn.href = materiLink;
-                    materiLinkBtn.classList.remove('hidden');
-                    materiLinkBtn.classList.add('inline-flex');
-                } else {
-                    materiLinkBtn.classList.add('hidden');
-                    materiLinkBtn.classList.remove('inline-flex');
-                }
-            }
-
-            const fotoLinkBtn = document.getElementById('foto-link-btn');
-            if (fotoLinkBtn) {
-                if (fotoLink) {
-                    fotoLinkBtn.href = fotoLink;
-                    fotoLinkBtn.classList.remove('hidden');
-                    fotoLinkBtn.classList.add('inline-flex');
-                } else {
-                    fotoLinkBtn.classList.add('hidden');
-                    fotoLinkBtn.classList.remove('inline-flex');
-                }
-            }
-
-            toggleEditNotulen(false);
-            refreshPresensi();
+        if (window.Swal) {
+            await Swal.fire({
+                icon: 'success',
+                title: 'Rapat Telah Selesai!',
+                text: data.message || 'Notulen & foto dokumentasi berhasil disimpan. Notifikasi telah dikirim ke PJ/Ketua Tim, Peserta Rapat, Notulis, dan Tim Dokumentasi.',
+                confirmButtonText: 'OK',
+                confirmButtonColor: '#059669'
+            });
+            window.location.reload();
+        } else {
+            showToastSuccess(data.message || 'Rapat telah selesai!');
+            setTimeout(() => window.location.reload(), 900);
         }
-    })
-    .catch(err => {
+    } catch (err) {
         console.error(err);
-        alert('Terjadi kesalahan saat menyimpan notulen. Silakan coba lagi.');
-    })
-    .finally(() => {
+        if (window.Swal) {
+            Swal.fire({
+                icon: 'error',
+                title: 'Gagal Menyelesaikan Rapat',
+                text: err.message || 'Terjadi kesalahan saat menyimpan notulen. Silakan coba lagi.',
+                confirmButtonColor: '#dc2626'
+            });
+        } else {
+            alert(err.message || 'Terjadi kesalahan saat menyimpan notulen. Silakan coba lagi.');
+        }
+    } finally {
         if (btnSubmit) {
             btnSubmit.disabled = false;
             if (btnText) btnText.innerText = originalText;
         }
-    });
+    }
 }
 
 function refreshPresensi() {

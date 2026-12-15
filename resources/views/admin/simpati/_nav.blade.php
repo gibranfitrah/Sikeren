@@ -37,6 +37,9 @@
         if ($canManageRuangan || $canManageZoom) {
             $simpatiNav[] = ['route' => 'booking-ruangan.index', 'params' => [], 'label' => $canManageRuangan && $canManageZoom ? 'Ruangan & Zoom' : ($canManageRuangan ? 'Kelola Ruangan' : 'Kelola Zoom')];
         }
+        if ($user && \App\Support\SimpatiRoles::isSekretaris($user)) {
+            $simpatiNav[] = ['route' => 'time-schedule.index', 'params' => [], 'label' => 'Agenda Kepala BPS'];
+        }
         if (empty($simpatiNav)) {
             $simpatiNav[] = ['route' => 'simpati.dashboard', 'params' => [], 'label' => 'Dashboard'];
         }

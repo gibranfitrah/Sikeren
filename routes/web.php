@@ -210,6 +210,7 @@ Route::get('/surat-masuk/create', [\App\Http\Controllers\SuratMasukController::c
 Route::post('/surat-masuk', [\App\Http\Controllers\SuratMasukController::class, 'store'])->name('surat-masuk.store');
 
 Route::middleware(['auth'])->group(function () {
+    Route::get('/agenda-pj', [\App\Http\Controllers\AgendaPjController::class, 'index'])->name('agenda.pj.index');
     Route::get('/ketua-tim', [KetuaTimController::class, 'index'])->name('ketua-tim.index');
     Route::get('/ketua-tim/create', [KetuaTimController::class, 'create'])->name('ketua-tim.create');
     Route::post('/ketua-tim/store', [KetuaTimController::class, 'store'])->name('ketua-tim.store');
@@ -304,8 +305,12 @@ Route::post('/kegiatan/{id}/status', [\App\Http\Controllers\KegiatanController::
     Route::get('/admin/simpati/satpam/export-pdf', [\App\Http\Controllers\SimpatiJadwalController::class, 'satpamExportPdf'])->name('simpati.satpam.export_pdf');
     Route::post('/api/simpati/cs/ganti', [\App\Http\Controllers\SimpatiJadwalController::class, 'csGanti'])->name('simpati.cs.ganti');
 
-    // Jadwal Pimpinan khusus Time Schedule (Hanya terlihat oleh Super Admin)
+    // Jadwal Pimpinan khusus Time Schedule (Super Admin, Sekretaris Pimpinan Masdiana, & Kepala BPS)
     Route::post('/api/time-schedule/jadwal-pimpinan', [TimeScheduleController::class, 'storeJadwalPimpinan'])->name('time-schedule.pimpinan.store');
+    Route::put('/time-schedule/jadwal-pimpinan/{id}', [TimeScheduleController::class, 'updateJadwalPimpinan'])->name('time-schedule.pimpinan.update');
+    Route::delete('/time-schedule/jadwal-pimpinan/{id}', [TimeScheduleController::class, 'destroyJadwalPimpinan'])->name('time-schedule.pimpinan.destroy');
+    Route::put('/api/time-schedule/jadwal-pimpinan/{id}', [TimeScheduleController::class, 'updateJadwalPimpinan']);
+    Route::delete('/api/time-schedule/jadwal-pimpinan/{id}', [TimeScheduleController::class, 'destroyJadwalPimpinan']);
 
     // Pengelolaan Petugas Upacara & Rekapitulasi Rotasi Berimbang (Bulanan & Tahunan)
     Route::get('/admin/simpati/upacara', [\App\Http\Controllers\SimpatiUpacaraController::class, 'index'])->name('simpati.upacara.index');
