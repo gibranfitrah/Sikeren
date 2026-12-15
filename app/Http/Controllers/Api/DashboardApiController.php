@@ -354,10 +354,17 @@ class DashboardApiController extends Controller
         $totalTasksToday = $tasksToday->count();
         $totalRapat = Task::where('jenis', 'Rapat')->count();
 
-        // 2. STATUS RUANGAN RAPAT REAL-TIME DARI TABEL venues & room_bookings
+        // 2. STATUS RUANGAN RAPAT REAL-TIME DARI TABEL venues & room_bookings (persis DashboardController Web)
         $venuesDb = !empty($schemaFlags['venues'])
             ? Venue::orderBy('id', 'asc')->get()
             : collect();
+        if ($venuesDb->isEmpty()) {
+            $venuesDb = collect([
+                (object)['id' => 1, 'name' => 'Aula Lantai 1', 'location' => 'Lantai 1', 'capacity' => 100, 'description' => 'Lantai 1 • Sound System, Proyektor, AC'],
+                (object)['id' => 2, 'name' => 'Vicon Lantai 3', 'location' => 'Lantai 3', 'capacity' => 25, 'description' => 'Lantai 3 • TV Smart, Camera 360, Mic Polycom'],
+                (object)['id' => 3, 'name' => 'Aula Lantai 4', 'location' => 'Lantai 4', 'capacity' => 150, 'description' => 'Lantai 4 • Videotron LED, Sound Besar, AC Central'],
+            ]);
+        }
 
         $todayBookings = collect();
         if (!empty($schemaFlags['room_bookings'])) {
