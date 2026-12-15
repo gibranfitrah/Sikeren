@@ -66,13 +66,24 @@ class SsoController extends Controller
      */
     public function login_sso(Request $request)
     {
-        if (self::isLoggedIn()) {
-            return $this->redirectAfterLogin();
+        $isMobile = filter_var($request->query('mobile', false), FILTER_VALIDATE_BOOLEAN);
+        $forceLogin = ($request->query('prompt') === 'login');
+
+        if (self::isLoggedIn() && !$forceLogin) {
+            if ($isMobile) {
+                $token = $this->issueMobileTokenForSsoData(self::getSessionUser() ?: []);
+                if ($token !== '') {
+                    return redirect()->route('sso.mobile.complete', ['token' => $token]);
+                }
+            } else {
+                return $this->redirectAfterLogin();
+            }
         }
 
         $cfg = $this->bpsSsoConfig();
         $state = bin2hex(random_bytes(16));
         $request->session()->put('sso_oauth2state', $state);
+        $request->session()->put('sso_is_mobile', $isMobile);
 
         // Simpan state ke cache server agar sso.php di public_html bisa memvalidasi state lintas redirect
         $cacheDir = storage_path('framework/cache');
@@ -102,6 +113,7 @@ class SsoController extends Controller
             'return_base'  => $currentBase,
             'intended_url' => $intendedUrl,
             'want_json'    => ($request->query('format') === 'json'),
+            'is_mobile'    => $isMobile,
         ]));
 
         $authUrl = $cfg['authEndpoint'] . '?' . http_build_query([
@@ -292,9 +304,58 @@ class SsoController extends Controller
         }
 
         $saved = self::saveSsoSession($request, $ssoData);
-        InternalSsoService::recordLoginLog($request, $saved, 'bps-sso-php');
+        InternalSsoService::recordLoginLog($request, $saved, !empty($payload['is_mobile']) ? 'bps-sso-android' : 'bps-sso-php');
+
+        if (!empty($payload['is_mobile']) || $request->session()->pull('sso_is_mobile', false)) {
+            $mobileToken = $this->issueMobileTokenForSsoData($saved);
+            if ($mobileToken !== '') {
+                return redirect()->route('sso.mobile.complete', ['token' => $mobileToken]);
+            }
+        }
 
         return $this->redirectAfterLogin();
+    }
+
+    /**
+     * GET /sso/mobile-complete?token=<token>
+     * Halaman callback ringan yang di-intercept oleh WebView / App Android SIKEREN setelah login SSO BPS berhasil.
+     */
+    public function mobileComplete(Request $request)
+    {
+        $token = trim((string) $request->query('token', ''));
+        $safeToken = htmlspecialchars($token, ENT_QUOTES, 'UTF-8');
+        $deepLink = 'sikeren://sso-callback?token=' . rawurlencode($token);
+        $safeDeepLink = htmlspecialchars($deepLink, ENT_QUOTES, 'UTF-8');
+
+        $html = '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>Login SSO BPS Berhasil</title>'
+            . '<style>body{font-family:system-ui,-apple-system,sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;}'
+            . '.card{background:#fff;border:1px solid #E2E8F0;border-radius:20px;padding:28px 24px;max-width:360px;width:100%;text-align:center;box-shadow:0 8px 24px rgba(15,23,42,.08);}'
+            . '.badge{display:inline-flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:16px;background:#DCFCE7;color:#15803D;font-size:28px;font-weight:800;margin-bottom:14px;}'
+            . 'h1{font-size:18px;margin:0 0 8px;color:#002B6A;}p{font-size:13px;color:#475569;margin:0 0 18px;line-height:1.5;}'
+            . 'a.btn{display:inline-block;background:#002B6A;color:#fff;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:12px;}</style>'
+            . '</head><body><div class="card" data-sikeren-token="' . $safeToken . '">'
+            . '<div class="badge">&#10003;</div>'
+            . '<h1>Login SSO BPS Berhasil</h1>'
+            . '<p>Sedang menghubungkan akun pegawai Anda ke aplikasi SIKEREN Mobile...</p>'
+            . '<a class="btn" href="' . $safeDeepLink . '">Buka Aplikasi SIKEREN</a>'
+            . '</div></body></html>';
+
+        return response($html, 200)->header('Content-Type', 'text/html; charset=utf-8');
+    }
+
+    protected function issueMobileTokenForSsoData(array $ssoData): string
+    {
+        try {
+            $user = \App\Http\Controllers\Api\AuthController::resolveOrCreateSsoUser($ssoData);
+            if ($user && !empty($user->token_id)) {
+                return (string) $user->token_id;
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Gagal menerbitkan mobile token dari SSO BPS: ' . $e->getMessage());
+        }
+        return '';
     }
 
     /**

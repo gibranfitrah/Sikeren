@@ -77,11 +77,15 @@ class DashboardApiController extends Controller
         $today = Carbon::now($timezone)->format('Y-m-d');
         $currentTime = Carbon::now($timezone)->format('H:i:s');
 
-        $nip = $user->niplama ?? '';
-        $nama = $user->nama_lengkap ?? '';
-        $username = $user->username ?? '';
+        $nip = trim((string)($user->niplama ?? ''));
+        $nipbaru = trim((string)($user->nipbaru ?? ''));
+        $nama = trim((string)($user->nama_lengkap ?? ''));
+        $cleanName = trim(explode(',', $nama)[0]);
+        $username = trim((string)($user->username ?? ''));
 
-        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
+            ? \App\Support\SimpatiRoles::isSuperAdmin($user)
+            : (method_exists($user, 'isAdmin') ? $user->isAdmin() : false);
         $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
         $isKepalaBps = method_exists($user, 'isKepalaBps') ? $user->isKepalaBps() : false;
@@ -114,13 +118,19 @@ class DashboardApiController extends Controller
             return $query;
         };
 
-        // Task IDs dari penugasan personal user (persis DashboardController.php baris 30-53)
-        $taskIdsFromPenugasan = penugasan::where(function ($q) use ($nip, $nama) {
-                if (!empty($nip)) {
+        // Task IDs dari penugasan personal user + sub_kegiatans (mendukung nama dengan/tanpa gelar & NIP lama/baru)
+        $taskIdsFromPenugasan = penugasan::where(function ($q) use ($nip, $nipbaru, $nama, $cleanName) {
+                if (!empty($nip) && $nip !== '-') {
                     $q->where('niplama', $nip)->orWhere('peserta', $nip);
+                }
+                if (!empty($nipbaru) && $nipbaru !== '-') {
+                    $q->orWhere('niplama', $nipbaru)->orWhere('peserta', $nipbaru);
                 }
                 if (!empty($nama)) {
                     $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
+                }
+                if (!empty($cleanName) && $cleanName !== $nama) {
+                    $q->orWhere('peserta', 'LIKE', '%' . $cleanName . '%');
                 }
             })
             ->pluck('id_kegiatan')
@@ -128,10 +138,35 @@ class DashboardApiController extends Controller
             ->unique()
             ->toArray();
 
-        $userTaskQuery = function () use ($nip, $nama, $username, $taskIdsFromPenugasan) {
-            return Task::where(function ($q) use ($nip, $nama, $username, $taskIdsFromPenugasan) {
-                if (!empty($nip)) {
+        $taskIdsFromSub = Schema::hasTable('sub_kegiatans')
+            ? SubKegiatan::where(function ($q) use ($nama, $cleanName, $username, $nip, $nipbaru) {
+                if (!empty($nama)) {
+                    $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
+                }
+                if (!empty($cleanName) && $cleanName !== $nama) {
+                    $q->orWhere('pj', 'LIKE', '%' . $cleanName . '%')->orWhere('anggota', 'LIKE', '%' . $cleanName . '%');
+                }
+                if (!empty($username)) {
+                    $q->orWhere('pj', $username)->orWhere('anggota', 'LIKE', '%' . $username . '%');
+                }
+                if (!empty($nip) && $nip !== '-') {
+                    $q->orWhere('anggota', 'LIKE', '%' . $nip . '%');
+                }
+                if (!empty($nipbaru) && $nipbaru !== '-') {
+                    $q->orWhere('anggota', 'LIKE', '%' . $nipbaru . '%');
+                }
+            })->pluck('task_id')->filter()->unique()->toArray()
+            : [];
+
+        $combinedTaskIds = array_unique(array_merge($taskIdsFromPenugasan, $taskIdsFromSub));
+
+        $userTaskQuery = function () use ($nip, $nipbaru, $nama, $cleanName, $username, $combinedTaskIds) {
+            return Task::where(function ($q) use ($nip, $nipbaru, $nama, $cleanName, $username, $combinedTaskIds) {
+                if (!empty($nip) && $nip !== '-') {
                     $q->where('owners', 'LIKE', '%' . $nip . '%');
+                }
+                if (!empty($nipbaru) && $nipbaru !== '-') {
+                    $q->orWhere('owners', 'LIKE', '%' . $nipbaru . '%');
                 }
                 if (!empty($nama)) {
                     $q->orWhere('owners', 'LIKE', '%' . $nama . '%')
@@ -140,11 +175,18 @@ class DashboardApiController extends Controller
                       ->orWhere('tim_dokumentasi', 'LIKE', '%' . $nama . '%')
                       ->orWhere('penanggung_jawab', 'LIKE', '%' . $nama . '%');
                 }
+                if (!empty($cleanName) && $cleanName !== $nama) {
+                    $q->orWhere('owners', 'LIKE', '%' . $cleanName . '%')
+                      ->orWhere('pemimpin', 'LIKE', '%' . $cleanName . '%')
+                      ->orWhere('notulis', 'LIKE', '%' . $cleanName . '%')
+                      ->orWhere('tim_dokumentasi', 'LIKE', '%' . $cleanName . '%')
+                      ->orWhere('penanggung_jawab', 'LIKE', '%' . $cleanName . '%');
+                }
                 if (!empty($username)) {
                     $q->orWhere('penanggung_jawab', $username);
                 }
-                if (!empty($taskIdsFromPenugasan)) {
-                    $q->orWhereIn('id', $taskIdsFromPenugasan);
+                if (!empty($combinedTaskIds)) {
+                    $q->orWhereIn('id', $combinedTaskIds);
                 }
             });
         };
@@ -287,6 +329,10 @@ class DashboardApiController extends Controller
                 : ($taskInRoom ? substr($taskInRoom->start_jam ?: '08:00', 0, 5) . ' - ' . substr($taskInRoom->end_jam ?: '17:00', 0, 5) . ' WITA' : '-');
             $activeOrganizer = $activeBooking ? ($activeBooking->pic_name ?? '-') : ($taskInRoom->pemimpin ?? '-');
 
+            $nextBooking = $venueBookings->first(function ($b) use ($currentTime) {
+                return $b->start_time > $currentTime;
+            });
+
             $ruanganStatus[] = [
                 'id'            => $venue->id,
                 'nama'          => $venue->name,
@@ -298,6 +344,9 @@ class DashboardApiController extends Controller
                 'active_agenda' => $activeTitle,
                 'active_time'   => $activeTime,
                 'organizer'     => $activeOrganizer,
+                'total_today'   => $venueBookings->count(),
+                'next_agenda'   => $nextBooking ? ($nextBooking->task->text ?? 'Rapat Terjadwal') : null,
+                'next_time'     => $nextBooking ? substr($nextBooking->start_time, 0, 5) . ' - ' . substr($nextBooking->end_time, 0, 5) . ' WITA' : null,
             ];
         }
 
@@ -314,6 +363,9 @@ class DashboardApiController extends Controller
             });
 
             $isInUse = !is_null($activeZ);
+            $nextZ = $zBookings->first(function ($b) use ($currentTime) {
+                return $b->start_time > $currentTime;
+            });
             $zoomStatus[] = [
                 'id'            => (string) $key,
                 'nama'          => is_array($zoom) ? ($zoom['name'] ?? $zoom['label'] ?? $key) : (string) $zoom,
@@ -322,6 +374,9 @@ class DashboardApiController extends Controller
                 'status_text'   => $isInUse ? 'Sedang Digunakan' : 'Tersedia',
                 'active_agenda' => $activeZ ? ($activeZ->task->text ?? 'Meeting Online') : '-',
                 'active_time'   => $activeZ ? substr($activeZ->start_time, 0, 5) . ' - ' . substr($activeZ->end_time, 0, 5) . ' WITA' : '-',
+                'total_today'   => $zBookings->count(),
+                'next_agenda'   => $nextZ ? ($nextZ->task->text ?? 'Meeting Online') : null,
+                'next_time'     => $nextZ ? substr($nextZ->start_time, 0, 5) . ' - ' . substr($nextZ->end_time, 0, 5) . ' WITA' : null,
             ];
         }
 
@@ -378,7 +433,9 @@ class DashboardApiController extends Controller
                 $jamSelesai = substr($p->jam_selesai ?: ($p->grup === 'satpam' ? ($p->sesi == 2 ? '08:00' : '20:00') : ($p->sesi == 2 ? '15:30' : '12:00')), 0, 5);
                 $sesiLabel = $p->grup === 'satpam'
                     ? (($p->sesi == 2) ? 'Shift 2 (20:00 - 08:00 WITA)' : 'Shift 1 (08:00 - 20:00 WITA)')
-                    : ($p->grup === 'pst' ? "Sesi {$p->sesi} ({$jamMulai} - {$jamSelesai} WITA)" : ($areaTugas !== '' ? "Standby {$areaTugas}" : "{$jamMulai} - {$jamSelesai} WITA"));
+                    : (($p->grup === 'pst' || $p->grup === 'ppid')
+                        ? "Sesi {$p->sesi} ({$jamMulai} - {$jamSelesai} WITA)"
+                        : ($areaTugas !== '' ? "Standby {$areaTugas}" : "{$jamMulai} - {$jamSelesai} WITA"));
 
                 $absenMasuk = !empty($p->absen_masuk_at) ? Carbon::parse($p->absen_masuk_at)->format('H:i') : null;
                 $absenPulang = !empty($p->absen_pulang_at) ? Carbon::parse($p->absen_pulang_at)->format('H:i') : null;
@@ -412,6 +469,20 @@ class DashboardApiController extends Controller
                 } elseif ($p->grup === 'pst') {
                     $pstItems[] = $item;
                 }
+            }
+            // Urutkan & deduplikasi PPID per sesi (maksimal 1 petugas Sesi 1 + 1 petugas Sesi 2 persis DashboardController)
+            if (!empty($ppidItems)) {
+                usort($ppidItems, fn($a, $b) => ((int)($a['sesi'] ?? 1)) <=> ((int)($b['sesi'] ?? 1)));
+                $seenPpidSesi = [];
+                $uniquePpid = [];
+                foreach ($ppidItems as $pi) {
+                    $sKey = (int)($pi['sesi'] ?? 1);
+                    if (!isset($seenPpidSesi[$sKey])) {
+                        $seenPpidSesi[$sKey] = true;
+                        $uniquePpid[] = $pi;
+                    }
+                }
+                $ppidItems = $uniquePpid;
             }
         }
 
@@ -649,6 +720,7 @@ class DashboardApiController extends Controller
                 'nama_kegiatan'=> $sub->task ? $sub->task->text : '-',
                 'tim'          => $sub->tim ?: '-',
                 'pj'           => $sub->pj ?: '-',
+                'anggota'      => $sub->anggota ?: '-',
                 'end_date'     => $sub->end_date ? Carbon::parse($sub->end_date)->translatedFormat('d M Y') : '-',
                 'progress'     => (int) ($sub->progress ?? 0),
                 'status'       => $sub->status ?: 'Berjalan',

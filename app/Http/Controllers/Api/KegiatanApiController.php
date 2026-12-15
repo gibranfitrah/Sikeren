@@ -38,24 +38,40 @@ class KegiatanApiController extends Controller
             return response()->json(['success' => false, 'message' => 'User not found'], 401);
         }
 
-        $today = Carbon::now('Asia/Singapore')->format('Y-m-d');
+        $timezone = config('app.timezone', 'Asia/Makassar');
+        $today = Carbon::now($timezone)->format('Y-m-d');
         $search = $request->input('search');
-        $type = $request->input('type'); // 'all', 'today', 'upcoming', 'rapat', 'kegiatan'
+        $type = $request->input('type'); // 'all', 'today', 'upcoming', 'rapat', 'kegiatan', 'history'
         $scope = $request->input('scope', 'auto'); // 'my', 'office', 'auto'
 
-        $nip = $user->niplama ?? '';
-        $nama = $user->nama_lengkap ?? '';
-        $username = $user->username ?? '';
-        $isAdmin = method_exists($user, 'isAdmin') ? $user->isAdmin() : false;
+        // Sinkronisasi status kegiatan yang sudah melewati tanggal menjadi 'Selesai' (persis Website)
+        if (method_exists(Task::class, 'updateExpiredKegiatanStatus')) {
+            Task::updateExpiredKegiatanStatus();
+        }
+
+        $nip = trim((string)($user->niplama ?? ''));
+        $nipbaru = trim((string)($user->nipbaru ?? ''));
+        $nama = trim((string)($user->nama_lengkap ?? ''));
+        $cleanName = trim(explode(',', $nama)[0]);
+        $username = trim((string)($user->username ?? ''));
+        $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
+            ? \App\Support\SimpatiRoles::isSuperAdmin($user)
+            : (method_exists($user, 'isAdmin') ? $user->isAdmin() : false);
         $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
 
         $taskIdsFromPenugasan = DB::table('penugasans')
-            ->where(function ($q) use ($nip, $nama) {
-                if (!empty($nip)) {
+            ->where(function ($q) use ($nip, $nipbaru, $nama, $cleanName) {
+                if (!empty($nip) && $nip !== '-') {
                     $q->where('niplama', $nip)->orWhere('peserta', $nip);
+                }
+                if (!empty($nipbaru) && $nipbaru !== '-') {
+                    $q->orWhere('niplama', $nipbaru)->orWhere('peserta', $nipbaru);
                 }
                 if (!empty($nama)) {
                     $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
+                }
+                if (!empty($cleanName) && $cleanName !== $nama) {
+                    $q->orWhere('peserta', 'LIKE', '%' . $cleanName . '%');
                 }
             })
             ->pluck('id_kegiatan')
@@ -65,15 +81,21 @@ class KegiatanApiController extends Controller
 
         $taskIdsFromSub = DB::getSchemaBuilder()->hasTable('sub_kegiatans')
             ? DB::table('sub_kegiatans')
-                ->where(function ($q) use ($nama, $username, $nip) {
+                ->where(function ($q) use ($nama, $cleanName, $username, $nip, $nipbaru) {
                     if (!empty($nama)) {
                         $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
+                    }
+                    if (!empty($cleanName) && $cleanName !== $nama) {
+                        $q->orWhere('pj', 'LIKE', '%' . $cleanName . '%')->orWhere('anggota', 'LIKE', '%' . $cleanName . '%');
                     }
                     if (!empty($username)) {
                         $q->orWhere('pj', $username)->orWhere('anggota', 'LIKE', '%' . $username . '%');
                     }
-                    if (!empty($nip)) {
+                    if (!empty($nip) && $nip !== '-') {
                         $q->orWhere('anggota', 'LIKE', '%' . $nip . '%');
+                    }
+                    if (!empty($nipbaru) && $nipbaru !== '-') {
+                        $q->orWhere('anggota', 'LIKE', '%' . $nipbaru . '%');
                     }
                 })
                 ->pluck('task_id')
@@ -84,9 +106,12 @@ class KegiatanApiController extends Controller
 
         $allowedTaskIds = array_unique(array_merge($taskIdsFromPenugasan, $taskIdsFromSub));
 
-        $userFilter = function ($q) use ($nip, $nama, $username, $allowedTaskIds) {
-            if (!empty($nip)) {
+        $userFilter = function ($q) use ($nip, $nipbaru, $nama, $cleanName, $username, $allowedTaskIds) {
+            if (!empty($nip) && $nip !== '-') {
                 $q->where('owners', 'LIKE', '%' . $nip . '%');
+            }
+            if (!empty($nipbaru) && $nipbaru !== '-') {
+                $q->orWhere('owners', 'LIKE', '%' . $nipbaru . '%');
             }
             if (!empty($nama)) {
                 $q->orWhere('owners', 'LIKE', '%' . $nama . '%')
@@ -94,6 +119,13 @@ class KegiatanApiController extends Controller
                   ->orWhere('notulis', 'LIKE', '%' . $nama . '%')
                   ->orWhere('tim_dokumentasi', 'LIKE', '%' . $nama . '%')
                   ->orWhere('penanggung_jawab', 'LIKE', '%' . $nama . '%');
+            }
+            if (!empty($cleanName) && $cleanName !== $nama) {
+                $q->orWhere('owners', 'LIKE', '%' . $cleanName . '%')
+                  ->orWhere('pemimpin', 'LIKE', '%' . $cleanName . '%')
+                  ->orWhere('notulis', 'LIKE', '%' . $cleanName . '%')
+                  ->orWhere('tim_dokumentasi', 'LIKE', '%' . $cleanName . '%')
+                  ->orWhere('penanggung_jawab', 'LIKE', '%' . $cleanName . '%');
             }
             if (!empty($username)) {
                 $q->orWhere('penanggung_jawab', $username);
@@ -235,10 +267,10 @@ class KegiatanApiController extends Controller
             return $t->start_date > $today;
         })->count();
 
-        $totalRapat = $allTasks->where('jenis', 'Rapat')->count();
-        $totalKegiatan = $allTasks->where('jenis', 'Kegiatan')->count();
+        $totalRapat = $allTasks->filter(fn($t) => strtolower((string)($t->jenis ?? '')) === 'rapat')->count();
+        $totalKegiatan = $allTasks->filter(fn($t) => strtolower((string)($t->jenis ?? '')) !== 'rapat')->count();
 
-        // Apply tab filters
+        // Apply tab filters (sinkron dengan logika status selesai Website)
         if ($type === 'today') {
             $baseQuery->where('start_date', '<=', $today)
                       ->where(function($q) use ($today) {
@@ -248,23 +280,35 @@ class KegiatanApiController extends Controller
         } elseif ($type === 'upcoming') {
             $baseQuery->where('start_date', '>', $today);
         } elseif ($type === 'history') {
-            $baseQuery->where('date_akhir', '<', $today);
+            $baseQuery->where(function ($q) use ($today) {
+                $q->whereRaw('LOWER(status) = ?', ['selesai'])
+                  ->orWhere('notulen_selesai', 1)
+                  ->orWhere('progress', '>=', 100)
+                  ->orWhere(function ($sub) use ($today) {
+                      $sub->whereNotNull('date_akhir')->where('date_akhir', '<', $today);
+                  })
+                  ->orWhere(function ($sub) use ($today) {
+                      $sub->whereNull('date_akhir')->whereNotNull('start_date')->where('start_date', '<', $today);
+                  });
+            });
         } elseif ($type === 'rapat') {
             $baseQuery->where('jenis', 'Rapat');
         } elseif ($type === 'kegiatan') {
-            $baseQuery->where('jenis', 'Kegiatan');
+            $baseQuery->where(function ($q) {
+                $q->whereNull('jenis')->orWhere('jenis', '!=', 'Rapat');
+            });
         }
 
         $tasks = $baseQuery->orderBy('start_date', 'desc')
-                           ->orderBy('start_jam', 'asc')
+                           ->orderBy('id', 'desc')
                            ->get();
 
         // Format tasks
         $formatted = $tasks->map(function ($t) use ($today, $subPjByTaskId, $hasJadwalPimpinanCol) {
-            $startDate = Carbon::parse($t->start_date);
+            $startDate = !empty($t->start_date) ? Carbon::parse($t->start_date) : Carbon::now();
 
-            $isToday = ($t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : true));
-            $isUpcoming = $t->start_date > $today;
+            $isToday = (!empty($t->start_date) && $t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : $t->start_date === $today));
+            $isUpcoming = (!empty($t->start_date) && $t->start_date > $today);
             $isJadwalPimpinan = (strtolower(trim((string)($t->jenis ?? ''))) === 'jadwal pimpinan')
                 || ($hasJadwalPimpinanCol && !empty($t->is_jadwal_pimpinan));
 
@@ -325,7 +369,7 @@ class KegiatanApiController extends Controller
     public function show(Request $request, $id)
     {
         $user = $this->getAuthenticatedUser($request);
-        $task = Task::findOrFail($id);
+        $task = Task::with('creator')->findOrFail($id);
 
         if ($user && method_exists($user, 'canAccessDetailKegiatan') && !$user->canAccessDetailKegiatan($task)) {
             return response()->json([
@@ -334,43 +378,151 @@ class KegiatanApiController extends Controller
             ], 403);
         }
 
-        // Fetch participants
-        $participantNips = penugasan::where('id_kegiatan', $id)->pluck('niplama')->toArray();
+        // Fetch participants beserta status kehadiran & waktu hadirnya dari penugasans
+        $penugasanRows = penugasan::where('id_kegiatan', $id)->get();
+        $participantNips = $penugasanRows->pluck('niplama')->filter()->toArray();
         if ($task->owners) {
-            $ownerNips = explode(',', $task->owners);
-            $participantNips = array_unique(array_merge($participantNips, $ownerNips));
+            $ownerNips = array_map('trim', explode(',', $task->owners));
+            $participantNips = array_unique(array_merge($participantNips, array_filter($ownerNips)));
         }
 
-        $participants = User::whereIn('niplama', $participantNips)
-            ->select('id', 'nama_lengkap', 'niplama', 'foto')
-            ->get()
-            ->map(function ($u) {
-                return [
-                    'id'           => $u->id,
-                    'nama_lengkap' => $u->nama_lengkap,
-                    'niplama'      => $u->niplama,
-                    'foto'         => $u->foto ? url('storage/foto/' . $u->foto) : null
+        $usersByNip = !empty($participantNips)
+            ? User::whereIn('niplama', $participantNips)->get()->keyBy('niplama')
+            : collect();
+
+        $participants = [];
+        $seenKeys = [];
+        foreach ($penugasanRows as $pr) {
+            $uObj = $pr->niplama ? $usersByNip->get($pr->niplama) : null;
+            $pNama = ($uObj && !empty($uObj->nama_lengkap)) ? $uObj->nama_lengkap : ($pr->peserta ?: 'Pegawai');
+            $pNip  = $pr->niplama ?: ($uObj ? $uObj->niplama : '');
+            $dedup = strtolower($pNip ?: $pNama);
+            if (isset($seenKeys[$dedup])) continue;
+            $seenKeys[$dedup] = true;
+
+            $participants[] = [
+                'id'               => $uObj ? $uObj->id : $pr->id,
+                'nama_lengkap'     => $pNama,
+                'niplama'          => $pNip,
+                'foto'             => ($uObj && $uObj->foto) ? url('storage/foto/' . $uObj->foto) : null,
+                'status_kehadiran' => $pr->status_kehadiran ?: 'Terdaftar',
+                'waktu_kehadiran'  => $pr->waktu_kehadiran ?: null,
+                'keterangan'       => $pr->keterangan ?: null,
+            ];
+        }
+        foreach ($usersByNip as $nipKey => $uObj) {
+            $dedup = strtolower($nipKey ?: $uObj->nama_lengkap);
+            if (isset($seenKeys[$dedup])) continue;
+            $seenKeys[$dedup] = true;
+            $participants[] = [
+                'id'               => $uObj->id,
+                'nama_lengkap'     => $uObj->nama_lengkap,
+                'niplama'          => $uObj->niplama,
+                'foto'             => $uObj->foto ? url('storage/foto/' . $uObj->foto) : null,
+                'status_kehadiran' => 'Terdaftar',
+                'waktu_kehadiran'  => null,
+                'keterangan'       => null,
+            ];
+        }
+
+        // Fetch Sub-Kegiatan milik task ini
+        $subKegiatans = [];
+        $completedSub = 0;
+        if (DB::getSchemaBuilder()->hasTable('sub_kegiatans')) {
+            $subs = \App\SubKegiatan::where('task_id', $task->id)->orderBy('end_date', 'asc')->get();
+            foreach ($subs as $sub) {
+                $prog = (int)($sub->progress ?? 0);
+                if ($prog >= 100 || strtolower($sub->status ?? '') === 'selesai') {
+                    $completedSub++;
+                }
+                $subKegiatans[] = [
+                    'id'            => $sub->id,
+                    'task_id'       => $sub->task_id,
+                    'nama_sub'      => $sub->nama_sub ?: ($sub->nama ?? 'Sub Kegiatan'),
+                    'nama_kegiatan' => $task->text,
+                    'tim'           => $sub->tim ?: ($task->tim ?: '-'),
+                    'pj'            => $sub->pj ?: '-',
+                    'anggota'       => $sub->anggota ?: '-',
+                    'end_date'      => $sub->end_date ? Carbon::parse($sub->end_date)->translatedFormat('d M Y') : '-',
+                    'progress'      => $prog,
+                    'status'        => $sub->status ?: 'Berjalan',
                 ];
+            }
+        }
+
+        $totalSub = count($subKegiatans);
+        $overallProgress = $totalSub > 0
+            ? (int) round(array_sum(array_column($subKegiatans, 'progress')) / $totalSub)
+            : (int)($task->progress ?? (strtolower($task->status ?? '') === 'selesai' ? 100 : 0));
+
+        $startDateObj = $task->start_date ? Carbon::parse($task->start_date) : Carbon::now();
+        $endDateObj   = $task->date_akhir ? Carbon::parse($task->date_akhir) : $startDateObj;
+        $durasiHari   = max(1, $startDateObj->diffInDays($endDateObj) + 1);
+
+        $dibuatOleh = !empty($task->dibuat_oleh)
+            ? trim((string)$task->dibuat_oleh)
+            : ($task->creator ? $task->creator->nama_lengkap : ($task->penanggung_jawab ?: ($task->pemimpin ?: '-')));
+        $ditunjukOleh = !empty($task->penanggung_jawab)
+            ? trim((string)$task->penanggung_jawab)
+            : (!empty($task->pemimpin) ? trim((string)$task->pemimpin) : $dibuatOleh);
+
+        // Cek status kehadiran user login pada kegiatan ini
+        $myAttendance = 'Belum Hadir';
+        $myAttendanceTime = null;
+        if ($user) {
+            $myP = $penugasanRows->first(function ($pr) use ($user) {
+                return (!empty($user->niplama) && $pr->niplama === $user->niplama)
+                    || (!empty($user->nama_lengkap) && stripos($pr->peserta ?? '', $user->nama_lengkap) !== false);
             });
+            if ($myP) {
+                $myAttendance = $myP->status_kehadiran ?: 'Terdaftar';
+                $myAttendanceTime = $myP->waktu_kehadiran;
+            }
+        }
+
+        $canApprove = $user && method_exists($user, 'canApproveTask')
+            ? $user->canApproveTask($task)
+            : ($user && ($user->isAdmin() || $user->isKetuaTimOrPj()));
+        $setujuVal = (int)($task->setuju_rapat ?? 0);
+        $stLower = strtolower(trim((string)($task->status ?? '')));
+        $needsApproval = $canApprove && $setujuVal === 0 && !in_array($stLower, ['disetujui', 'selesai', 'ditolak', 'dibatalkan'], true);
 
         return response()->json([
             'success' => true,
             'data'    => [
-                'id'            => $task->id,
-                'judul'         => $task->text,
-                'agenda'        => $task->agenda,
-                'tempat'        => $task->tempat,
-                'pemimpin'      => $task->pemimpin,
-                'notulis'       => $task->notulis,
-                'jenis'         => $task->jenis,
-                'nomor'         => $task->nomor,
-                'start_date'    => $task->start_date,
-                'date_akhir'    => $task->date_akhir,
-                'start_jam'     => $task->start_jam ? substr($task->start_jam, 0, 5) : '08:00',
-                'end_jam'       => $task->end_jam ? substr($task->end_jam, 0, 5) : 'Selesai',
-                'notulen'       => $task->notulen,
-                'surat'         => $task->surat,
-                'participants'  => $participants
+                'id'                 => $task->id,
+                'judul'              => $task->text,
+                'agenda'             => $task->agenda ?: '-',
+                'tempat'             => $task->tempat ?: 'Kantor BPS Sultra',
+                'pemimpin'           => $task->penanggung_jawab ?: ($task->pemimpin ?: '-'),
+                'notulis'            => $task->notulis ?: '-',
+                'tim_dokumentasi'    => $task->tim_dokumentasi ?: '-',
+                'tim'                => $task->tim ?: '-',
+                'ditunjuk_oleh'      => $ditunjukOleh ?: '-',
+                'dibuat_oleh'        => $dibuatOleh ?: '-',
+                'jenis'              => $task->jenis ?: 'Kegiatan',
+                'nomor'              => $task->nomor,
+                'status'             => $task->status ?: 'Berjalan',
+                'alasan_status'      => $task->alasan_status ?: null,
+                'start_date'         => $task->start_date,
+                'date_akhir'         => $task->date_akhir ?: $task->start_date,
+                'start_formatted'    => $startDateObj->translatedFormat('d F Y'),
+                'end_formatted'      => $endDateObj->translatedFormat('d F Y'),
+                'durasi_hari'        => $durasiHari,
+                'start_jam'          => $task->start_jam ? substr($task->start_jam, 0, 5) : '08:00',
+                'end_jam'            => $task->end_jam ? substr($task->end_jam, 0, 5) : 'Selesai',
+                'progress'           => $overallProgress,
+                'completed_sub'      => $completedSub,
+                'total_sub'          => $totalSub,
+                'notulen'            => $task->notulen ? strip_tags((string)$task->notulen) : null,
+                'surat'              => $task->surat,
+                'surat_url'          => $task->surat ? url('storage/surat/' . $task->surat) : null,
+                'pdf_url'            => url('/employee/pdf_kegiatan/' . $task->id),
+                'my_attendance'      => $myAttendance,
+                'my_attendance_time' => $myAttendanceTime,
+                'can_approve'        => $needsApproval,
+                'participants'       => $participants,
+                'sub_kegiatans'      => $subKegiatans,
             ]
         ]);
     }

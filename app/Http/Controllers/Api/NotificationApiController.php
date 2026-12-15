@@ -88,6 +88,18 @@ class NotificationApiController extends Controller
 
                 $judul = $payload['judul'] ?? $payload['title'] ?? ($ln->judul ?? 'Notifikasi SIKEREN');
                 $pesan = $payload['pesan'] ?? $payload['message'] ?? ($ln->pesan ?? '');
+                $urlVal = $payload['url'] ?? ($ln->link ?? null);
+                $notifClass = (string)($ln->type ?? '');
+
+                // Deteksi notifikasi Permohonan Persetujuan Rapat terbaru dari RapatController
+                $taskIdForApproval = isset($payload['task_id']) ? (int)$payload['task_id'] : null;
+                if (!$actionType && (str_contains($notifClass, 'ApprovalRapatNotification') || stripos($judul, 'Persetujuan Rapat') !== false)) {
+                    $actionType = 'approve_rapat';
+                    if (!$taskIdForApproval && is_string($urlVal) && preg_match('/(?:daftarkegiatan|lihat_kegiatan|detail_kegiatan|rapat\/tiket-qr)\/(\d+)/i', $urlVal, $tm)) {
+                        $taskIdForApproval = (int)$tm[1];
+                    }
+                }
+
                 $tipe = $actionType ?: ($payload['tipe'] ?? ($ln->tipe ?? 'general'));
 
                 $mergedNotifs->push([
@@ -95,10 +107,10 @@ class NotificationApiController extends Controller
                     'numeric_id'    => is_numeric($ln->id) ? (int)$ln->id : abs(crc32((string)$ln->id)) % 100000000,
                     'judul'         => $judul,
                     'pesan'         => $pesan,
-                    'link'          => $payload['url'] ?? ($ln->link ?? null),
+                    'link'          => $urlVal,
                     'tipe'          => $tipe,
                     'action_type'   => $actionType,
-                    'jadwal_id'     => $jadwalId,
+                    'jadwal_id'     => $jadwalId ?: $taskIdForApproval,
                     'is_frontliner' => (bool)($payload['is_frontliner'] ?? false),
                     'kategori'      => $payload['kategori'] ?? null,
                     'nama_asal'     => $payload['nama_asal'] ?? null,
@@ -436,11 +448,26 @@ class NotificationApiController extends Controller
 
         $taskId = $request->input('task_id');
         $notifId = $request->input('notification_id');
+        $rawNotifId = $request->input('raw_notification_id') ?: $notifId;
+        $decision = strtolower(trim((string)$request->input('decision', 'approve')));
 
-        if (!$taskId && $notifId) {
-            $notif = Notification::find($notifId);
-            if ($notif && preg_match('/(?:action:terima_penugasan:)(\d+)/', $notif->link, $matches)) {
-                $taskId = (int)$matches[1];
+        if (!$taskId && $rawNotifId) {
+            if (\Illuminate\Support\Facades\Schema::hasColumn('notifications', 'notifiable_id')) {
+                $ln = DB::table('notifications')->where('id', $rawNotifId)->first();
+                if ($ln && is_string($ln->data ?? null)) {
+                    $p = json_decode($ln->data, true) ?: [];
+                    if (!empty($p['task_id'])) {
+                        $taskId = (int)$p['task_id'];
+                    } elseif (!empty($p['url']) && preg_match('/(\d+)/', (string)$p['url'], $m)) {
+                        $taskId = (int)$m[1];
+                    }
+                }
+            }
+            if (!$taskId && \Illuminate\Support\Facades\Schema::hasColumn('notifications', 'niplama')) {
+                $notif = Notification::find($notifId);
+                if ($notif && preg_match('/(?:action:terima_penugasan:)(\d+)/', $notif->link, $matches)) {
+                    $taskId = (int)$matches[1];
+                }
             }
         }
 
@@ -453,27 +480,42 @@ class NotificationApiController extends Controller
             return response()->json(['success' => false, 'message' => 'Data agenda tidak ditemukan.'], 404);
         }
 
-        $task->setuju_rapat = 1;
-        $task->status = 'Diterima';
+        if (method_exists($user, 'canApproveTask') && !$user->canApproveTask($task) && !$user->isKetuaTimOrPj()) {
+            return response()->json(['success' => false, 'message' => 'Anda tidak memiliki hak persetujuan untuk agenda ini.'], 403);
+        }
+
+        $isReject = ($decision === 'reject' || $decision === 'tolak');
+        $task->setuju_rapat = $isReject ? 2 : 1;
+        $task->status = $isReject ? 'Ditolak' : 'Disetujui';
         $task->save();
 
-        // Tandai notifikasi terkait sebagai dibaca
-        Notification::where('niplama', $user->niplama)
-            ->where(function ($q) use ($task, $notifId) {
-                $q->where('link', "action:terima_penugasan:{$task->id}");
-                if ($notifId) {
-                    $q->orWhere('id', $notifId);
-                }
-            })
-            ->update(['is_read' => 1]);
+        // Tandai notifikasi terkait sebagai dibaca (baik Laravel standard maupun legacy)
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notifications', 'notifiable_id') && $rawNotifId) {
+            DB::table('notifications')
+                ->where('id', $rawNotifId)
+                ->where('notifiable_id', $user->id)
+                ->update(['read_at' => now(), 'updated_at' => now()]);
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('notifications', 'niplama') && !empty($user->niplama)) {
+            Notification::where('niplama', $user->niplama)
+                ->where(function ($q) use ($task, $notifId) {
+                    $q->where('link', "action:terima_penugasan:{$task->id}");
+                    if ($notifId) {
+                        $q->orWhere('id', $notifId);
+                    }
+                })
+                ->update(['is_read' => 1]);
+        }
 
         return response()->json([
             'success' => true,
-            'message' => "Penugasan '{$task->text}' berhasil diterima oleh Ketua Tim {$user->nama_lengkap}.",
+            'message' => $isReject
+                ? "Agenda '{$task->text}' telah ditolak."
+                : "Agenda '{$task->text}' berhasil disetujui oleh {$user->nama_lengkap}.",
             'data'    => [
                 'task_id' => $task->id,
                 'judul'   => $task->text,
-                'status'  => 'Diterima'
+                'status'  => $task->status
             ]
         ]);
     }

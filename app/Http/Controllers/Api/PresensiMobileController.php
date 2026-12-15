@@ -117,12 +117,13 @@ class PresensiMobileController extends Controller
         $qrCode = trim($request->input('qr_code') ?: '');
         $ketDinas = $request->input('ket_dinas');
 
-        $today = Carbon::now('Asia/Singapore')->format('Y-m-d');
+        $timezone = config('app.timezone', 'Asia/Makassar');
+        $today = Carbon::now($timezone)->format('Y-m-d');
 
-        // 1. CEK APAKAH QR CODE ADALAH QR KEGIATAN / RAPAT
+        // 1. CEK APAKAH QR CODE ADALAH QR KEGIATAN / RAPAT (Semua format resmi Web SIKEREN)
         $detectedTaskId = null;
         if (!empty($qrCode)) {
-            if (preg_match('/(?:scan-qr|daftarhadir|qrcode|tiket-qr|cetak-qr)\/(\d+)/i', $qrCode, $matches)) {
+            if (preg_match('/(?:scan-qr|daftarhadir|daftarkegiatan|qrcode|tiket-qr|cetak-qr|verifikasi-kehadiran)\/(\d+)/i', $qrCode, $matches)) {
                 $detectedTaskId = (int) $matches[1];
             } elseif (preg_match('/(?:SIKEREN:PRESENSI|KEGIATAN):(\d+)/i', $qrCode, $matches)) {
                 $detectedTaskId = (int) $matches[1];
@@ -137,14 +138,42 @@ class PresensiMobileController extends Controller
         if ($detectedTaskId) {
             $task = Task::find($detectedTaskId);
             if ($task) {
-                $now = Carbon::now('Asia/Singapore');
+                $now = Carbon::now($timezone);
+                $cleanName = trim(explode(',', (string)($user->nama_lengkap ?? ''))[0]);
 
                 // Pastikan terdaftar di penugasans & tandai HADIR (sinkron dengan Daftar Hadir Web)
                 $penugasan = penugasan::where('id_kegiatan', $task->id)
-                    ->where(function($q) use ($user) {
-                        $q->where('niplama', $user->niplama)
-                          ->orWhere('peserta', $user->nama_lengkap);
+                    ->where(function ($q) use ($user, $cleanName) {
+                        if (!empty($user->niplama)) {
+                            $q->where('niplama', $user->niplama);
+                        }
+                        if (!empty($user->nipbaru)) {
+                            $q->orWhere('niplama', $user->nipbaru);
+                        }
+                        if (!empty($user->nama_lengkap)) {
+                            $q->orWhere('peserta', 'LIKE', '%' . $user->nama_lengkap . '%');
+                        }
+                        if (!empty($cleanName) && $cleanName !== $user->nama_lengkap) {
+                            $q->orWhere('peserta', 'LIKE', '%' . $cleanName . '%');
+                        }
                     })->first();
+
+                if ($penugasan && strcasecmp((string)($penugasan->status_kehadiran ?? ''), 'Hadir') === 0) {
+                    $waktuLama = $penugasan->waktu_kehadiran ?: $now->format('H:i') . ' WITA';
+                    return response()->json([
+                        'success' => true,
+                        'type'    => 'kegiatan',
+                        'message' => 'Anda sudah tercatat HADIR pada ' . ($task->jenis ?: 'Kegiatan') . ' "' . $task->text . '" (' . $waktuLama . ').',
+                        'data'    => [
+                            'id'             => $task->id,
+                            'judul'          => $task->text,
+                            'jenis'          => $task->jenis ?: 'Kegiatan',
+                            'tempat'         => $task->tempat ?: 'Kantor BPS Sultra',
+                            'status'         => 'Hadir',
+                            'waktu_presensi' => $waktuLama
+                        ]
+                    ]);
+                }
 
                 if (!$penugasan) {
                     $penugasan = new penugasan();
@@ -158,12 +187,14 @@ class PresensiMobileController extends Controller
                 $penugasan->save();
 
                 // Catat log presensi di tabel presensis
-                DB::table('presensis')->insert([
-                    'niplama'    => $user->niplama,
-                    'status'     => 1, // Hadir
-                    'ket_dinas'  => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
-                    'created_at' => $now
-                ]);
+                try {
+                    DB::table('presensis')->insert([
+                        'niplama'    => $user->niplama,
+                        'status'     => 1, // Hadir
+                        'ket_dinas'  => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
+                        'created_at' => $now
+                    ]);
+                } catch (\Throwable $e) {}
 
                 return response()->json([
                     'success' => true,
@@ -179,6 +210,10 @@ class PresensiMobileController extends Controller
                     ]
                 ]);
             }
+            return response()->json([
+                'success' => false,
+                'message' => 'Kegiatan / Rapat dengan ID #' . $detectedTaskId . ' tidak ditemukan di server.'
+            ], 404);
         }
 
         // 2. JIKA BUKAN QR KEGIATAN, PROSES PRESENSI KANTOR HARIAN (MASUK/PULANG/DINAS)
@@ -379,11 +414,22 @@ class PresensiMobileController extends Controller
             return response()->json(['success' => false, 'message' => 'Kegiatan tidak ditemukan.'], 404);
         }
 
+        $cleanName = trim(explode(',', (string)($user->nama_lengkap ?? ''))[0]);
         // Cari atau buat record di tabel penugasans
         $penugasan = penugasan::where('id_kegiatan', $task->id)
-            ->where(function($q) use ($user) {
-                $q->where('niplama', $user->niplama)
-                  ->orWhere('peserta', 'like', '%' . $user->nama_lengkap . '%');
+            ->where(function ($q) use ($user, $cleanName) {
+                if (!empty($user->niplama)) {
+                    $q->where('niplama', $user->niplama);
+                }
+                if (!empty($user->nipbaru)) {
+                    $q->orWhere('niplama', $user->nipbaru);
+                }
+                if (!empty($user->nama_lengkap)) {
+                    $q->orWhere('peserta', 'like', '%' . $user->nama_lengkap . '%');
+                }
+                if (!empty($cleanName) && $cleanName !== $user->nama_lengkap) {
+                    $q->orWhere('peserta', 'like', '%' . $cleanName . '%');
+                }
             })->first();
 
         if (!$penugasan) {
@@ -393,29 +439,34 @@ class PresensiMobileController extends Controller
             $penugasan->peserta     = $user->nama_lengkap;
         }
 
-        $now = Carbon::now('Asia/Singapore');
+        $now = Carbon::now(config('app.timezone', 'Asia/Makassar'));
 
         if ($status === 'Berhalangan') {
             $penugasan->status_kehadiran = 'Berhalangan';
             $penugasan->keterangan = $alasan ?: 'Berhalangan hadir (memerlukan pengganti)';
             $penugasan->save();
 
-            // Kirim notifikasi ke Ketua Tim / Pimpinan bahwa ada peserta yang berhalangan
-            if ($task->pemimpin) {
-                $pemimpinUser = User::where('nama_lengkap', 'like', '%' . $task->pemimpin . '%')->first();
-                if ($pemimpinUser) {
-                    \App\Notification::create([
-                        'niplama'    => $pemimpinUser->niplama,
-                        'judul'      => "Peserta Berhalangan: {$task->text}",
-                        'pesan'      => "{$user->nama_lengkap} melaporkan berhalangan hadir pada agenda '{$task->text}' dengan alasan: " . ($alasan ?: 'Tidak dapat hadir') . ". Slot peserta dapat digantikan.",
-                        'link'       => "task:{$task->id}:pengganti",
-                        'tipe'       => 'pergantian_peserta',
-                        'is_read'    => 0,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ]);
+            // Kirim notifikasi aman ke Ketua Tim / Pimpinan (mendukung Laravel standard & legacy notifications)
+            try {
+                if ($task->pemimpin) {
+                    $pemimpinUser = method_exists(User::class, 'findByIdentifier')
+                        ? User::findByIdentifier($task->pemimpin)
+                        : User::where('nama_lengkap', 'like', '%' . $task->pemimpin . '%')->first();
+                    if ($pemimpinUser && class_exists(\App\Support\PstRotationHelper::class)) {
+                        \App\Support\PstRotationHelper::insertNotificationRow(
+                            $pemimpinUser,
+                            (int)$pemimpinUser->id,
+                            'App\Notifications\PesertaBerhalanganNotification',
+                            [
+                                'judul' => "Peserta Berhalangan: {$task->text}",
+                                'pesan' => "{$user->nama_lengkap} melaporkan berhalangan hadir pada agenda '{$task->text}' dengan alasan: " . ($alasan ?: 'Tidak dapat hadir') . ".",
+                                'url'   => '/daftarkegiatan/' . $task->id,
+                            ],
+                            'pergantian_peserta'
+                        );
+                    }
                 }
-            }
+            } catch (\Throwable $e) {}
 
             return response()->json([
                 'success' => true,
