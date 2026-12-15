@@ -267,19 +267,51 @@
             </div>
         </div>
 
-        <div class="flex items-center gap-2">
-            <a href="{{ route('rapat.downloadWord', $rapatId) }}" class="inline-flex items-center px-4 py-2 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl shadow-xs transition-colors">
+        <div class="flex items-center gap-2 flex-wrap">
+            <a href="{{ route('rapat.daftarHadir.excel', $rapatId) }}" class="inline-flex items-center px-3.5 py-2 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-xl shadow-xs transition-colors" title="Unduh Daftar Hadir Rapat (Excel)">
+                <svg class="ui-icon-sm mr-1.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                Daftar Hadir (Excel)
+            </a>
+            <a target="_blank" href="{{ route('rapat.daftarHadir.pdf', $rapatId) }}" class="inline-flex items-center px-3.5 py-2 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl shadow-xs transition-colors" title="Unduh Daftar Hadir Rapat Resmi (PDF)">
+                <svg class="ui-icon-sm mr-1.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                Daftar Hadir (PDF)
+            </a>
+            <a href="{{ route('rapat.downloadWord', $rapatId) }}" class="inline-flex items-center px-3.5 py-2 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl shadow-xs transition-colors">
                 <svg class="ui-icon-sm mr-1.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                 </svg>
                 Unduh Word (.docx)
             </a>
-            <a target="_blank" href="{{ url('employee/pdf_kegiatan/' . $rapatId) }}" class="inline-flex items-center px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-semibold rounded-xl shadow-xs transition-colors">
+            <a target="_blank" href="{{ url('employee/pdf_kegiatan/' . $rapatId) }}" class="inline-flex items-center px-3.5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-semibold rounded-xl shadow-xs transition-colors">
                 <svg class="ui-icon-sm mr-1.5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                 </svg>
-                Unduh PDF Undangan
+                PDF Undangan
             </a>
+            @if($isPemimpin || $isPjRapat || $isAdmin)
+                <form id="form-delete-rapat-detail-{{ $rapatId }}" action="{{ route('rapat.destroy', $rapatId, false) }}" method="POST" class="inline">
+                    @csrf
+                    @method('DELETE')
+                    <button type="button"
+                            onclick="confirmAction({
+                                title: 'Hapus Agenda Rapat?',
+                                text: 'Apakah Anda yakin ingin menghapus agenda rapat ini? Notifikasi penghapusan akan otomatis dikirim ke PJ/Ketua Tim, Pemimpin, Peserta, Notulis & Dokumentasi.',
+                                confirmButtonText: 'Ya, Hapus Rapat',
+                                formId: 'form-delete-rapat-detail-{{ $rapatId }}'
+                            })"
+                            class="inline-flex items-center px-3.5 py-2 bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+                            title="Hapus Agenda Rapat Ini">
+                        <svg class="ui-icon-sm mr-1.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                        </svg>
+                        Hapus Rapat
+                    </button>
+                </form>
+            @endif
         </div>
     </div>
 
@@ -831,8 +863,8 @@
                         <p class="text-[11px] text-gray-500 mt-0.5">Pemantauan status kehadiran peserta secara langsung (real-time)</p>
                     </div>
 
-                    {{-- Summary Pills --}}
-                    <div class="flex items-center gap-1.5 flex-wrap">
+                    {{-- Summary Pills & Quick Download Daftar Hadir --}}
+                    <div class="flex items-center gap-1.5 flex-wrap justify-end">
                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                             <span>Hadir: <strong id="count-hadir">{{ $countHadir }}</strong></span>
@@ -849,6 +881,12 @@
                             <span class="w-1.5 h-1.5 rounded-full bg-gray-400"></span>
                             <span>Belum: <strong id="count-belum">{{ $countBelum }}</strong></span>
                         </span>
+                        <a href="{{ route('rapat.daftarHadir.pdf', $rapatId) }}" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-2xs" title="Unduh Daftar Hadir PDF">
+                            &#8681; PDF
+                        </a>
+                        <a href="{{ route('rapat.daftarHadir.excel', $rapatId) }}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-2xs" title="Unduh Daftar Hadir Excel">
+                            &#8681; Excel
+                        </a>
                     </div>
                 </div>
 
@@ -961,6 +999,16 @@
                                             <span class="w-1.5 h-1.5 rounded-full bg-gray-400"></span>
                                             <span>Belum Hadir</span>
                                         </span>
+                                    @endif
+                                    @if($isNotulis || $isPemimpin || $isPjRapat || $isAdmin)
+                                        <select onchange="updateManualStatusPeserta(this, '{{ addslashes($pesertaItem->abc) }}', '{{ addslashes($pesertaItem->def) }}', {{ $pesertaItem->id_penugasan ? (int)$pesertaItem->id_penugasan : 'null' }})"
+                                                class="mt-1 block ml-auto text-[10px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-600 font-semibold focus:border-blue-400 outline-none cursor-pointer"
+                                                title="Koreksi status kehadiran peserta">
+                                            <option value="Hadir" {{ $st === 'Hadir' ? 'selected' : '' }}>Hadir</option>
+                                            <option value="Sedang Ada Kegiatan Lain" {{ $st === 'Sedang Ada Kegiatan Lain' ? 'selected' : '' }}>Kegiatan Lain</option>
+                                            <option value="Tidak Hadir" {{ $st === 'Tidak Hadir' ? 'selected' : '' }}>Tidak Hadir</option>
+                                            <option value="Belum Hadir" {{ $st === 'Belum Hadir' ? 'selected' : '' }}>Belum Hadir</option>
+                                        </select>
                                     @endif
                                 </td>
                             </tr>
@@ -1143,7 +1191,42 @@ async function handleNotulenSubmit(event, form) {
     }
 }
 
+function updateManualStatusPeserta(selectEl, nama, niplama, idPenugasan) {
+    const newStatus = selectEl.value;
+    selectEl.disabled = true;
+    fetch('{{ route("rapat.peserta.status", $rapatId) }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({
+            nama: nama,
+            niplama: niplama,
+            id_penugasan: idPenugasan,
+            status_kehadiran: newStatus
+        })
+    })
+    .then(r => r.json())
+    .then(d => {
+        if (!d.success) {
+            alert(d.message || 'Gagal memperbarui status kehadiran.');
+        } else {
+            refreshPresensi();
+        }
+    })
+    .catch(() => alert('Gagal menghubungi server saat memperbarui status kehadiran.'))
+    .finally(() => { selectEl.disabled = false; });
+}
+
 function refreshPresensi() {
+    // Jangan timpa DOM saat PJ sedang membuka dropdown koreksi status manual
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.tagName === 'SELECT' && activeEl.closest('#presensi-table-body')) {
+        return;
+    }
     const btn = document.getElementById('btn-refresh-presensi');
     if (btn) btn.classList.add('animate-spin');
 
@@ -1255,12 +1338,24 @@ function refreshPresensi() {
                             </td>`;
                         }
 
+                        const canCorrectStatus = @json($isNotulis || $isPemimpin || $isPjRapat || $isAdmin);
+                        const escAttr = (v) => String(v || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                        const manualSelectHtml = canCorrectStatus ? `
+                            <select onchange="updateManualStatusPeserta(this, '${escAttr(p.nama)}', '${escAttr(p.nip)}', ${p.id_penugasan ? Number(p.id_penugasan) : 'null'})"
+                                    class="mt-1 block ml-auto text-[10px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-600 font-semibold focus:border-blue-400 outline-none cursor-pointer"
+                                    title="Koreksi status kehadiran peserta">
+                                <option value="Hadir" ${p.status_kehadiran === 'Hadir' ? 'selected' : ''}>Hadir</option>
+                                <option value="Sedang Ada Kegiatan Lain" ${p.status_kehadiran === 'Sedang Ada Kegiatan Lain' ? 'selected' : ''}>Kegiatan Lain</option>
+                                <option value="Tidak Hadir" ${p.status_kehadiran === 'Tidak Hadir' ? 'selected' : ''}>Tidak Hadir</option>
+                                <option value="Belum Hadir" ${p.status_kehadiran === 'Belum Hadir' ? 'selected' : ''}>Belum Hadir</option>
+                            </select>` : '';
+
                         html += `<tr class="hover:bg-gray-50/50 transition-colors">
                             <td class="px-5 py-3 text-gray-400 font-medium">${idx + 1}</td>
                             <td class="px-5 py-3">${namaCellHtml}</td>
                             <td class="px-5 py-3 text-gray-500 font-mono text-xs">${nipDisplay}</td>
                             ${tiketCell}
-                            <td class="px-5 py-3 text-right">${statusBadge}</td>
+                            <td class="px-5 py-3 text-right">${statusBadge}${manualSelectHtml}</td>
                         </tr>`;
                     });
                     tbody.innerHTML = html;

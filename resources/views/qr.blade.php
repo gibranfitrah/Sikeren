@@ -94,11 +94,15 @@
         <!-- Left Side: QR & Legend -->
         <div class="lg:col-span-1 space-y-6">
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                <div class="px-6 py-4 border-b border-gray-100 bg-gray-50/50">
-                    <h3 class="text-lg font-bold text-gray-800">QR Code</h3>
+                <div class="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between gap-2">
+                    <h3 class="text-lg font-bold text-gray-800">QR Code Kehadiran (Kantor &amp; PST)</h3>
+                    <a href="{{ route('simpati.pst.qr') }}" class="text-xs font-bold text-blue-700 hover:underline">Mode PST &rarr;</a>
                 </div>
                 <div class="p-6 flex flex-col items-center justify-center gap-3">
-                    @if($lastIdJabatan == 14)
+                    @php
+                        $canShowLegacyQr = ($lastIdJabatan == 14) || (\App\Support\SsoAuth::check() && \App\Support\SimpatiRoles::canManageGrup(\App\Support\SsoAuth::user(), 'pst'));
+                    @endphp
+                    @if($canShowLegacyQr && !empty($qrcode))
                         <div class="p-3 bg-white rounded-xl border border-gray-200 inline-block">
                             {!! $qrcode !!}
                         </div>
@@ -109,7 +113,7 @@
                             </a>
                         @endif
                     @else
-                        <div class="text-gray-400 text-sm text-center py-10">QR Code hanya tersedia untuk jabatan tertentu.</div>
+                        <div class="text-gray-400 text-sm text-center py-10">QR Code tersedia untuk Admin PST / Jabatan tertentu.</div>
                     @endif
                 </div>
             </div>

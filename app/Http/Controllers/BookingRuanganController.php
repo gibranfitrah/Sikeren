@@ -140,12 +140,18 @@ class BookingRuanganController extends Controller
         $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
         $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
 
+        // 3b. Booking ruangan lainnya (custom / selain 3 ruangan utama) pada tanggal terpilih
+        $customDailyBookings = $dailyBookings->filter(function ($b) {
+            return empty($b->venue_id) && in_array($b->tipe_pertemuan, ['offline', 'hybrid'], true) && !empty($b->nama_ruangan);
+        })->values();
+
         return view('booking_ruangan.index', compact(
             'venues',
             'zoomAccounts',
             'venuesStatus',
             'zoomStatus',
             'dailyBookings',
+            'customDailyBookings',
             'monthlyBookings',
             'selectedDate',
             'selectedMonth',
@@ -172,8 +178,9 @@ class BookingRuanganController extends Controller
             'booking_date'      => 'required|date',
             'start_time'        => 'required',
             'end_time'          => 'required|after:start_time',
-            'venue_id'          => 'nullable|exists:venues,id',
-            'zoom_account'      => 'nullable|in:zoom_1,zoom_2,eksternal,none',
+            'venue_id'            => 'nullable',
+            'nama_ruangan_custom' => 'nullable|string|max:255',
+            'zoom_account'        => 'nullable|in:zoom_1,zoom_2,eksternal,none',
             'zoom_link_custom'  => 'nullable|string',
             'task_id'           => 'nullable|exists:tasks,id',
             'mic_count'         => 'nullable|string',
@@ -198,7 +205,10 @@ class BookingRuanganController extends Controller
             return back()->withErrors($validator)->withInput()->with('error', $firstError);
         }
 
-        $venueId = $request->venue_id ?: null;
+        $rawVenueId = $request->input('venue_id');
+        $isCustomRoom = ($rawVenueId === 'lainnya');
+        $customRoomName = trim((string) $request->input('nama_ruangan_custom', ''));
+        $venueId = (!$isCustomRoom && is_numeric($rawVenueId)) ? (int) $rawVenueId : null;
         $zoomAccount = $request->zoom_account ?: 'none';
 
         // Normalisasi sesuai tipe: radio yang disembunyikan (x-show) tetap ter-submit,
@@ -207,15 +217,26 @@ class BookingRuanganController extends Controller
             $zoomAccount = 'none';
         } elseif ($request->tipe_pertemuan === 'online') {
             $venueId = null;
+            $isCustomRoom = false;
+            $customRoomName = '';
         }
 
         // Validasi kebutuhan ruangan/zoom berdasarkan tipe pertemuan
-        if ($request->tipe_pertemuan === 'offline' && !$venueId) {
-            $msg = 'Silakan pilih Ruangan Rapat fisik untuk pertemuan Offline.';
-            if ($request->ajax() || $request->wantsJson()) {
-                return response()->json(['success' => false, 'error' => $msg], 422);
+        if ($request->tipe_pertemuan === 'offline') {
+            if ($isCustomRoom && $customRoomName === '') {
+                $msg = 'Silakan masukkan nama ruangan lainnya yang akan digunakan.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'error' => $msg], 422);
+                }
+                return back()->withInput()->with('error', $msg);
             }
-            return back()->withInput()->with('error', $msg);
+            if (!$isCustomRoom && !$venueId) {
+                $msg = 'Silakan pilih Ruangan Rapat fisik atau pilih "Lainnya" untuk pertemuan Offline.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'error' => $msg], 422);
+                }
+                return back()->withInput()->with('error', $msg);
+            }
         }
 
         if ($request->tipe_pertemuan === 'online' && $zoomAccount === 'none') {
@@ -227,8 +248,15 @@ class BookingRuanganController extends Controller
         }
 
         if ($request->tipe_pertemuan === 'hybrid') {
-            if (!$venueId) {
-                $msg = 'Pertemuan Hybrid memerlukan pemilihan Ruangan Rapat fisik.';
+            if ($isCustomRoom && $customRoomName === '') {
+                $msg = 'Silakan masukkan nama ruangan lainnya untuk pertemuan Hybrid.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'error' => $msg], 422);
+                }
+                return back()->withInput()->with('error', $msg);
+            }
+            if (!$isCustomRoom && !$venueId) {
+                $msg = 'Pertemuan Hybrid memerlukan pemilihan Ruangan Rapat fisik atau Ruangan Lainnya.';
                 if ($request->ajax() || $request->wantsJson()) {
                     return response()->json(['success' => false, 'error' => $msg], 422);
                 }
@@ -243,13 +271,15 @@ class BookingRuanganController extends Controller
             }
         }
 
-        // Cek Konflik Waktu (Anti Double-Booking)
+        // Cek Konflik Waktu (Anti Double-Booking, termasuk ruangan custom)
         $conflicts = RoomBooking::checkConflict(
             $request->booking_date,
             $request->start_time,
             $request->end_time,
             $venueId,
-            $zoomAccount
+            $zoomAccount,
+            null,
+            $isCustomRoom ? $customRoomName : null
         );
 
         if (!empty($conflicts)) {
@@ -260,9 +290,9 @@ class BookingRuanganController extends Controller
             return back()->withInput()->with('error', $errMsg);
         }
 
-        // Nama Ruangan
+        // Nama Ruangan (Resmi atau Custom "Lainnya")
         $venue = $venueId ? Venue::find($venueId) : null;
-        $namaRuangan = $venue ? $venue->name : null;
+        $namaRuangan = $isCustomRoom ? $customRoomName : ($venue ? $venue->name : null);
 
         // Data Zoom
         $zoomLink = null;
@@ -742,5 +772,58 @@ class BookingRuanganController extends Controller
             'capacity'              => $lookup['capacity'],
             'available'             => $lookup['found'] && ($sofa !== RoomCapacity::SOFA_DENGAN || $lookup['available']),
         ]);
+    }
+
+    /**
+     * Ekspor Rekapitulasi Booking Ruangan & Akun Zoom ke Excel (.xlsx)
+     */
+    public function exportExcel(Request $request)
+    {
+        $month = $request->query('month', Carbon::today('Asia/Makassar')->format('Y-m'));
+        if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $month = Carbon::today('Asia/Makassar')->format('Y-m');
+        }
+        $monthCarbon = Carbon::parse($month . '-01');
+
+        $bookings = RoomBooking::whereYear('booking_date', $monthCarbon->year)
+            ->whereMonth('booking_date', $monthCarbon->month)
+            ->where('status', '!=', 'Dibatalkan')
+            ->orderBy('booking_date', 'asc')
+            ->orderBy('start_time', 'asc')
+            ->get();
+
+        $rows = [];
+        foreach ($bookings as $idx => $b) {
+            $isCustom = empty($b->venue_id) && in_array($b->tipe_pertemuan, ['offline', 'hybrid'], true);
+            $rows[] = [
+                $idx + 1,
+                $b->booking_date,
+                substr((string) $b->start_time, 0, 5) . ' - ' . substr((string) $b->end_time, 0, 5),
+                $b->nama_acara,
+                $b->penyelenggara ?: '-',
+                ucfirst((string) $b->tipe_pertemuan),
+                $b->nama_ruangan ?: ($b->tipe_pertemuan === 'online' ? 'Online (Zoom)' : '-'),
+                $isCustom ? 'Ruangan Lainnya (Custom)' : ($b->venue_id ? 'Ruangan Resmi BPS' : 'Zoom Daring'),
+                $b->jumlah_peserta ?: '-',
+                $b->layout_meja ?: '-',
+                $b->zoom_account && $b->zoom_account !== 'none' ? strtoupper((string) $b->zoom_account) : '-',
+                $b->status ?: 'Disetujui',
+                $b->keterangan ?: '-',
+            ];
+        }
+
+        $headings = [
+            'No', 'Tanggal', 'Waktu (WITA)', 'Nama Acara / Rapat', 'Penyelenggara / PJ',
+            'Tipe Pertemuan', 'Nama Ruangan', 'Kategori Ruangan', 'Jumlah Peserta',
+            'Layout Meja', 'Akun Zoom', 'Status', 'Keterangan'
+        ];
+
+        $export = new class($rows, $headings) implements \Maatwebsite\Excel\Concerns\FromArray, \Maatwebsite\Excel\Concerns\WithHeadings, \Maatwebsite\Excel\Concerns\ShouldAutoSize {
+            public function __construct(private array $rows, private array $headings) {}
+            public function headings(): array { return $this->headings; }
+            public function array(): array { return $this->rows; }
+        };
+
+        return \Maatwebsite\Excel\Facades\Excel::download($export, 'rekap-booking-ruangan-' . str_replace('-', '', $month) . '.xlsx', \Maatwebsite\Excel\Excel::XLSX);
     }
 }

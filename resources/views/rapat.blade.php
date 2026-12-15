@@ -214,28 +214,6 @@
                                             <span>Hanya PJ</span>
                                         </span>
                                     @endif
-
-                                    {{-- Tombol Hapus Agenda Rapat dengan SweetAlert --}}
-                                    @if($canAccessRapat || $isPemimpinThisRapat || (isset(\App\Support\SsoAuth::user()->level) && strtolower(\App\Support\SsoAuth::user()->level) === 'admin'))
-                                        <form id="form-delete-rapat-{{ $post->id_kegiatan ?? $post->id }}" action="{{ route('rapat.destroy', $post->id_kegiatan ?? $post->id, false) }}" method="POST" class="inline">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="button" 
-                                                    onclick="confirmAction({
-                                                        title: 'Hapus Agenda Rapat?',
-                                                        text: 'Apakah Anda yakin ingin menghapus agenda rapat ini? Notifikasi penghapusan akan otomatis dikirim ke PJ/Ketua Tim, Pemimpin, Peserta, Notulis & Dokumentasi.',
-                                                        confirmButtonText: 'Ya, Hapus',
-                                                        formId: 'form-delete-rapat-{{ $post->id_kegiatan ?? $post->id }}'
-                                                    })"
-                                                    class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer"
-                                                    title="Hapus Agenda Rapat">
-                                                <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                                </svg>
-                                                <span>Hapus</span>
-                                            </button>
-                                        </form>
-                                    @endif
                                 </div>
                             </td>
                         </tr>

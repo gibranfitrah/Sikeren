@@ -108,156 +108,9 @@ class LihatKegiatanController extends Controller
             ));
         }
 
-        $realId = $task ? $task->id : (is_numeric($id) ? $id : 0);
-
-        // Ambil data peserta dari tabel penugasans (termasuk yang sudah presensi)
-        $existingPenugasans = penugasan::leftJoin('users', 'penugasans.niplama', '=', 'users.niplama')
-            ->where('penugasans.id_kegiatan', $realId)
-            ->select(
-                'users.nama_lengkap as abc',
-                'users.niplama as def',
-                'users.nipbaru',
-                'penugasans.id as id_penugasan',
-                'penugasans.niplama as penugasan_niplama',
-                'penugasans.peserta as custom_peserta',
-                'penugasans.status_kehadiran',
-                'penugasans.keterangan',
-                'penugasans.waktu_kehadiran',
-                'penugasans.updated_at as waktu_update',
-                'penugasans.created_at as waktu_create'
-            )
-            ->get();
-
-        // Ambil list penugasan dari task->owners jika ada
-        $rawOwners = $task ? $task->owners : null;
-        $ownerList = [];
-        if (is_array($rawOwners)) {
-            $ownerList = $rawOwners;
-        } elseif (is_string($rawOwners) && !empty($rawOwners)) {
-            $decoded = json_decode($rawOwners, true);
-            if (is_array($decoded)) {
-                $ownerList = $decoded;
-            } else {
-                $ownerList = array_filter(array_map('trim', explode(',', $rawOwners)));
-            }
-        }
-
-        $kegiatans = collect();
-        $seen = [];
-
-        foreach ($existingPenugasans as $p) {
-            $isTamu = false;
-            $instansi = '';
-            $jabatan = '';
-
-            $rawKet = $p->keterangan ?? '';
-            $nipLamaP = $p->penugasan_niplama ?? $p->def;
-            if ($nipLamaP === 'EKSTERNAL' || str_contains($rawKet, 'Tamu Eksternal') || str_contains($rawKet, 'Instansi:')) {
-                $isTamu = true;
-                if (preg_match('/Instansi:\s*([^|]+)/i', $rawKet, $m)) {
-                    $instansi = trim($m[1]);
-                }
-                if (preg_match('/Jabatan:\s*([^|]+)/i', $rawKet, $m)) {
-                    $jabatan = trim($m[1]);
-                }
-            }
-
-            $nama = $isTamu ? ($p->custom_peserta ?: ($p->abc ?: 'Tamu Eksternal')) : ($p->abc ?: ($p->custom_peserta ?: $p->def));
-            $nip  = $p->def ?: ($nipLamaP ?: ($p->nipbaru ?: '-'));
-            if ($isTamu && $nip === 'EKSTERNAL') {
-                $nip = '-';
-            }
-            $status = $p->status_kehadiran ?: 'Belum Hadir';
-
-            if (!$isTamu) {
-                $seen[] = $nip;
-                $seen[] = $nama;
-            } else {
-                $seen[] = 'TAMU_' . $p->id_penugasan;
-            }
-
-            $kegiatans->push((object)[
-                'text'             => $task ? $task->text : '',
-                'abc'              => $nama,
-                'def'              => $nip,
-                'nipbaru'          => ($isTamu && $nip !== '-') ? $nip : ($p->nipbaru ?: '-'),
-                'id_penugasan'     => $p->id_penugasan,
-                'is_tamu'          => $isTamu,
-                'instansi'         => $instansi,
-                'jabatan'          => $jabatan,
-                'agenda'           => $task ? $task->agenda : '',
-                'tempat'           => $task ? $task->tempat : '',
-                'start_date'       => $task ? $task->start_date : '',
-                'date_akhir'       => $task ? $task->date_akhir : '',
-                'setuju_rapat'     => $task ? $task->setuju_rapat : 0,
-                'id'               => $task ? $task->id : $realId,
-                'start_jam'        => $task ? $task->start_jam : '',
-                'end_jam'          => $task ? $task->end_jam : '',
-                'pemimpin'         => $task ? $task->pemimpin : '',
-                'notulis'          => $task ? $task->notulis : '',
-                'tim_dokumentasi'  => $task ? $task->tim_dokumentasi : '',
-                'surat'            => $task ? $task->surat : '',
-                'notulen'          => $task ? $task->notulen : '',
-                'materi_link'      => $task ? $task->materi_link : '',
-                'foto_link'        => $task ? $task->foto_link : '',
-                'notulen_selesai'  => $task ? $task->notulen_selesai : 0,
-                'created_at'       => $task ? $task->created_at : now(),
-                'id_keg'           => $realId,
-                'status_kehadiran' => $status,
-                'keterangan'       => $p->keterangan,
-                'waktu_kehadiran'  => ($status !== 'Belum Hadir' && !empty($p->waktu_kehadiran)) ? $p->waktu_kehadiran : null,
-            ]);
-        }
-
-        if (!empty($ownerList)) {
-            $users = User::whereIn('niplama', $ownerList)
-                ->orWhereIn('nipbaru', $ownerList)
-                ->orWhereIn('nama_lengkap', $ownerList)
-                ->get();
-
-            foreach ($ownerList as $own) {
-                $u = $users->first(function($item) use ($own) {
-                    return $item->niplama == $own || $item->nipbaru == $own || strcasecmp($item->nama_lengkap, $own) === 0;
-                });
-
-                $nama = $u ? $u->nama_lengkap : (string)$own;
-                $nip  = $u ? $u->niplama : (string)$own;
-
-                if (!in_array($nip, $seen) && !in_array($nama, $seen)) {
-                    $seen[] = $nip;
-                    $seen[] = $nama;
-
-                    $kegiatans->push((object)[
-                        'text'             => $task ? $task->text : '',
-                        'abc'              => $nama,
-                        'def'              => $nip,
-                        'nipbaru'          => $u ? $u->nipbaru : '-',
-                        'id_penugasan'     => null,
-                        'agenda'           => $task ? $task->agenda : '',
-                        'tempat'           => $task ? $task->tempat : '',
-                        'start_date'       => $task ? $task->start_date : '',
-                        'date_akhir'       => $task ? $task->date_akhir : '',
-                        'setuju_rapat'     => $task ? $task->setuju_rapat : 0,
-                        'id'               => $task ? $task->id : $realId,
-                        'start_jam'        => $task ? $task->start_jam : '',
-                        'end_jam'          => $task ? $task->end_jam : '',
-                        'pemimpin'         => $task ? $task->pemimpin : '',
-                        'notulis'          => $task ? $task->notulis : '',
-                        'tim_dokumentasi'  => $task ? $task->tim_dokumentasi : '',
-                        'surat'            => $task ? $task->surat : '',
-                        'notulen'          => $task ? $task->notulen : '',
-                        'materi_link'      => $task ? $task->materi_link : '',
-                        'foto_link'        => $task ? $task->foto_link : '',
-                        'notulen_selesai'  => $task ? $task->notulen_selesai : 0,
-                        'created_at'       => $task ? $task->created_at : now(),
-                        'id_keg'           => $realId,
-                        'status_kehadiran' => 'Belum Hadir',
-                        'keterangan'       => null,
-                        'waktu_kehadiran'  => null,
-                    ]);
-                }
-            }
-        }
+        $realId = $task ? $task->id : (is_numeric($id) ? (int) $id : 0);
+        $attendance = self::buildRapatAttendance($task, $realId);
+        $kegiatans = $attendance['peserta'];
 
         $a = 1;    
         $category = DB::table("master_organisasi")->pluck("nm_organisasi","id");
@@ -720,4 +573,416 @@ public function switchAccount(Request $request)
     }
     return redirect()->back()->withErrors(['error' => 'Akun tidak ditemukan.']);
 }
+
+    /**
+     * Normalisasi label status kehadiran peserta rapat agar selalu konsisten dan akurat.
+     */
+    public static function normalizeAttendanceStatus(?string $raw): string
+    {
+        $val = strtolower(trim((string) $raw));
+        if ($val === '' || in_array($val, ['belum hadir', 'belum konfirmasi', 'belum', 'terjadwal', 'menunggu', '-'], true)) {
+            return 'Belum Hadir';
+        }
+        if (in_array($val, ['hadir', 'selesai', 'terverifikasi', 'present'], true)) {
+            return 'Hadir';
+        }
+        if (str_contains($val, 'kegiatan lain') || str_contains($val, 'agenda lain') || str_contains($val, 'dinas luar') || str_contains($val, 'tugas luar')) {
+            return 'Sedang Ada Kegiatan Lain';
+        }
+        if (str_contains($val, 'tidak hadir') || in_array($val, ['izin', 'cuti', 'sakit', 'berhalangan', 'alpa', 'absen'], true)) {
+            return 'Tidak Hadir';
+        }
+        return 'Belum Hadir';
+    }
+
+    /**
+     * Prioritas penggabungan bila ada duplikat baris penugasan untuk peserta yang sama.
+     */
+    protected static function attendancePriority(string $status): int
+    {
+        return match ($status) {
+            'Hadir'                    => 4,
+            'Sedang Ada Kegiatan Lain' => 3,
+            'Tidak Hadir'              => 2,
+            default                    => 1,
+        };
+    }
+
+    /**
+     * Bangun daftar kehadiran peserta rapat yang 100% akurat & bebas duplikat
+     * (dipakai bersama oleh Detail Rapat, API Polling, Unduh PDF & Unduh Excel).
+     */
+    public static function buildRapatAttendance(?Task $task, int $realId): array
+    {
+        $allUsers = User::select('id', 'nama_lengkap', 'niplama', 'nipbaru', 'username', 'email')->get();
+
+        $existingPenugasans = penugasan::where('id_kegiatan', $realId)
+            ->orderByDesc('waktu_kehadiran')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $rawOwners = $task ? $task->owners : null;
+        $ownerList = [];
+        if (is_array($rawOwners)) {
+            $ownerList = $rawOwners;
+        } elseif (is_string($rawOwners) && !empty($rawOwners)) {
+            $decoded = json_decode($rawOwners, true);
+            if (is_array($decoded)) {
+                $ownerList = $decoded;
+            } else {
+                $ownerList = array_filter(array_map('trim', explode(',', $rawOwners)));
+            }
+        }
+
+        $mergedByKey = [];
+
+        $makeItem = function (array $d) use ($task, $realId) {
+            return (object) [
+                'text'             => $task ? $task->text : '',
+                'abc'              => $d['nama'],
+                'def'              => $d['niplama'],
+                'nipbaru'          => $d['nipbaru'],
+                'id_penugasan'     => $d['id_penugasan'],
+                'is_tamu'          => $d['is_tamu'],
+                'instansi'         => $d['instansi'],
+                'jabatan'          => $d['jabatan'],
+                'agenda'           => $task ? $task->agenda : '',
+                'tempat'           => $task ? $task->tempat : '',
+                'start_date'       => $task ? $task->start_date : '',
+                'date_akhir'       => $task ? $task->date_akhir : '',
+                'setuju_rapat'     => $task ? $task->setuju_rapat : 0,
+                'id'               => $task ? $task->id : $realId,
+                'start_jam'        => $task ? $task->start_jam : '',
+                'end_jam'          => $task ? $task->end_jam : '',
+                'pemimpin'         => $task ? $task->pemimpin : '',
+                'penanggung_jawab' => $task ? $task->penanggung_jawab : '',
+                'notulis'          => $task ? $task->notulis : '',
+                'tim_dokumentasi'  => $task ? $task->tim_dokumentasi : '',
+                'surat'            => $task ? $task->surat : '',
+                'notulen'          => $task ? $task->notulen : '',
+                'materi_link'      => $task ? $task->materi_link : '',
+                'foto_link'        => $task ? $task->foto_link : '',
+                'notulen_selesai'  => $task ? $task->notulen_selesai : 0,
+                'created_at'       => $task ? $task->created_at : now(),
+                'id_keg'           => $realId,
+                'status_kehadiran' => $d['status'],
+                'keterangan'       => $d['keterangan'],
+                'waktu_kehadiran'  => $d['waktu_kehadiran'],
+            ];
+        };
+
+        $cleanValidTime = function ($rawTime, $fallbackUpdatedAt, string $status): ?string {
+            if ($status === 'Belum Hadir') {
+                return null;
+            }
+            $raw = trim((string) ($rawTime ?? ''));
+            if ($raw !== '' && !str_starts_with($raw, '0000-00-00') && !str_starts_with($raw, '-0001')) {
+                return $raw;
+            }
+            $fb = trim((string) ($fallbackUpdatedAt ?? ''));
+            if ($fb !== '' && !str_starts_with($fb, '0000-00-00') && !str_starts_with($fb, '-0001')) {
+                return $fb;
+            }
+            return null;
+        };
+
+        foreach ($existingPenugasans as $p) {
+            $rawKet = (string) ($p->keterangan ?? '');
+            $rawNip = trim((string) ($p->niplama ?? ''));
+            $rawPeserta = trim((string) ($p->peserta ?? ''));
+
+            $isTamu = ($rawNip === 'EKSTERNAL' || str_contains($rawKet, 'Tamu Eksternal') || str_contains($rawKet, 'Instansi:'));
+            $instansi = '';
+            $jabatan = '';
+            if ($isTamu) {
+                if (preg_match('/Instansi:\s*([^|]+)/i', $rawKet, $m)) {
+                    $instansi = trim($m[1]);
+                }
+                if (preg_match('/Jabatan:\s*([^|]+)/i', $rawKet, $m)) {
+                    $jabatan = trim($m[1]);
+                }
+            }
+
+            $matchedUser = null;
+            if (!$isTamu) {
+                if ($rawNip !== '' && $rawNip !== '-') {
+                    $matchedUser = User::findByIdentifier($rawNip, $allUsers);
+                }
+                if (!$matchedUser && $rawPeserta !== '' && $rawPeserta !== '-') {
+                    $matchedUser = User::findByIdentifier($rawPeserta, $allUsers);
+                }
+            }
+
+            $nama = $isTamu
+                ? ($rawPeserta ?: 'Tamu Eksternal')
+                : ($matchedUser ? $matchedUser->nama_lengkap : ($rawPeserta ?: ($rawNip ?: 'Peserta')));
+            $nipLama = $isTamu
+                ? (($rawNip !== '' && $rawNip !== 'EKSTERNAL') ? $rawNip : '-')
+                : ($matchedUser && !empty($matchedUser->niplama) ? $matchedUser->niplama : ($rawNip !== '' ? $rawNip : '-'));
+            $nipBaru = $isTamu
+                ? (($nipLama !== '-') ? $nipLama : '-')
+                : ($matchedUser && !empty($matchedUser->nipbaru) ? $matchedUser->nipbaru : '-');
+
+            $status = self::normalizeAttendanceStatus($p->status_kehadiran ?? null);
+            $waktu = $cleanValidTime($p->waktu_kehadiran ?? null, $p->updated_at ?? null, $status);
+
+            if ($isTamu) {
+                $dedupKey = 'tamu:' . strtolower(trim($nama)) . '|' . strtolower(trim($instansi));
+            } elseif ($matchedUser) {
+                $dedupKey = 'uid:' . $matchedUser->id;
+            } elseif ($nipLama !== '' && $nipLama !== '-') {
+                $dedupKey = 'nip:' . strtolower($nipLama);
+            } else {
+                $dedupKey = 'name:' . User::normalizePersonName($nama);
+            }
+
+            $candidate = $makeItem([
+                'nama'            => $nama,
+                'niplama'         => $nipLama,
+                'nipbaru'         => $nipBaru,
+                'id_penugasan'    => $p->id,
+                'is_tamu'         => $isTamu,
+                'instansi'        => $instansi,
+                'jabatan'         => $jabatan,
+                'status'          => $status,
+                'keterangan'      => $p->keterangan,
+                'waktu_kehadiran' => $waktu,
+            ]);
+
+            if (!isset($mergedByKey[$dedupKey])) {
+                $mergedByKey[$dedupKey] = $candidate;
+            } else {
+                $prev = $mergedByKey[$dedupKey];
+                $prevPrio = self::attendancePriority($prev->status_kehadiran);
+                $candPrio = self::attendancePriority($candidate->status_kehadiran);
+                // Prioritaskan status yang sudah terkonfirmasi; jika sama, ambil waktu terbaru
+                if ($candPrio > $prevPrio || ($candPrio === $prevPrio && !empty($candidate->waktu_kehadiran) && (empty($prev->waktu_kehadiran) || $candidate->waktu_kehadiran > $prev->waktu_kehadiran))) {
+                    $mergedByKey[$dedupKey] = $candidate;
+                }
+            }
+        }
+
+        // Gabungkan peserta dari task->owners yang belum punya baris di penugasans
+        foreach ($ownerList as $own) {
+            $ownStr = trim((string) $own);
+            if ($ownStr === '') {
+                continue;
+            }
+            $u = User::findByIdentifier($ownStr, $allUsers);
+            $nama = $u ? $u->nama_lengkap : $ownStr;
+            $nipLama = $u && !empty($u->niplama) ? $u->niplama : $ownStr;
+            $nipBaru = $u && !empty($u->nipbaru) ? $u->nipbaru : '-';
+
+            if ($u) {
+                $dedupKey = 'uid:' . $u->id;
+            } elseif ($nipLama !== '' && $nipLama !== '-') {
+                $dedupKey = 'nip:' . strtolower($nipLama);
+            } else {
+                $dedupKey = 'name:' . User::normalizePersonName($nama);
+            }
+
+            // Cek juga apakah sudah masuk lewat normalisasi nama (mis. penugasan tersimpan manual)
+            $normTarget = User::normalizePersonName($nama);
+            $alreadyExists = isset($mergedByKey[$dedupKey]);
+            if (!$alreadyExists && $normTarget !== '') {
+                foreach ($mergedByKey as $existingItem) {
+                    if (!$existingItem->is_tamu && (
+                        ($nipLama !== '-' && strcasecmp((string) $existingItem->def, (string) $nipLama) === 0)
+                        || ($nipBaru !== '-' && strcasecmp((string) $existingItem->nipbaru, (string) $nipBaru) === 0)
+                        || User::normalizePersonName($existingItem->abc) === $normTarget
+                    )) {
+                        $alreadyExists = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!$alreadyExists) {
+                $mergedByKey[$dedupKey] = $makeItem([
+                    'nama'            => $nama,
+                    'niplama'         => $nipLama,
+                    'nipbaru'         => $nipBaru,
+                    'id_penugasan'    => null,
+                    'is_tamu'         => false,
+                    'instansi'        => '',
+                    'jabatan'         => '',
+                    'status'          => 'Belum Hadir',
+                    'keterangan'      => null,
+                    'waktu_kehadiran' => null,
+                ]);
+            }
+        }
+
+        $peserta = collect(array_values($mergedByKey))->sort(function ($a, $b) {
+            $pA = self::attendancePriority($a->status_kehadiran);
+            $pB = self::attendancePriority($b->status_kehadiran);
+            if ($pA !== $pB) {
+                return $pB <=> $pA; // Yang sudah hadir tampil rapi di atas
+            }
+            return strcasecmp((string) $a->abc, (string) $b->abc);
+        })->values();
+
+        $summary = [
+            'total'         => $peserta->count(),
+            'hadir'         => $peserta->where('status_kehadiran', 'Hadir')->count(),
+            'tidak_hadir'   => $peserta->where('status_kehadiran', 'Tidak Hadir')->count(),
+            'kegiatan_lain' => $peserta->where('status_kehadiran', 'Sedang Ada Kegiatan Lain')->count(),
+            'belum_hadir'   => $peserta->where('status_kehadiran', 'Belum Hadir')->count(),
+        ];
+
+        return [
+            'peserta' => $peserta,
+            'summary' => $summary,
+        ];
+    }
+
+    /**
+     * Koreksi / update manual status kehadiran peserta rapat oleh Pemimpin / PJ / Notulis / Admin.
+     */
+    public function updateStatusPeserta(Request $request, $id)
+    {
+        $task = Task::findOrFail($id);
+        $actor = \App\Support\SsoAuth::user();
+        $isAllowed = $actor && (
+            $actor->canApproveTask($task)
+            || $actor->matchesPersonIdentifier($task->notulis ?? null)
+            || $actor->matchesPersonIdentifier($task->tim_dokumentasi ?? null)
+        );
+        if (!$isAllowed) {
+            return response()->json(['success' => false, 'message' => 'Hanya Pemimpin Rapat, PJ, Notulis, atau Admin yang dapat memperbarui status kehadiran peserta.'], 403);
+        }
+
+        $status = self::normalizeAttendanceStatus($request->input('status_kehadiran'));
+        $niplama = trim((string) $request->input('niplama', ''));
+        $nama = trim((string) $request->input('nama', ''));
+        $idPenugasan = $request->input('id_penugasan');
+        $keterangan = trim((string) $request->input('keterangan', ''));
+
+        $waktu = ($status !== 'Belum Hadir') ? \Carbon\Carbon::now('Asia/Makassar') : null;
+
+        $allUsers = User::select('id', 'nama_lengkap', 'niplama', 'nipbaru', 'username', 'email')->get();
+        $matchedUser = User::findByIdentifier($niplama !== '' && $niplama !== '-' ? $niplama : $nama, $allUsers);
+        if (!$matchedUser && $nama !== '') {
+            $matchedUser = User::findByIdentifier($nama, $allUsers);
+        }
+
+        $canonicalNip = $matchedUser && !empty($matchedUser->niplama) ? $matchedUser->niplama : ($niplama ?: '-');
+        $canonicalNama = $matchedUser ? $matchedUser->nama_lengkap : ($nama ?: 'Peserta');
+        $normName = User::normalizePersonName($canonicalNama);
+
+        $rows = penugasan::where('id_kegiatan', $task->id)->get()->filter(function ($r) use ($idPenugasan, $canonicalNip, $matchedUser, $normName) {
+            if (!empty($idPenugasan) && (int) $r->id === (int) $idPenugasan) {
+                return true;
+            }
+            $rNip = trim((string) ($r->niplama ?? ''));
+            $rNama = trim((string) ($r->peserta ?? ''));
+            if ($canonicalNip !== '' && $canonicalNip !== '-' && $rNip !== '' && strcasecmp($rNip, $canonicalNip) === 0) {
+                return true;
+            }
+            if ($matchedUser && !empty($matchedUser->nipbaru) && strcasecmp($rNip, $matchedUser->nipbaru) === 0) {
+                return true;
+            }
+            if ($normName !== '' && $rNama !== '' && User::normalizePersonName($rNama) === $normName) {
+                return true;
+            }
+            return false;
+        });
+
+        if ($rows->isNotEmpty()) {
+            foreach ($rows as $row) {
+                $row->status_kehadiran = $status;
+                $row->waktu_kehadiran = $waktu;
+                if ($keterangan !== '') {
+                    $row->keterangan = $keterangan;
+                }
+                if ($canonicalNip !== '-' && (empty($row->niplama) || $row->niplama === '-')) {
+                    $row->niplama = $canonicalNip;
+                }
+                if ($canonicalNama !== '' && (empty($row->peserta) || $row->peserta === '-')) {
+                    $row->peserta = $canonicalNama;
+                }
+                $row->save();
+            }
+        } else {
+            penugasan::create([
+                'id_kegiatan'      => $task->id,
+                'niplama'          => $canonicalNip,
+                'peserta'          => $canonicalNama,
+                'status_kehadiran' => $status,
+                'keterangan'       => $keterangan !== '' ? $keterangan : null,
+                'waktu_kehadiran'  => $waktu,
+            ]);
+        }
+
+        $attendance = self::buildRapatAttendance($task, (int) $task->id);
+        return response()->json([
+            'success' => true,
+            'message' => "Status kehadiran {$canonicalNama} diperbarui menjadi {$status}.",
+            'summary' => $attendance['summary'],
+        ]);
+    }
+
+    /**
+     * Unduh Daftar Hadir Rapat dalam format PDF resmi berkop BPS Prov Sultra.
+     */
+    public function downloadDaftarHadirPdf($id)
+    {
+        $task = Task::findOrFail($id);
+        $attendance = self::buildRapatAttendance($task, (int) $task->id);
+        $nowWita = \Carbon\Carbon::now('Asia/Makassar')->locale('id');
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('rapat.daftar_hadir_pdf', [
+            'task'        => $task,
+            'peserta'     => $attendance['peserta'],
+            'summary'     => $attendance['summary'],
+            'printedDate' => $nowWita->translatedFormat('d F Y'),
+            'printedAt'   => $nowWita->translatedFormat('d F Y H:i'),
+        ])->setPaper('a4', 'portrait');
+
+        $slug = Str::slug($task->text ?: 'rapat-' . $task->id);
+        return $pdf->download("daftar-hadir-{$slug}.pdf");
+    }
+
+    /**
+     * Unduh Daftar Hadir Rapat dalam format Excel (.xlsx).
+     */
+    public function downloadDaftarHadirExcel($id)
+    {
+        $task = Task::findOrFail($id);
+        $attendance = self::buildRapatAttendance($task, (int) $task->id);
+
+        $rows = [];
+        foreach ($attendance['peserta'] as $idx => $p) {
+            $waktuStr = !empty($p->waktu_kehadiran)
+                ? \Carbon\Carbon::parse($p->waktu_kehadiran)->format('Y-m-d H:i') . ' WITA'
+                : '-';
+            $rows[] = [
+                $idx + 1,
+                $task->text ?: '-',
+                $task->start_date ? \Carbon\Carbon::parse($task->start_date)->format('Y-m-d') : '-',
+                $p->abc,
+                !empty($p->is_tamu) ? '-' : ($p->def ?: '-'),
+                !empty($p->is_tamu) ? ($p->instansi ?: 'Tamu Eksternal') : ($p->nipbaru ?: '-'),
+                !empty($p->is_tamu) ? 'Tamu Luar' : 'Pegawai BPS',
+                $p->status_kehadiran ?: 'Belum Hadir',
+                $waktuStr,
+                $p->keterangan ?: '-',
+            ];
+        }
+
+        $headings = [
+            'No', 'Judul Rapat', 'Tanggal Rapat', 'Nama Peserta', 'NIP Lama',
+            'NIP Baru / Instansi', 'Kategori', 'Status Kehadiran', 'Waktu Kehadiran', 'Keterangan'
+        ];
+
+        $export = new class($rows, $headings) implements \Maatwebsite\Excel\Concerns\FromArray, \Maatwebsite\Excel\Concerns\WithHeadings, \Maatwebsite\Excel\Concerns\ShouldAutoSize {
+            public function __construct(private array $rows, private array $headings) {}
+            public function headings(): array { return $this->headings; }
+            public function array(): array { return $this->rows; }
+        };
+
+        $slug = Str::slug($task->text ?: 'rapat-' . $task->id);
+        return \Maatwebsite\Excel\Facades\Excel::download($export, "daftar-hadir-{$slug}.xlsx", \Maatwebsite\Excel\Excel::XLSX);
+    }
 }

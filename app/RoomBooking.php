@@ -153,11 +153,11 @@ class RoomBooking extends Model
     /**
      * Cek apakah ada konflik jadwal untuk Ruangan atau Akun Zoom
      */
-    public static function checkConflict($date, $startTime, $endTime, $venueId = null, $zoomAccount = null, $excludeBookingId = null)
+    public static function checkConflict($date, $startTime, $endTime, $venueId = null, $zoomAccount = null, $excludeBookingId = null, ?string $customRoomName = null)
     {
         $conflicts = [];
 
-        // 1. Cek konflik ruangan fisik
+        // 1. Cek konflik ruangan fisik (3 ruangan resmi atau ruangan custom/lainnya)
         if ($venueId) {
             $roomQuery = self::where('booking_date', $date)
                 ->where('venue_id', $venueId)
@@ -176,6 +176,23 @@ class RoomBooking extends Model
             $roomConflict = $roomQuery->first();
             if ($roomConflict) {
                 $conflicts['room'] = "Ruangan {$roomConflict->nama_ruangan} sudah dibooking untuk '{$roomConflict->nama_acara}' pada jam {$roomConflict->start_time} - {$roomConflict->end_time}.";
+            }
+        } elseif (!empty(trim((string) $customRoomName))) {
+            $roomNameNorm = strtolower(trim((string) $customRoomName));
+            $customQuery = self::where('booking_date', $date)
+                ->whereNull('venue_id')
+                ->whereRaw('LOWER(TRIM(nama_ruangan)) = ?', [$roomNameNorm])
+                ->where('status', '!=', 'Dibatalkan')
+                ->where('start_time', '<', $endTime)
+                ->where('end_time', '>', $startTime);
+
+            if ($excludeBookingId) {
+                $customQuery->where('id', '!=', $excludeBookingId);
+            }
+
+            $customConflict = $customQuery->first();
+            if ($customConflict) {
+                $conflicts['room'] = "Ruangan {$customConflict->nama_ruangan} sudah dibooking untuk '{$customConflict->nama_acara}' pada jam {$customConflict->start_time} - {$customConflict->end_time}.";
             }
         }
 

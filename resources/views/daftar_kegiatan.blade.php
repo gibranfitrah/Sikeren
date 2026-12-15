@@ -341,36 +341,6 @@
                                             title="Buka Detail Petugas PST">
                                         <span>Detail</span>
                                     </button>
-                                    @if($pstFirst)
-                                        <form id="form-delete-pst-{{ $pstFirst->id }}" action="{{ route('ketua-tim.destroy', $pstFirst->id, false) }}" method="POST" class="inline">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="button" 
-                                                    onclick="confirmAction({
-                                                        title: 'Hapus Kegiatan PST?',
-                                                        text: 'Apakah Anda yakin ingin menghapus kegiatan PST ini? Notifikasi penghapusan akan otomatis dikirim ke pihak terkait.',
-                                                        confirmButtonText: 'Ya, Hapus',
-                                                        formId: 'form-delete-pst-{{ $pstFirst->id }}'
-                                                    })"
-                                                    class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer" 
-                                                    title="Hapus Kegiatan">
-                                                <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                                </svg>
-                                                <span>Hapus</span>
-                                            </button>
-                                        </form>
-                                    @else
-                                        <button type="button" 
-                                                @click="confirmAction({ title: 'Sembunyikan Kegiatan PST?', text: 'Apakah Anda yakin ingin menyembunyikan kegiatan Pelayanan Statistik Terpadu (PST) ini dari daftar?', confirmButtonText: 'Ya, Sembunyikan', onConfirm: () => { showPstRow = false; } })"
-                                                class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer" 
-                                                title="Hapus Kegiatan">
-                                            <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                            </svg>
-                                            <span>Hapus</span>
-                                        </button>
-                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -618,27 +588,6 @@
                                         <a href="{{ url('daftarkegiatan/' . $item->id) }}" class="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl border border-blue-200 text-xs transition">
                                             Detail
                                         </a>
-
-                                        @if($canAccessThis || $isPjOfThis || (isset(\App\Support\SsoAuth::user()->level) && strtolower(\App\Support\SsoAuth::user()->level) === 'admin'))
-                                            <form id="form-delete-kegiatan-{{ $item->id }}" action="{{ route('ketua-tim.destroy', $item->id, false) }}" method="POST" class="inline">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="button" 
-                                                        onclick="confirmAction({
-                                                            title: 'Hapus Kegiatan?',
-                                                            text: 'Apakah Anda yakin ingin menghapus kegiatan ini beserta sub kegiatannya? Notifikasi penghapusan akan otomatis dikirim ke PJ, peserta, dan pihak terkait.',
-                                                            confirmButtonText: 'Ya, Hapus',
-                                                            formId: 'form-delete-kegiatan-{{ $item->id }}'
-                                                        })"
-                                                        class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer" 
-                                                        title="Hapus Kegiatan Beserta Sub Kegiatannya">
-                                                    <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                                    </svg>
-                                                    <span>Hapus</span>
-                                                </button>
-                                            </form>
-                                        @endif
                                     @else
                                         <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 text-gray-400 font-semibold text-[11px] cursor-not-allowed select-none border border-gray-200" title="{{ $isPst ? 'Detail kegiatan hanya dapat dibuka oleh Petugas PST' : 'Detail kegiatan hanya dapat dibuka oleh PJ / Ketua Tim' }}">
                                             <svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">

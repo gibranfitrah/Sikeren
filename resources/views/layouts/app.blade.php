@@ -410,6 +410,13 @@
                 <svg class="w-5 h-5 shrink-0 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                 <span class="sidebar-text whitespace-nowrap overflow-hidden text-ellipsis">Presensi</span>
             </a>
+            <a href="{{ route('publik.index') }}"
+               target="_blank"
+               :title="sidebarCollapsed ? 'Halaman Publik' : ''"
+               class="sidebar-nav-item flex items-center px-3 py-2 rounded-xl text-[13px]">
+                <svg class="w-5 h-5 shrink-0 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                <span class="sidebar-text whitespace-nowrap overflow-hidden text-ellipsis">Halaman Publik</span>
+            </a>
             
             <!-- Menu Group: Sistem & Integrasi -->
             @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
@@ -474,16 +481,16 @@
                     }
                 }
             @endphp
-            <p class="sidebar-heading px-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 mt-4 whitespace-nowrap">Sistem & Integrasi</p>
+            <p class="sidebar-heading px-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 mt-4 whitespace-nowrap">Administrasi &amp; Sistem</p>
             <div class="sidebar-divider my-1.5 border-t border-slate-800/80"></div>
 
             <div x-data="{ simpatiOpen: {{ $simpatiOpen ? 'true' : 'false' }} }">
                 <button type="button"
                         @click="if (sidebarCollapsed) { toggleSidebar(); simpatiOpen = true; } else { simpatiOpen = !simpatiOpen; }"
-                        :title="sidebarCollapsed ? 'SIMPATI' : ''"
+                        :title="sidebarCollapsed ? 'Admin' : ''"
                         class="sidebar-nav-item w-full flex items-center px-3 py-2 rounded-xl text-[13px] {{ $simpatiOpen ? 'sidebar-active' : '' }} focus:outline-none">
                     <svg class="w-5 h-5 shrink-0 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
-                    <span class="sidebar-text flex-1 text-left whitespace-nowrap">SIMPATI</span>
+                    <span class="sidebar-text flex-1 text-left whitespace-nowrap">Admin</span>
                     <svg class="sidebar-chevron w-3.5 h-3.5 transition-transform duration-200 shrink-0" :class="simpatiOpen ? 'rotate-90' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
                 </button>
                 <div x-show="simpatiOpen && !sidebarCollapsed" x-cloak class="sidebar-subnav mt-1 ml-3 space-y-0.5 border-l border-slate-800 pl-2.5">

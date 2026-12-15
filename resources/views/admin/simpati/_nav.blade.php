@@ -57,9 +57,9 @@
         <div class="min-w-0">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/20 text-[11px] font-semibold border border-white/30">
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                Modul SIMPATI
+                Panel Admin
             </div>
-            <h2 class="text-xl sm:text-2xl font-black tracking-tight mt-2">{{ $pageTitle ?? 'Dashboard SIMPATI' }}</h2>
+            <h2 class="text-xl sm:text-2xl font-black tracking-tight mt-2">{{ $pageTitle ?? 'Dashboard Admin' }}</h2>
             @if(!empty($pageSubtitle))
                 <p class="text-sm text-blue-100 mt-1 leading-relaxed">{{ $pageSubtitle }}</p>
             @endif

@@ -1,36 +1,91 @@
 @extends('layouts.app')
 
-@section('title', 'Rekap Kehadiran Petugas - SIMPATI')
-@section('header_title', 'Rekap Kehadiran Petugas SIMPATI')
+@section('title', 'Rekapitulasi Data & Export Pusat - Admin SIKEREN')
+@section('header_title', 'Rekapitulasi Data Bulanan & Tahunan')
 
 @section('content')
 @php
-    $pageTitle = 'Rekap Kehadiran Petugas';
-    $pageSubtitle = 'Laporan rekapitulasi kehadiran tugas per pegawai berdasarkan perannya (Admin PST, PPID, Satpam, CS, Ruangan, Zoom).';
+    $pageTitle = 'Rekapitulasi Data & Export Aplikasi Pusat';
+    $pageSubtitle = 'Generate rekapitulasi kehadiran layanan, kegiatan, dan rapat berdasarkan periode Bulanan atau Tahunan serta unduh Excel terstandar untuk kebutuhan aplikasi pusat BPS.';
+    $periode = $periode ?? 'bulanan';
+    $tahunInput = $tahunInput ?? (int) date('Y');
+    $periodeLabel = $periodeLabel ?? ($bulanLabel ?? '');
+    $kpi = $kpi ?? ['total_petugas' => count($rekap), 'total_jadwal' => 0, 'total_hadir' => 0, 'total_izin' => 0, 'persentase' => 0, 'total_kegiatan' => 0, 'total_rapat' => 0];
+    $rekapBulananGrid = $rekapBulananGrid ?? [];
+    $kegiatanRekap = $kegiatanRekap ?? collect();
+    $exportParams = ['periode' => $periode, 'bulan' => $bulanInput, 'tahun' => $tahunInput, 'grup' => $grupFilter];
 @endphp
 
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
     @include('admin.simpati._nav')
 
-    {{-- Filter Bulan & Grup --}}
-    <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-6 mb-6">
-        <form method="GET" action="{{ route('simpati.jadwal.rekap') }}" class="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div class="flex flex-wrap items-center gap-3">
-                <div>
-                    <label class="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">Pilih Bulan</label>
-                    <div class="flex items-center gap-2">
-                        <a href="{{ route('simpati.jadwal.rekap', ['bulan' => $prevBulan, 'grup' => $grupFilter]) }}"
-                           class="w-9 h-9 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-600 transition" title="Bulan Sebelumnya">
-                            &larr;
-                        </a>
-                        <input type="month" name="bulan" value="{{ $bulanInput }}"
-                               class="px-3.5 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none">
-                        <a href="{{ route('simpati.jadwal.rekap', ['bulan' => $nextBulan, 'grup' => $grupFilter]) }}"
-                           class="w-9 h-9 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-600 transition" title="Bulan Berikutnya">
-                            &rarr;
-                        </a>
-                    </div>
+    {{-- Filter Periode (Bulanan / Tahunan), Grup & Tombol Generate Excel Pusat --}}
+    <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 sm:p-6 mb-6 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-gray-100">
+            {{-- Switcher Bulanan vs Tahunan --}}
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-extrabold text-gray-500 uppercase tracking-wider mr-1">Periode Rekap:</span>
+                <div class="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                    <a href="{{ route('simpati.jadwal.rekap', ['periode' => 'bulanan', 'bulan' => $bulanInput, 'grup' => $grupFilter]) }}"
+                       class="px-4 py-1.5 rounded-lg text-xs font-extrabold transition {{ $periode === 'bulanan' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
+                        Bulanan
+                    </a>
+                    <a href="{{ route('simpati.jadwal.rekap', ['periode' => 'tahunan', 'tahun' => $tahunInput, 'grup' => $grupFilter]) }}"
+                       class="px-4 py-1.5 rounded-lg text-xs font-extrabold transition {{ $periode === 'tahunan' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900' }}">
+                        Tahunan (1 Tahun Penuh)
+                    </a>
                 </div>
+            </div>
+
+            {{-- Tombol Utama Generate & Unduh Excel untuk Aplikasi Pusat --}}
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('simpati.rekap.export_pusat', $exportParams) }}"
+                   class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    <span>Generate &amp; Unduh Excel (Format Aplikasi Pusat)</span>
+                </a>
+            </div>
+        </div>
+
+        <form method="GET" action="{{ route('simpati.jadwal.rekap') }}" class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <input type="hidden" name="periode" value="{{ $periode }}">
+            <div class="flex flex-wrap items-center gap-3">
+                @if($periode === 'bulanan')
+                    <div>
+                        <label class="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">Pilih Bulan</label>
+                        <div class="flex items-center gap-2">
+                            <a href="{{ route('simpati.jadwal.rekap', ['periode' => 'bulanan', 'bulan' => $prevBulan, 'grup' => $grupFilter]) }}"
+                               class="w-9 h-9 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-600 transition" title="Bulan Sebelumnya">
+                                &larr;
+                            </a>
+                            <input type="month" name="bulan" value="{{ $bulanInput }}"
+                                   class="px-3.5 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none">
+                            <a href="{{ route('simpati.jadwal.rekap', ['periode' => 'bulanan', 'bulan' => $nextBulan, 'grup' => $grupFilter]) }}"
+                               class="w-9 h-9 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-600 transition" title="Bulan Berikutnya">
+                                &rarr;
+                            </a>
+                        </div>
+                    </div>
+                @else
+                    <div>
+                        <label class="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">Pilih Tahun</label>
+                        <div class="flex items-center gap-2">
+                            <a href="{{ route('simpati.jadwal.rekap', ['periode' => 'tahunan', 'tahun' => $tahunInput - 1, 'grup' => $grupFilter]) }}"
+                               class="w-9 h-9 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-600 transition" title="Tahun Sebelumnya">
+                                &larr;
+                            </a>
+                            <select name="tahun" class="px-4 py-2 rounded-xl border border-gray-200 text-sm font-bold text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+                                @foreach(($availableYears ?? range(date('Y') - 2, date('Y') + 2)) as $yr)
+                                    <option value="{{ $yr }}" {{ (int)$tahunInput === (int)$yr ? 'selected' : '' }}>Tahun {{ $yr }}</option>
+                                @endforeach
+                            </select>
+                            <a href="{{ route('simpati.jadwal.rekap', ['periode' => 'tahunan', 'tahun' => $tahunInput + 1, 'grup' => $grupFilter]) }}"
+                               class="w-9 h-9 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-600 transition" title="Tahun Berikutnya">
+                                &rarr;
+                            </a>
+                        </div>
+                    </div>
+                @endif
 
                 <div>
                     <label class="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">Filter Peran / Grup</label>
@@ -43,18 +98,90 @@
                 </div>
 
                 <div class="pt-5">
-                    <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm">
-                        Terapkan Filter
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm cursor-pointer">
+                        Generate Rekap
                     </button>
                 </div>
             </div>
 
             <div class="text-right">
-                <span class="text-xs text-gray-400 block">Periode Laporan</span>
-                <span class="text-base font-extrabold text-blue-900">{{ $bulanLabel }}</span>
+                <span class="text-xs text-gray-400 block">Periode Laporan ({{ ucfirst($periode) }})</span>
+                <span class="text-base font-extrabold text-blue-900">{{ $periodeLabel }}</span>
             </div>
         </form>
     </div>
+
+    {{-- Ringkasan KPI Periode --}}
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
+        <div class="bg-white rounded-2xl border border-gray-100 p-4 shadow-2xs">
+            <span class="text-[10.5px] font-bold text-gray-400 uppercase">Petugas Terdata</span>
+            <p class="text-xl font-black text-slate-900 mt-1">{{ $kpi['total_petugas'] }}</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 p-4 shadow-2xs">
+            <span class="text-[10.5px] font-bold text-gray-400 uppercase">Total Jadwal</span>
+            <p class="text-xl font-black text-blue-700 mt-1">{{ $kpi['total_jadwal'] }}</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-emerald-100 p-4 shadow-2xs">
+            <span class="text-[10.5px] font-bold text-emerald-600 uppercase">Hadir</span>
+            <p class="text-xl font-black text-emerald-700 mt-1">{{ $kpi['total_hadir'] }}</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-amber-100 p-4 shadow-2xs">
+            <span class="text-[10.5px] font-bold text-amber-600 uppercase">Izin / Diganti</span>
+            <p class="text-xl font-black text-amber-700 mt-1">{{ $kpi['total_izin'] }}</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-indigo-100 p-4 shadow-2xs">
+            <span class="text-[10.5px] font-bold text-indigo-600 uppercase">Kegiatan</span>
+            <p class="text-xl font-black text-indigo-700 mt-1">{{ $kpi['total_kegiatan'] }}</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-purple-100 p-4 shadow-2xs">
+            <span class="text-[10.5px] font-bold text-purple-600 uppercase">Rapat</span>
+            <p class="text-xl font-black text-purple-700 mt-1">{{ $kpi['total_rapat'] }}</p>
+        </div>
+    </div>
+
+    {{-- Ringkasan Per Bulan (Tampil Otomatis di Mode Tahunan) --}}
+    @if($periode === 'tahunan' && !empty($rekapBulananGrid))
+    <div class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden mb-6">
+        <div class="p-5 border-b border-gray-100 flex items-center justify-between">
+            <div>
+                <h3 class="text-sm font-black text-gray-800">Ringkasan Rekapitulasi Per Bulan — Tahun {{ $tahunInput }}</h3>
+                <p class="text-xs text-gray-400">Akumulasi jadwal layanan, kehadiran, kegiatan, dan rapat setiap bulan sepanjang tahun {{ $tahunInput }}.</p>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+                <thead class="bg-gray-50 text-[10.5px] font-bold text-gray-400 uppercase tracking-wider">
+                    <tr>
+                        <th class="px-5 py-3">Bulan</th>
+                        <th class="px-4 py-3 text-center">Total Jadwal</th>
+                        <th class="px-4 py-3 text-center">Hadir</th>
+                        <th class="px-4 py-3 text-center">Izin / Diganti</th>
+                        <th class="px-4 py-3 text-center">Kegiatan</th>
+                        <th class="px-4 py-3 text-center">Rapat</th>
+                        <th class="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    @foreach($rekapBulananGrid as $mRow)
+                        @php $ymStr = sprintf('%04d-%02d', $tahunInput, $mRow['bulan_num']); @endphp
+                        <tr class="hover:bg-gray-50/70">
+                            <td class="px-5 py-2.5 font-bold text-gray-800">{{ $mRow['bulan_nama'] }} {{ $tahunInput }}</td>
+                            <td class="px-4 py-2.5 text-center font-bold text-slate-700">{{ $mRow['total'] }}</td>
+                            <td class="px-4 py-2.5 text-center font-bold text-emerald-700">{{ $mRow['hadir'] }}</td>
+                            <td class="px-4 py-2.5 text-center font-semibold text-amber-700">{{ $mRow['izin'] }}</td>
+                            <td class="px-4 py-2.5 text-center font-semibold text-blue-700">{{ $mRow['kegiatan'] }}</td>
+                            <td class="px-4 py-2.5 text-center font-semibold text-indigo-700">{{ $mRow['rapat'] }}</td>
+                            <td class="px-4 py-2.5 text-right">
+                                <a href="{{ route('simpati.jadwal.rekap', ['periode' => 'bulanan', 'bulan' => $ymStr, 'grup' => $grupFilter]) }}"
+                                   class="text-[11px] font-bold text-blue-600 hover:underline">Lihat Bulan &rarr;</a>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+    @endif
 
     {{-- Tabel Rekap Kehadiran dengan Pagination & Filter Cepat --}}
     <div id="rekapCardContainer" x-data="rekapPaginationTable()" x-init="update()" class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden mb-8">
@@ -238,6 +365,67 @@
                 </div>
             </div>
         @endif
+    </div>
+
+    {{-- Rekapitulasi Kegiatan & Rapat Periode Terpilih --}}
+    <div class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden mb-8">
+        <div class="p-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <h3 class="text-sm font-bold text-gray-800">Rekapitulasi Kegiatan &amp; Rapat — {{ $periodeLabel }}</h3>
+                <span class="text-xs text-gray-400">{{ $kegiatanRekap->count() }} agenda tercatat (ikut terekspor di Sheet 3 Excel Format Aplikasi Pusat)</span>
+            </div>
+            <a href="{{ route('simpati.rekap.export_pusat', $exportParams) }}"
+               class="px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition inline-flex items-center gap-1.5">
+                &#8681; Unduh Excel Pusat (.xlsx)
+            </a>
+        </div>
+        <div class="overflow-x-auto max-h-[380px] overflow-y-auto">
+            <table class="w-full text-xs text-left">
+                <thead class="bg-gray-50 text-[10.5px] font-bold text-gray-400 uppercase tracking-wider sticky top-0">
+                    <tr>
+                        <th class="px-5 py-3">Tanggal</th>
+                        <th class="px-4 py-3">Jenis</th>
+                        <th class="px-4 py-3">Judul Kegiatan / Rapat</th>
+                        <th class="px-4 py-3">Ketua Tim / PJ</th>
+                        <th class="px-4 py-3 text-center">Kehadiran</th>
+                        <th class="px-4 py-3 text-center">Status</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    @forelse($kegiatanRekap as $kr)
+                        @php $isR = strtolower((string)($kr->jenis ?? '')) === 'rapat'; @endphp
+                        <tr class="hover:bg-gray-50/70">
+                            <td class="px-5 py-3 whitespace-nowrap font-mono text-gray-600">
+                                {{ $kr->start_date ? \Carbon\Carbon::parse($kr->start_date)->format('d/m/Y') : '-' }}
+                            </td>
+                            <td class="px-4 py-3 whitespace-nowrap">
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase {{ $isR ? 'bg-indigo-100 text-indigo-800' : 'bg-blue-100 text-blue-800' }}">
+                                    {{ $kr->jenis ?: 'Kegiatan' }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3 font-bold text-gray-900">
+                                <a href="{{ url('/daftarkegiatan/' . $kr->id) }}" class="hover:text-blue-700 hover:underline">{{ $kr->text }}</a>
+                            </td>
+                            <td class="px-4 py-3 text-gray-600">{{ $kr->penanggung_jawab ?: ($kr->pemimpin ?: '-') }}</td>
+                            <td class="px-4 py-3 text-center font-bold text-emerald-700">
+                                {{ $kr->rekap_hadir ?? 0 }} / {{ $kr->rekap_total_peserta ?? 0 }}
+                            </td>
+                            <td class="px-4 py-3 text-center">
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700">
+                                    {{ $kr->status ?: 'Terjadwal' }}
+                                </span>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6" class="px-6 py-10 text-center text-gray-400">
+                                Belum ada data kegiatan atau rapat pada periode {{ $periodeLabel }}.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 @endsection

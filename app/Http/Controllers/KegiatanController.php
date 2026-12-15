@@ -775,14 +775,15 @@ class KegiatanController extends Controller
         }
 
         $pesertaList = $existingPenugasans->map(function ($p) {
+            $statusNorm = \App\Http\Controllers\LihatKegiatanController::normalizeAttendanceStatus($p->status_kehadiran ?? null);
             return (object)[
                 'id_penugasan'     => $p->id_penugasan,
                 'nama_lengkap'     => $p->nama_lengkap ?: $p->nama_peserta_custom,
                 'niplama'          => $p->niplama,
                 'nipbaru'          => $p->nipbaru,
-                'status_kehadiran' => $p->status_kehadiran ?: 'Hadir',
+                'status_kehadiran' => $statusNorm,
                 'keterangan'       => $p->keterangan,
-                'waktu_kehadiran'  => $p->waktu_kehadiran ?: ($p->updated_at ?: $p->waktu_hadir),
+                'waktu_kehadiran'  => $statusNorm !== 'Belum Hadir' ? ($p->waktu_kehadiran ?: ($p->updated_at ?: $p->waktu_hadir)) : null,
             ];
         });
 
@@ -965,43 +966,46 @@ class KegiatanController extends Controller
         }
 
         // Validasi status kehadiran yang diizinkan
-        $validStatuses = ['Hadir', 'Tidak Hadir', 'Sedang Ada Kegiatan Lain', 'Belum Hadir'];
-        if (!in_array($statusKehadiran, $validStatuses)) {
-            $statusKehadiran = 'Hadir';
-        }
+        $statusKehadiran = \App\Http\Controllers\LihatKegiatanController::normalizeAttendanceStatus($statusKehadiran);
 
-        // Waktu kehadiran dicatat saat aksi dilakukan jika bukan 'Belum Hadir'
-        $waktuKehadiran = ($statusKehadiran !== 'Belum Hadir') ? now() : null;
+        // Waktu kehadiran dicatat dalam WITA saat aksi dilakukan jika bukan 'Belum Hadir'
+        $waktuKehadiran = ($statusKehadiran !== 'Belum Hadir') ? \Carbon\Carbon::now('Asia/Makassar') : null;
 
-        // Cari record penugasan yang sesuai
-        $penugasan = penugasan::where('id_kegiatan', $idKegiatan)
-            ->where(function ($q) use ($niplama, $nipbaru, $nama) {
-                if (!empty($niplama) && $niplama !== '-') {
-                    $q->where('niplama', $niplama);
-                    if ($nipbaru) {
-                        $q->orWhere('niplama', $nipbaru);
-                    }
-                    if ($nama) {
-                        $q->orWhere('peserta', $nama);
-                    }
-                } else {
-                    $q->where('peserta', $nama);
+        // Cari seluruh record penugasan yang sesuai (cocokkan NIP lama, NIP baru, maupun nama yang sudah dinormalisasi)
+        $normNamaTarget = User::normalizePersonName($nama);
+        $matchingRows = penugasan::where('id_kegiatan', $idKegiatan)->get()->filter(function ($r) use ($niplama, $nipbaru, $nama, $normNamaTarget) {
+            $rNip = trim((string) ($r->niplama ?? ''));
+            $rPes = trim((string) ($r->peserta ?? ''));
+            if (!empty($niplama) && $niplama !== '-' && $rNip !== '' && strcasecmp($rNip, $niplama) === 0) {
+                return true;
+            }
+            if (!empty($nipbaru) && $nipbaru !== '-' && $rNip !== '' && strcasecmp($rNip, $nipbaru) === 0) {
+                return true;
+            }
+            if (!empty($nama) && strcasecmp($rPes, $nama) === 0) {
+                return true;
+            }
+            if ($normNamaTarget !== '' && $rPes !== '' && User::normalizePersonName($rPes) === $normNamaTarget) {
+                return true;
+            }
+            return false;
+        });
+
+        if ($matchingRows->isNotEmpty()) {
+            foreach ($matchingRows as $row) {
+                $row->status_kehadiran = $statusKehadiran;
+                $row->keterangan       = $keterangan ?: null;
+                $row->waktu_kehadiran  = $waktuKehadiran;
+                $row->updated_at       = now();
+                if ($nama && (empty($row->peserta) || $row->peserta === '-')) {
+                    $row->peserta = $nama;
                 }
-            })
-            ->first();
-
-        if ($penugasan) {
-            $penugasan->status_kehadiran = $statusKehadiran;
-            $penugasan->keterangan       = $keterangan ?: null;
-            $penugasan->waktu_kehadiran  = $waktuKehadiran;
-            $penugasan->updated_at       = now();
-            if ($nama && (empty($penugasan->peserta) || $penugasan->peserta === '-')) {
-                $penugasan->peserta = $nama;
+                if ($niplama && (empty($row->niplama) || $row->niplama === '-')) {
+                    $row->niplama = $niplama;
+                }
+                $row->save();
             }
-            if ($niplama && (empty($penugasan->niplama) || $penugasan->niplama === '-')) {
-                $penugasan->niplama = $niplama;
-            }
-            $penugasan->save();
+            $penugasan = $matchingRows->first();
         } else {
             $penugasan = penugasan::create([
                 'id_kegiatan'      => $idKegiatan,
@@ -1073,135 +1077,31 @@ class KegiatanController extends Controller
                 ->first();
         }
 
-        $realId = $task ? $task->id : $id;
-
-        $existing = penugasan::leftJoin('users', 'penugasans.niplama', '=', 'users.niplama')
-            ->where('penugasans.id_kegiatan', $realId)
-            ->select(
-                'users.nama_lengkap as nama_user',
-                'users.niplama as nip_user',
-                'users.nipbaru',
-                'penugasans.peserta as custom_peserta',
-                'penugasans.niplama as custom_nip',
-                'penugasans.status_kehadiran',
-                'penugasans.keterangan',
-                'penugasans.waktu_kehadiran',
-                'penugasans.updated_at'
-            )
-            ->get();
-
-        $rawOwners = $task ? $task->owners : null;
-        $ownerList = [];
-        if (is_array($rawOwners)) {
-            $ownerList = $rawOwners;
-        } elseif (is_string($rawOwners) && !empty($rawOwners)) {
-            $decoded = json_decode($rawOwners, true);
-            if (is_array($decoded)) {
-                $ownerList = $decoded;
-            } else {
-                $ownerList = array_filter(array_map('trim', explode(',', $rawOwners)));
-            }
-        }
-
-        $list = collect();
-        $seen = [];
-
-        foreach ($existing as $p) {
-            $isTamu = false;
-            $instansi = '';
-            $jabatan = '';
-
-            $rawKet = $p->keterangan ?? '';
-            $nipVal = $p->custom_nip ?? $p->nip_user;
-            if ($nipVal === 'EKSTERNAL' || str_contains($rawKet, 'Tamu Eksternal') || str_contains($rawKet, 'Instansi:')) {
-                $isTamu = true;
-                if (preg_match('/Instansi:\s*([^|]+)/i', $rawKet, $m)) {
-                    $instansi = trim($m[1]);
-                }
-                if (preg_match('/Jabatan:\s*([^|]+)/i', $rawKet, $m)) {
-                    $jabatan = trim($m[1]);
-                }
-            }
-
-            $nama = $isTamu ? ($p->custom_peserta ?: ($p->nama_user ?: 'Tamu Eksternal')) : ($p->nama_user ?: ($p->custom_peserta ?: $p->custom_nip));
-            $nip = $p->nip_user ?: ($p->custom_nip ?: '-');
-            if ($isTamu && $nip === 'EKSTERNAL') {
-                $nip = '-';
-            }
-            $nipbaru = $p->nipbaru ?: '-';
-            $status = $p->status_kehadiran ?: 'Belum Hadir';
-            $rawWaktu = trim((string)($p->waktu_kehadiran ?? ''));
-            $isCorrupt = ($rawWaktu === '' || str_starts_with($rawWaktu, '0000-00-00') || str_starts_with($rawWaktu, '-0001'));
+        $realId = $task ? (int) $task->id : (int) $id;
+        $attendance = \App\Http\Controllers\LihatKegiatanController::buildRapatAttendance($task, $realId);
+        $list = $attendance['peserta']->map(function ($p) {
             $waktu = null;
-            if ($status !== 'Belum Hadir') {
-                if (!$isCorrupt) {
-                    try {
-                        $waktu = \Carbon\Carbon::parse($rawWaktu)->format('H:i') . ' WITA';
-                    } catch (\Throwable $e) {
-                        $waktu = $rawWaktu;
-                    }
-                } elseif (!empty($p->updated_at) && !str_starts_with((string)$p->updated_at, '0000-00-00')) {
-                    try {
-                        $waktu = \Carbon\Carbon::parse($p->updated_at)->format('H:i') . ' WITA';
-                    } catch (\Throwable $e) {}
+            if ($p->status_kehadiran !== 'Belum Hadir' && !empty($p->waktu_kehadiran)) {
+                try {
+                    $waktu = \Carbon\Carbon::parse($p->waktu_kehadiran)->format('H:i') . ' WITA';
+                } catch (\Throwable $e) {
+                    $waktu = (string) $p->waktu_kehadiran;
                 }
             }
-
-            if (!$isTamu) {
-                $seen[] = $nip;
-                $seen[] = $nama;
-            }
-
-            $list->push([
-                'nama'             => $nama,
-                'nip'              => $nip,
-                'nipbaru'          => ($isTamu && $nip !== '-') ? $nip : $nipbaru,
-                'status_kehadiran' => $status,
+            return [
+                'id_penugasan'     => $p->id_penugasan,
+                'nama'             => $p->abc,
+                'nip'              => $p->def,
+                'nipbaru'          => $p->nipbaru,
+                'status_kehadiran' => $p->status_kehadiran,
                 'keterangan'       => $p->keterangan,
                 'waktu'            => $waktu,
-                'is_tamu'          => $isTamu,
-                'instansi'         => $instansi,
-                'jabatan'          => $jabatan,
-            ]);
-        }
-
-        if (!empty($ownerList)) {
-            $users = User::whereIn('niplama', $ownerList)
-                ->orWhereIn('nipbaru', $ownerList)
-                ->orWhereIn('nama_lengkap', $ownerList)
-                ->get();
-
-            foreach ($ownerList as $item) {
-                $u = $users->first(function($usr) use ($item) {
-                    return $usr->niplama == $item || $usr->nipbaru == $item || strcasecmp($usr->nama_lengkap, $item) === 0;
-                });
-
-                $nama = $u ? $u->nama_lengkap : (string)$item;
-                $nip = $u ? $u->niplama : (string)$item;
-
-                if (!in_array($nip, $seen) && !in_array($nama, $seen)) {
-                    $seen[] = $nip;
-                    $seen[] = $nama;
-
-                    $list->push([
-                        'nama'             => $nama,
-                        'nip'              => $nip,
-                        'nipbaru'          => $u ? $u->nipbaru : '-',
-                        'status_kehadiran' => 'Belum Hadir',
-                        'keterangan'       => null,
-                        'waktu'            => null,
-                    ]);
-                }
-            }
-        }
-
-        $summary = [
-            'total'          => $list->count(),
-            'hadir'          => $list->where('status_kehadiran', 'Hadir')->count(),
-            'tidak_hadir'    => $list->where('status_kehadiran', 'Tidak Hadir')->count(),
-            'kegiatan_lain'  => $list->where('status_kehadiran', 'Sedang Ada Kegiatan Lain')->count(),
-            'belum_hadir'    => $list->where('status_kehadiran', 'Belum Hadir')->count(),
-        ];
+                'is_tamu'          => (bool) $p->is_tamu,
+                'instansi'         => $p->instansi ?? '',
+                'jabatan'          => $p->jabatan ?? '',
+            ];
+        });
+        $summary = $attendance['summary'];
 
         $isSelesai = $task ? (!empty($task->notulen) || ($task->notulen_selesai ?? 0) == 1) : false;
         $rapatEnd = $task ? ($task->date_akhir ?: ($task->start_date ?: date('Y-m-d'))) : date('Y-m-d');
@@ -1875,26 +1775,44 @@ class KegiatanController extends Controller
             ]);
         }
 
-        // Catat kehadiran di tabel penugasan
-        $penugasan = penugasan::where('id_kegiatan', $task->id)
-            ->where(function ($q) use ($targetUser) {
-                if ($targetUser->niplama) $q->where('niplama', $targetUser->niplama);
-                if ($targetUser->nipbaru) $q->orWhere('niplama', $targetUser->nipbaru);
-                if ($targetUser->nama_lengkap) $q->orWhere('peserta', $targetUser->nama_lengkap);
-            })
-            ->first();
+        // Catat kehadiran di tabel penugasan (cocokkan NIP lama/baru & nama yang dinormalisasi agar tidak duplikat)
+        $normTarget = User::normalizePersonName($targetUser->nama_lengkap ?? '');
+        $matchingPenugasans = penugasan::where('id_kegiatan', $task->id)->get()->filter(function ($r) use ($targetUser, $normTarget) {
+            $rNip = trim((string) ($r->niplama ?? ''));
+            $rPes = trim((string) ($r->peserta ?? ''));
+            if (!empty($targetUser->niplama) && strcasecmp($rNip, $targetUser->niplama) === 0) {
+                return true;
+            }
+            if (!empty($targetUser->nipbaru) && strcasecmp($rNip, $targetUser->nipbaru) === 0) {
+                return true;
+            }
+            if ($normTarget !== '' && $rPes !== '' && User::normalizePersonName($rPes) === $normTarget) {
+                return true;
+            }
+            return false;
+        });
 
-        if ($penugasan) {
-            $penugasan->status_kehadiran = 'Hadir';
-            $penugasan->waktu_kehadiran  = now();
-            $penugasan->save();
+        $waktuNowWita = \Carbon\Carbon::now('Asia/Makassar');
+        if ($matchingPenugasans->isNotEmpty()) {
+            foreach ($matchingPenugasans as $row) {
+                $row->status_kehadiran = 'Hadir';
+                $row->waktu_kehadiran  = $waktuNowWita;
+                if (!empty($targetUser->niplama) && (empty($row->niplama) || $row->niplama === '-')) {
+                    $row->niplama = $targetUser->niplama;
+                }
+                if (!empty($targetUser->nama_lengkap) && (empty($row->peserta) || $row->peserta === '-')) {
+                    $row->peserta = $targetUser->nama_lengkap;
+                }
+                $row->save();
+            }
+            $penugasan = $matchingPenugasans->first();
         } else {
             $penugasan = penugasan::create([
                 'id_kegiatan'      => $task->id,
                 'niplama'          => $targetUser->niplama ?: '-',
                 'peserta'          => $targetUser->nama_lengkap,
                 'status_kehadiran' => 'Hadir',
-                'waktu_kehadiran'  => now(),
+                'waktu_kehadiran'  => $waktuNowWita,
             ]);
         }
 

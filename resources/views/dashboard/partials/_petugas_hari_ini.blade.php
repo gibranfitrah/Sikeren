@@ -44,20 +44,18 @@
 
 
 
-            <div class="flex items-center gap-2">
-
+            <div class="flex items-center gap-2 flex-wrap">
+                <a href="{{ route('simpati.pst.qr') }}"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-xl border border-emerald-200 transition"
+                   title="Buka QR Code Kehadiran PST (QR Lama)">
+                    <span>QR Code PST</span>
+                </a>
                 @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
-
                     <a href="{{ route('simpati.jadwal.index') }}" 
-
                        class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl border border-blue-200 transition">
-
-                        <span>Kelola Jadwal SIMPATI &rarr;</span>
-
+                        <span>Kelola Jadwal (Admin) &rarr;</span>
                     </a>
-
                 @endif
-
             </div>
 
         </div>
@@ -521,8 +519,13 @@
                                 </svg>
                             </div>
                             <div class="min-w-0">
-                                <h4 class="text-sm font-black text-gray-900 truncate">Jadwal Satpam (Shift 12 Jam)</h4>
-                                <p class="text-[10.5px] text-gray-500">08:00–20:00 &amp; 20:00–08:00 WITA &bull; Wajib Absen</p>
+                                <h4 class="text-sm font-black text-gray-900 truncate">Jadwal Satpam (3 Petugas / Shift)</h4>
+                                <p class="text-[10.5px] text-gray-500">
+                                    08:00–20:00 &amp; 20:00–08:00 WITA &bull; Pergantian hari pukul 08:00 WITA
+                                    @if(!empty($satpamIsPreCutoff))
+                                        <span class="text-amber-700 font-bold">(Periode {{ $satpamOpDateLabel ?? '' }})</span>
+                                    @endif
+                                </p>
                             </div>
                         </div>
                         @if($canManageSatpam ?? false)

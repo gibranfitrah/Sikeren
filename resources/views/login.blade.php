@@ -330,8 +330,13 @@
                 }
             @endphp
 
-            <div class="mt-6 pt-5 border-t border-gray-100 text-center">
-                <p class="text-xs text-gray-500 mb-2.5 font-medium">Bukan pegawai BPS? (Peserta / Tamu Undangan Luar)</p>
+            <div class="mt-6 pt-5 border-t border-gray-100 text-center space-y-2.5">
+                <a href="{{ route('publik.index') }}"
+                   class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:border-blue-300 font-bold text-xs sm:text-sm transition-all shadow-xs">
+                    <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <span>Lihat Halaman Informasi Publik (Tanpa Login)</span>
+                </a>
+                <p class="text-xs text-gray-500 pt-1 font-medium">Bukan pegawai BPS? (Peserta / Tamu Undangan Luar)</p>
                 @if($rapatPresensiId)
                     <a href="{{ url('daftarhadir/' . $rapatPresensiId . '?tipe=eksternal') }}" 
                        class="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 hover:border-purple-300 font-bold text-sm transition-all shadow-xs">

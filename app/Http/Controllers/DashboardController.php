@@ -731,46 +731,14 @@ class DashboardController extends Controller
                 // 1. Petugas PPID (2 Sesi: 1 Orang Sesi 1 Pagi, 1 Orang Sesi 2 Siang sesuai jadwal resmi)
                 \App\Support\PstRotationHelper::syncPpidDate($today);
 
-                // 2. Petugas Satpam: 2 Shift x 12 Jam (Shift 1: 08:00-20:00, Shift 2: 20:00-08:00)
-                $existingSatpamToday = $jlRows->where('grup', 'satpam');
-                $officialSatpamNames = array_map(fn($x) => strtolower($x['nama']), \App\Support\PstRotationHelper::OFFICIAL_SATPAM);
-                $satpamNeedsSync = ($existingSatpamToday->where('sesi', 1)->count() < 2)
-                    || ($existingSatpamToday->where('sesi', 2)->count() < 2)
-                    || $existingSatpamToday->contains(fn($r) => $r->sumber === 'sistem' && !in_array(strtolower(trim($r->nama)), $officialSatpamNames, true));
-
-                if ($satpamNeedsSync) {
-                    // Hapus baris sistem lama hari ini jika belum diabsen/diubah manual agar sinkron 2 shift resmi
-                    \App\JadwalLayanan::where('tanggal', $today)
-                        ->where('grup', 'satpam')
-                        ->where('sumber', 'sistem')
-                        ->whereIn('status', ['Bertugas', 'Terjadwal'])
-                        ->delete();
-
-                    $satpamRoster = \App\Support\PstRotationHelper::getSatpamShiftRosterForDate($todayCarbon);
-                    $existingNow = \App\JadwalLayanan::where('tanggal', $today)->where('grup', 'satpam')->get();
-
-                    foreach ([1 => ['list' => $satpamRoster['shift_1'], 'mulai' => '08:00:00', 'selesai' => '20:00:00', 'ket' => 'Shift 1 (08:00 - 20:00 WITA)'],
-                              2 => ['list' => $satpamRoster['shift_2'], 'mulai' => '20:00:00', 'selesai' => '08:00:00', 'ket' => 'Shift 2 (20:00 - 08:00 WITA)']] as $shiftNum => $sData) {
-                        foreach ($sData['list'] as $sOff) {
-                            if ($existingNow->where('sesi', $shiftNum)->where('nama', $sOff->nama)->isEmpty() && $existingNow->where('sesi', $shiftNum)->count() < 2) {
-                                $created = \App\JadwalLayanan::create([
-                                    'grup'        => 'satpam',
-                                    'tanggal'     => $today,
-                                    'sesi'        => $shiftNum,
-                                    'jam_mulai'   => $sData['mulai'],
-                                    'jam_selesai' => $sData['selesai'],
-                                    'user_id'     => $sOff->user_id ?? null,
-                                    'niplama'     => $sOff->niplama ?? null,
-                                    'nama'        => $sOff->nama,
-                                    'status'      => 'Bertugas',
-                                    'sumber'      => 'sistem',
-                                    'keterangan'  => $sData['ket'],
-                                ]);
-                                $existingNow->push($created);
-                            }
-                        }
-                    }
-                }
+                // 2. Petugas Satpam: 2 Shift x 12 Jam (3 Petugas per Shift bergiliran, pergantian hari pukul 08:00 WITA)
+                $satpamOpCarbon = \App\Support\PstRotationHelper::getSatpamOperationalDate();
+                $satpamOpDateStr = $satpamOpCarbon->toDateString();
+                \App\Support\PstRotationHelper::syncSatpamDate($satpamOpDateStr);
+                $satpamRosterInfo = \App\Support\PstRotationHelper::getSatpamShiftRosterForDate($satpamOpCarbon);
+                $satpamOffList = collect($satpamRosterInfo['off'] ?? []);
+                $satpamOpDateLabel = $satpamOpCarbon->locale('id')->translatedFormat('l, d F Y');
+                $satpamIsPreCutoff = ($satpamOpDateStr !== $today);
 
                 // 3. Petugas Cleaning Service (CS): 6 Area Penempatan Tetap (Lantai 1, 2, 3, 2 & 3, 4, & Halaman & Taman)
                 $existingCsToday = $jlRows->where('grup', 'cs');
@@ -833,7 +801,17 @@ class DashboardController extends Controller
                     }
                 }
 
-                $jlRows = \App\JadwalLayanan::with(['user', 'pengganti'])->where('tanggal', $today)->get();
+                $jlRowsNonSatpam = \App\JadwalLayanan::with(['user', 'pengganti'])
+                    ->where('tanggal', $today)
+                    ->where('grup', '!=', 'satpam')
+                    ->get();
+                $jlRowsSatpam = \App\JadwalLayanan::with(['user', 'pengganti'])
+                    ->where('tanggal', $satpamOpDateStr ?? $today)
+                    ->where('grup', 'satpam')
+                    ->orderBy('sesi')
+                    ->orderBy('id')
+                    ->get();
+                $jlRows = $jlRowsNonSatpam->concat($jlRowsSatpam);
             }
 
             // Ambil master petugas layanan untuk info WhatsApp & kontak (lookup by grup+nama)
@@ -1098,6 +1076,10 @@ class DashboardController extends Controller
             }
         }
 
+        $satpamOpDateLabel = $satpamOpDateLabel ?? Carbon::parse($today)->locale('id')->translatedFormat('l, d F Y');
+        $satpamOffList = $satpamOffList ?? collect();
+        $satpamIsPreCutoff = $satpamIsPreCutoff ?? false;
+
         return view('dashboard', compact(
             'userArr',
             'allTasks',
@@ -1125,6 +1107,9 @@ class DashboardController extends Controller
             'todayPstOfficers',
             'dressCode',
             'csPoolList',
+            'satpamOpDateLabel',
+            'satpamOffList',
+            'satpamIsPreCutoff',
             'canManageSatpam',
             'canManageCs',
             'canAbsenSatpam',

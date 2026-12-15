@@ -765,6 +765,20 @@ class SimpatiJadwalController extends Controller
         }
         [$tahun, $bulan] = array_map('intval', explode('-', $bulanInput));
 
+        // Khusus Satpam: 3 petugas per sesi bergiliran (Shift 1: 08:00-20:00, Shift 2: 20:00-08:00) setiap hari (termasuk akhir pekan)
+        if ($grup === 'satpam') {
+            $targetMonth = Carbon::create($tahun, $bulan, 1);
+            $createdTotal = 0;
+            for ($day = 1; $day <= $targetMonth->daysInMonth; $day++) {
+                $dStr = Carbon::create($tahun, $bulan, $day)->toDateString();
+                $createdTotal += \App\Support\PstRotationHelper::syncSatpamDate($dStr, true);
+            }
+            return $this->backWithSuccess(
+                $request,
+                "Berhasil generate jadwal Satpam bulan {$targetMonth->locale('id')->translatedFormat('F Y')} ({$createdTotal} penugasan, 3 petugas per shift bergiliran, pergantian hari pukul 08:00 WITA)."
+            );
+        }
+
         $rawPetugas = \App\PetugasLayanan::grup($grup)->aktif()->get();
         if ($rawPetugas->isEmpty()) {
             return $this->backWithError($request, 'Tidak ada petugas aktif pada grup ' . SimpatiRoles::grupLabel($grup) . '. Tambahkan petugas terlebih dahulu.');
@@ -1112,33 +1126,97 @@ class SimpatiJadwalController extends Controller
     {
         $user = $this->authorizeSimpati();
 
-        $bulanInput = $request->query('bulan', now()->format('Y-m'));
-        if (!preg_match('/^\d{4}-\d{2}$/', $bulanInput)) {
-            $bulanInput = now()->format('Y-m');
+        $periode = $request->query('periode', 'bulanan');
+        if (!in_array($periode, ['bulanan', 'tahunan'], true)) {
+            $periode = 'bulanan';
         }
-        [$tahun, $bulan] = array_map('intval', explode('-', $bulanInput));
-        $firstDay = Carbon::create($tahun, $bulan, 1);
 
+        $bulanInput = $request->query('bulan', now('Asia/Makassar')->format('Y-m'));
+        if (!preg_match('/^\d{4}-\d{2}$/', $bulanInput)) {
+            $bulanInput = now('Asia/Makassar')->format('Y-m');
+        }
+        [$tahunBulan, $bulan] = array_map('intval', explode('-', $bulanInput));
+
+        $tahunInput = (int) $request->query('tahun', $tahunBulan);
+        if ($tahunInput < 2020 || $tahunInput > 2035) {
+            $tahunInput = (int) now('Asia/Makassar')->format('Y');
+        }
+        $tahun = ($periode === 'tahunan') ? $tahunInput : $tahunBulan;
+
+        $firstDay = Carbon::create($tahun, $bulan, 1);
         $grupFilter = $request->query('grup', 'semua');
 
-        $query = JadwalLayanan::whereYear('tanggal', $tahun)
-            ->whereMonth('tanggal', $bulan);
+        $built = $this->buildRekapData($periode, $tahun, $bulan, $grupFilter);
 
+        return view('admin.simpati.rekap', [
+            'rekap'            => $built['rekap'],
+            'rekapBulananGrid' => $built['rekapBulananGrid'],
+            'kegiatanRekap'    => $built['kegiatanRekap'],
+            'kpi'              => $built['kpi'],
+            'periode'          => $periode,
+            'bulanInput'       => $bulanInput,
+            'tahunInput'       => $tahun,
+            'periodeLabel'     => $built['periodeLabel'],
+            'bulanLabel'       => $built['periodeLabel'],
+            'grupFilter'       => $grupFilter,
+            'grups'            => SimpatiRoles::GRUPS,
+            'prevBulan'        => $firstDay->copy()->subMonthNoOverflow()->format('Y-m'),
+            'nextBulan'        => $firstDay->copy()->addMonthNoOverflow()->format('Y-m'),
+            'availableYears'   => range((int) date('Y') - 2, (int) date('Y') + 2),
+        ]);
+    }
+
+    /**
+     * Kumpulkan data rekapitulasi terstandar untuk periode Bulanan atau Tahunan
+     * (dipakai oleh tampilan web & Generate/Download Excel untuk Aplikasi Pusat).
+     */
+    protected function buildRekapData(string $periode, int $tahun, int $bulan, string $grupFilter = 'semua'): array
+    {
+        $firstDay = Carbon::create($tahun, $bulan, 1)->locale('id');
+        $periodeLabel = ($periode === 'tahunan')
+            ? "Tahun {$tahun} (Januari – Desember {$tahun})"
+            : $firstDay->translatedFormat('F Y');
+
+        $query = JadwalLayanan::whereYear('tanggal', $tahun);
+        if ($periode === 'bulanan') {
+            $query->whereMonth('tanggal', $bulan);
+        }
         if ($grupFilter !== 'semua' && in_array($grupFilter, array_keys(SimpatiRoles::GRUPS), true)) {
             $query->where('grup', $grupFilter);
         }
 
-        $records = $query->get();
+        $records = $query->orderBy('tanggal', 'asc')->orderBy('sesi', 'asc')->get();
+        $usersById = User::select('id', 'niplama', 'nipbaru', 'nama_lengkap')->get()->keyBy('id');
+        $usersByNip = $usersById->filter(fn($u) => !empty($u->niplama))->keyBy('niplama');
 
-        // Rekap per petugas dengan akumulasi kehadiran bagi petugas pengganti
+        // Rekap per petugas + rincian per bulan (1..12) untuk mode tahunan
         $rekapMap = [];
+        $monthlySummary = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $monthlySummary[$m] = [
+                'bulan_num'  => $m,
+                'bulan_nama' => Carbon::create($tahun, $m, 1)->locale('id')->translatedFormat('F'),
+                'total'      => 0,
+                'hadir'      => 0,
+                'izin'       => 0,
+                'diganti'    => 0,
+                'kegiatan'   => 0,
+                'rapat'      => 0,
+            ];
+        }
 
         foreach ($records as $item) {
+            $mIdx = $item->tanggal ? (int) Carbon::parse($item->tanggal)->format('n') : $bulan;
             $key = ($item->user_id ? ('uid_' . $item->user_id) : ('nama_' . $item->nama)) . '___' . $item->grup;
+            $uObj = ($item->user_id && $usersById->has($item->user_id))
+                ? $usersById->get($item->user_id)
+                : ($item->niplama && $usersByNip->has($item->niplama) ? $usersByNip->get($item->niplama) : null);
+
             if (!isset($rekapMap[$key])) {
                 $rekapMap[$key] = [
                     'nama'         => $item->nama,
-                    'niplama'      => $item->niplama,
+                    'niplama'      => $item->niplama ?: ($uObj->niplama ?? null),
+                    'nipbaru'      => $uObj->nipbaru ?? '-',
                     'user_id'      => $item->user_id,
                     'grup'         => $item->grup,
                     'grup_label'   => SimpatiRoles::grupLabel($item->grup),
@@ -1152,21 +1230,26 @@ class SimpatiJadwalController extends Controller
             }
 
             $rekapMap[$key]['total']++;
+            $monthlySummary[$mIdx]['total']++;
 
-            if ($item->status === 'Hadir') {
+            if (in_array($item->status, ['Hadir', 'Selesai'], true) || !empty($item->absen_masuk_at)) {
                 $rekapMap[$key]['hadir']++;
+                $monthlySummary[$mIdx]['hadir']++;
             } elseif ($item->status === 'Diganti') {
                 $rekapMap[$key]['diganti']++;
                 $rekapMap[$key]['izin']++;
+                $monthlySummary[$mIdx]['diganti']++;
+                $monthlySummary[$mIdx]['izin']++;
 
-                // Jika ada petugas pengganti, kehadiran resmi masuk ke rekap petugas pengganti
                 if (!empty($item->pengganti_nama)) {
                     $pKey = ($item->pengganti_user_id ? ('uid_' . $item->pengganti_user_id) : ('nama_' . $item->pengganti_nama)) . '___' . $item->grup;
                     if (!isset($rekapMap[$pKey])) {
                         $petugasModel = \App\PetugasLayanan::where('nama', $item->pengganti_nama)->first();
+                        $pUser = ($item->pengganti_user_id && $usersById->has($item->pengganti_user_id)) ? $usersById->get($item->pengganti_user_id) : null;
                         $rekapMap[$pKey] = [
                             'nama'         => $item->pengganti_nama,
-                            'niplama'      => $petugasModel ? $petugasModel->niplama : null,
+                            'niplama'      => $petugasModel ? $petugasModel->niplama : ($pUser->niplama ?? null),
+                            'nipbaru'      => $pUser->nipbaru ?? '-',
                             'user_id'      => $item->pengganti_user_id ?: ($petugasModel ? $petugasModel->user_id : null),
                             'grup'         => $item->grup,
                             'grup_label'   => SimpatiRoles::grupLabel($item->grup),
@@ -1182,9 +1265,10 @@ class SimpatiJadwalController extends Controller
                     $rekapMap[$pKey]['hadir']++;
                     $rekapMap[$pKey]['menggantikan']++;
                 }
-            } elseif (in_array($item->status, ['Izin', 'Cuti', 'Sakit', 'Tugas Luar'])) {
+            } elseif (in_array($item->status, ['Izin', 'Cuti', 'Sakit', 'Tugas Luar', 'Berhalangan'], true)) {
                 $rekapMap[$key]['izin']++;
-            } elseif ($item->status === 'Terjadwal') {
+                $monthlySummary[$mIdx]['izin']++;
+            } elseif (in_array($item->status, ['Terjadwal', 'Bertugas'], true)) {
                 $rekapMap[$key]['terjadwal']++;
             }
         }
@@ -1196,15 +1280,288 @@ class SimpatiJadwalController extends Controller
             return $row;
         })->sortBy('nama')->values();
 
-        return view('admin.simpati.rekap', [
-            'rekap'       => $rekapPerPetugas,
-            'bulanInput'  => $bulanInput,
-            'bulanLabel'  => $firstDay->translatedFormat('F Y'),
-            'grupFilter'  => $grupFilter,
-            'grups'       => SimpatiRoles::GRUPS,
-            'prevBulan'   => $firstDay->copy()->subMonthNoOverflow()->format('Y-m'),
-            'nextBulan'   => $firstDay->copy()->addMonthNoOverflow()->format('Y-m'),
-        ]);
+        // Data Kegiatan & Rapat pada periode Bulanan / Tahunan
+        $taskQuery = \App\Task::with('penugasans')->whereYear('start_date', $tahun);
+        if ($periode === 'bulanan') {
+            $taskQuery->whereMonth('start_date', $bulan);
+        }
+        $kegiatanRekap = $taskQuery->orderBy('start_date', 'desc')->get()->map(function ($t) use (&$monthlySummary) {
+            $mIdx = $t->start_date ? (int) Carbon::parse($t->start_date)->format('n') : 1;
+            $isRapat = strtolower((string) ($t->jenis ?? '')) === 'rapat';
+            if (isset($monthlySummary[$mIdx])) {
+                if ($isRapat) {
+                    $monthlySummary[$mIdx]['rapat']++;
+                } else {
+                    $monthlySummary[$mIdx]['kegiatan']++;
+                }
+            }
+            $totalPeserta = $t->penugasans ? $t->penugasans->count() : 0;
+            $pesertaHadir = $t->penugasans
+                ? $t->penugasans->filter(fn($p) => \App\Http\Controllers\LihatKegiatanController::normalizeAttendanceStatus($p->status_kehadiran ?? null) === 'Hadir')->count()
+                : 0;
+            $t->rekap_total_peserta = $totalPeserta;
+            $t->rekap_hadir = $pesertaHadir;
+            return $t;
+        });
+
+        $totalJadwal = $rekapPerPetugas->sum('total');
+        $totalHadir  = $rekapPerPetugas->sum('hadir');
+        $kpi = [
+            'total_petugas'   => $rekapPerPetugas->count(),
+            'total_jadwal'    => $totalJadwal,
+            'total_hadir'     => $totalHadir,
+            'total_izin'      => $rekapPerPetugas->sum('izin'),
+            'persentase'      => $totalJadwal > 0 ? round(($totalHadir / $totalJadwal) * 100, 1) : 0,
+            'total_kegiatan'  => $kegiatanRekap->filter(fn($t) => strtolower((string)($t->jenis ?? '')) !== 'rapat')->count(),
+            'total_rapat'     => $kegiatanRekap->filter(fn($t) => strtolower((string)($t->jenis ?? '')) === 'rapat')->count(),
+        ];
+
+        return [
+            'rekap'            => $rekapPerPetugas,
+            'records'          => $records,
+            'rekapBulananGrid' => array_values($monthlySummary),
+            'kegiatanRekap'    => $kegiatanRekap,
+            'kpi'              => $kpi,
+            'periodeLabel'     => $periodeLabel,
+        ];
+    }
+
+    /**
+     * Generate & Unduh Data Excel Multi-Sheet Terstandar untuk Kebutuhan Aplikasi Pusat BPS
+     * (mendukung periode Bulanan dan Tahunan).
+     */
+    public function exportPusatExcel(Request $request)
+    {
+        $this->authorizeSimpati();
+
+        $periode = $request->query('periode', 'bulanan');
+        if (!in_array($periode, ['bulanan', 'tahunan'], true)) {
+            $periode = 'bulanan';
+        }
+        $bulanInput = $request->query('bulan', now('Asia/Makassar')->format('Y-m'));
+        if (!preg_match('/^\d{4}-\d{2}$/', $bulanInput)) {
+            $bulanInput = now('Asia/Makassar')->format('Y-m');
+        }
+        [$tahunBulan, $bulan] = array_map('intval', explode('-', $bulanInput));
+        $tahunInput = (int) $request->query('tahun', $tahunBulan);
+        $tahun = ($periode === 'tahunan') ? $tahunInput : $tahunBulan;
+        $grupFilter = $request->query('grup', 'semua');
+
+        $built = $this->buildRekapData($periode, $tahun, $bulan, $grupFilter);
+        $kodeSatker = '7400';
+        $namaSatker = 'BPS Provinsi Sulawesi Tenggara';
+        $periodeTag = $periode === 'tahunan' ? (string) $tahun : $bulanInput;
+
+        $sheet1Rows = [];
+        foreach ($built['rekap'] as $idx => $r) {
+            $sheet1Rows[] = [
+                $idx + 1,
+                $kodeSatker,
+                $namaSatker,
+                $built['periodeLabel'],
+                $r['niplama'] ?: '-',
+                $r['nipbaru'] ?: '-',
+                $r['nama'],
+                $r['grup_label'],
+                (int) $r['total'],
+                (int) $r['hadir'],
+                (int) $r['menggantikan'],
+                (int) $r['izin'],
+                (int) $r['diganti'],
+                (int) $r['terjadwal'],
+                $r['persentase'] . '%',
+            ];
+        }
+        $sheet1Headings = [
+            'No', 'Kode Satker', 'Nama Satker', 'Periode', 'NIP Lama', 'NIP Baru (18 Digit)',
+            'Nama Pegawai / Petugas', 'Layanan / Peran', 'Total Jadwal', 'Hadir',
+            'Menggantikan', 'Izin / Cuti / Sakit', 'Diganti', 'Terjadwal', 'Persentase Hadir'
+        ];
+
+        $sheet2Rows = [];
+        foreach ($built['records'] as $idx => $rec) {
+            $sheet2Rows[] = [
+                $idx + 1,
+                $kodeSatker,
+                $rec->tanggal ? Carbon::parse($rec->tanggal)->format('Y-m-d') : '-',
+                SimpatiRoles::grupLabel($rec->grup),
+                $rec->sesi ? ('Sesi ' . $rec->sesi) : 'Harian',
+                $this->formatJam($rec->jam_mulai, $rec->jam_selesai),
+                $rec->niplama ?: '-',
+                $rec->nama,
+                $rec->status ?: '-',
+                $rec->pengganti_nama ?: '-',
+                $rec->keterangan ?: '-',
+            ];
+        }
+        $sheet2Headings = [
+            'No', 'Kode Satker', 'Tanggal', 'Layanan', 'Sesi / Shift', 'Jam Tugas',
+            'NIP Lama', 'Nama Petugas', 'Status', 'Pengganti', 'Keterangan'
+        ];
+
+        $sheet3Rows = [];
+        foreach ($built['kegiatanRekap'] as $idx => $t) {
+            $sheet3Rows[] = [
+                $idx + 1,
+                $kodeSatker,
+                $namaSatker,
+                $t->start_date ? Carbon::parse($t->start_date)->format('Y-m-d') : '-',
+                $t->date_akhir ? Carbon::parse($t->date_akhir)->format('Y-m-d') : ($t->start_date ?: '-'),
+                $t->jenis ?: 'Kegiatan',
+                $t->text ?: '-',
+                $t->tim ?: '-',
+                $t->penanggung_jawab ?: ($t->pemimpin ?: '-'),
+                $t->pemimpin ?: '-',
+                $t->tempat ?: '-',
+                (int) ($t->rekap_total_peserta ?? 0),
+                (int) ($t->rekap_hadir ?? 0),
+                $t->status ?: 'Terjadwal',
+                $t->foto_link ?: ($t->materi_link ?: '-'),
+            ];
+        }
+        $sheet3Headings = [
+            'No', 'Kode Satker', 'Nama Satker', 'Tanggal Mulai', 'Tanggal Selesai',
+            'Jenis', 'Judul Kegiatan / Rapat', 'Tim Kerja', 'Ketua Tim / PJ',
+            'Pemimpin Rapat', 'Lokasi / Ruangan', 'Total Peserta', 'Peserta Hadir',
+            'Status', 'Tautan Dokumentasi'
+        ];
+
+        $makeSheet = function (string $title, array $headings, array $rows) {
+            return new class($title, $headings, $rows) implements FromArray, WithHeadings, \Maatwebsite\Excel\Concerns\WithTitle, \Maatwebsite\Excel\Concerns\ShouldAutoSize {
+                public function __construct(private string $title, private array $headings, private array $rows) {}
+                public function title(): string { return $this->title; }
+                public function headings(): array { return $this->headings; }
+                public function array(): array { return $this->rows; }
+            };
+        };
+
+        $sheets = [
+            $makeSheet('Rekap_Layanan', $sheet1Headings, $sheet1Rows),
+            $makeSheet('Detail_Jadwal_Layanan', $sheet2Headings, $sheet2Rows),
+            $makeSheet('Rekap_Kegiatan_Rapat', $sheet3Headings, $sheet3Rows),
+        ];
+
+        if ($periode === 'tahunan') {
+            $sheet4Rows = [];
+            foreach ($built['rekapBulananGrid'] as $mRow) {
+                $pct = $mRow['total'] > 0 ? round(($mRow['hadir'] / $mRow['total']) * 100, 1) . '%' : '0%';
+                $sheet4Rows[] = [
+                    $mRow['bulan_num'],
+                    $kodeSatker,
+                    $mRow['bulan_nama'] . ' ' . $tahun,
+                    $mRow['total'],
+                    $mRow['hadir'],
+                    $mRow['izin'],
+                    $mRow['diganti'],
+                    $pct,
+                    $mRow['kegiatan'],
+                    $mRow['rapat'],
+                ];
+            }
+            $sheets[] = $makeSheet('Ringkasan_Per_Bulan', [
+                'Bulan Ke', 'Kode Satker', 'Bulan', 'Total Jadwal Layanan', 'Hadir',
+                'Izin / Cuti', 'Diganti', 'Persentase Hadir', 'Jumlah Kegiatan', 'Jumlah Rapat'
+            ], $sheet4Rows);
+        }
+
+        $multiExport = new class($sheets) implements \Maatwebsite\Excel\Concerns\WithMultipleSheets {
+            public function __construct(private array $sheets) {}
+            public function sheets(): array { return $this->sheets; }
+        };
+
+        $filename = "sikeren-data-pusat-{$kodeSatker}-{$periode}-{$periodeTag}.xlsx";
+        return Excel::download($multiExport, $filename, \Maatwebsite\Excel\Excel::XLSX);
+    }
+
+    /**
+     * Halaman QR Code Kehadiran PST (menggunakan kembali QR Code lama dari tabel kode_qr).
+     */
+    public function pstQr(Request $request)
+    {
+        $currentUser = \App\Support\SsoAuth::user();
+        $today = Carbon::today('Asia/Makassar')->toDateString();
+        $todayLabel = Carbon::today('Asia/Makassar')->locale('id')->translatedFormat('l, d F Y');
+
+        if (class_exists(\App\Support\PstRotationHelper::class)) {
+            \App\Support\PstRotationHelper::syncDate($today);
+        }
+
+        $qrRow = null;
+        if (Schema::hasTable('kode_qr')) {
+            $qrRow = \App\kode_qr::whereIn('kode_satker', ['74000', '7400', '92600', '92100'])
+                ->latest('id')
+                ->first() ?: \App\kode_qr::latest('id')->first();
+        }
+
+        if (!$qrRow) {
+            $kodeQrText = 'SIKERENPST' . Carbon::today('Asia/Makassar')->format('Ymd') . '74000';
+            $kodeSatker = '74000';
+            $kodeQrId = null;
+            $qrUpdatedAt = null;
+        } else {
+            $kodeQrText = (string) $qrRow->kode_qr;
+            $kodeSatker = (string) ($qrRow->kode_satker ?: '74000');
+            $kodeQrId = $qrRow->id;
+            $qrUpdatedAt = $qrRow->created_at ? Carbon::parse($qrRow->created_at)->setTimezone('Asia/Makassar')->translatedFormat('d M Y H:i') : null;
+        }
+
+        $qrcodeSvg = \SimpleSoftwareIO\QrCode\Facades\QrCode::size(260)->generate($kodeQrText);
+
+        $pstToday = Schema::hasTable('jadwal_layanans')
+            ? JadwalLayanan::where('grup', 'pst')
+                ->where('tanggal', $today)
+                ->orderBy('sesi', 'asc')
+                ->orderBy('nama', 'asc')
+                ->get()
+            : collect();
+
+        $canCheckinAll = $currentUser && (
+            SimpatiRoles::isSuperAdmin($currentUser)
+            || SimpatiRoles::canManageGrup($currentUser, 'pst')
+        );
+
+        return view('admin.simpati.pst_qr', compact(
+            'qrcodeSvg',
+            'kodeQrText',
+            'kodeSatker',
+            'kodeQrId',
+            'qrUpdatedAt',
+            'pstToday',
+            'todayLabel',
+            'currentUser',
+            'canCheckinAll'
+        ));
+    }
+
+    /**
+     * Catat kehadiran petugas PST melalui QR Code lama SIKEREN.
+     */
+    public function pstQrCheckin(Request $request, $id)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user, 401);
+
+        $jadwal = JadwalLayanan::where('grup', 'pst')->findOrFail($id);
+        $namaAktif = !empty($jadwal->pengganti_nama) ? $jadwal->pengganti_nama : $jadwal->nama;
+        $isAllowed = SimpatiRoles::isSuperAdmin($user)
+            || SimpatiRoles::canManageGrup($user, 'pst')
+            || $user->matchesPersonIdentifier($namaAktif)
+            || (!empty($jadwal->niplama) && $user->niplama === $jadwal->niplama);
+
+        abort_unless($isAllowed, 403, 'Anda tidak memiliki akses untuk mencatat kehadiran petugas ini.');
+
+        $jadwal->status = 'Hadir';
+        if (Schema::hasColumn('jadwal_layanans', 'absen_masuk_at') && empty($jadwal->absen_masuk_at)) {
+            $jadwal->absen_masuk_at = Carbon::now('Asia/Makassar');
+        }
+        $qrCodeUsed = trim((string) $request->input('kode_qr', ''));
+        $ketNote = 'Hadir via QR PST' . ($qrCodeUsed !== '' ? " ({$qrCodeUsed})" : '') . ' pukul ' . Carbon::now('Asia/Makassar')->format('H:i') . ' WITA';
+        $jadwal->keterangan = !empty($jadwal->pengganti_nama)
+            ? ("Digantikan oleh {$jadwal->pengganti_nama} • {$ketNote}")
+            : $ketNote;
+        $jadwal->save();
+
+        return redirect()->back()->with('success', "Kehadiran petugas PST ({$namaAktif}) berhasil dicatat sebagai Hadir!");
     }
 
     /**

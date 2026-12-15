@@ -13,6 +13,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
          detailModalOpen: false,
          selectedBooking: null,
          selectedVenueId: '{{ $selectedRapat->venue_id ?? 1 }}',
+         namaRuanganCustom: '',
          tipePertemuan: '{{ $selectedRapat ? ($selectedRapat->tempat && str_contains(strtolower($selectedRapat->tempat), 'zoom') ? 'hybrid' : 'offline') : 'offline' }}',
          zoomAccount: 'zoom_1',
          namaAcara: '{{ addslashes($selectedRapat->text ?? '') }}',
@@ -86,6 +87,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
          },
 
          getCurrentCapacity() {
+             if (String(this.selectedVenueId) === 'lainnya') return 500;
              let r = this.roomCapacities[this.selectedVenueId] || this.roomCapacities[1];
              let l = r.layouts[this.layoutMeja] || r.layouts['Classroom'];
              if (this.sofaDepan === 'dengan' && l.hasSofaOption && l.denganSofa) {
@@ -100,6 +102,9 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
          },
 
          getCurrentVenueName() {
+             if (String(this.selectedVenueId) === 'lainnya') {
+                 return this.namaRuanganCustom ? this.namaRuanganCustom : 'Ruangan Lainnya (Custom)';
+             }
              let r = this.roomCapacities[this.selectedVenueId] || this.roomCapacities[1];
              return r.name;
          },
@@ -135,6 +140,10 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
               if (venueId) {
                   this.selectedVenueId = venueId;
               }
+              if (String(this.selectedVenueId) === 'lainnya') {
+                  this.capacityInfo = null;
+                  return;
+              }
               let defaultLayout = this.venueDefaults[this.selectedVenueId] || 'Classroom';
               this.layoutMeja = defaultLayout;
               this.sofaDepan = 'tanpa';
@@ -146,8 +155,10 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
               if (venueId) {
                   this.selectedVenueId = venueId;
                   this.tipePertemuan = 'offline';
-                  let defaultLayout = this.venueDefaults[venueId] || 'Classroom';
-                  this.layoutMeja = defaultLayout;
+                  if (String(venueId) !== 'lainnya') {
+                      let defaultLayout = this.venueDefaults[venueId] || 'Classroom';
+                      this.layoutMeja = defaultLayout;
+                  }
                   this.sofaDepan = 'tanpa';
                   this.sofaConfig = 'tanpa_sofa';
               }
@@ -165,7 +176,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
           },
           fetchCapacity() {
               if (this.tipePertemuan !== 'offline' && this.tipePertemuan !== 'hybrid') { this.capacityInfo = null; return; }
-              if (!this.selectedVenueId || !this.layoutMeja) { this.capacityInfo = null; return; }
+              if (!this.selectedVenueId || String(this.selectedVenueId) === 'lainnya' || !this.layoutMeja) { this.capacityInfo = null; return; }
               this.capacityLoading = true;
               fetch('{{ route('booking-ruangan.apiCapacity') }}?venue_id=' + encodeURIComponent(this.selectedVenueId) + '&layout=' + encodeURIComponent(this.layoutMeja) + '&sofa_config=' + encodeURIComponent(this.sofaConfig))
                   .then(r => r.json())
@@ -494,8 +505,19 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                         </a>
                     </div>
 
-                    {{-- Switcher Harian vs Bulanan --}}
-                    <div class="inline-flex items-center bg-gray-100 p-1 rounded-xl">
+                    {{-- Switcher Harian vs Bulanan & Aksi Pendukung --}}
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" @click="openBookingModal('lainnya', null, '09:00')"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition cursor-pointer"
+                            title="Booking Ruangan Custom / Lainnya di luar 3 ruangan utama">
+                            <span>+ Ruangan Lainnya</span>
+                        </button>
+                        <a href="{{ route('booking-ruangan.exportExcel', ['month' => substr($selectedDate, 0, 7)]) }}"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition"
+                            title="Unduh Rekap Booking Ruangan Bulan Ini (Excel)">
+                            <span>&#8681; Excel Bulanan</span>
+                        </a>
+                        <div class="inline-flex items-center bg-gray-100 p-1 rounded-xl">
                         <a href="{{ route('booking-ruangan.index', ['date' => $selectedDate, 'view' => 'daily']) }}"
                             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition {{ $viewMode === 'daily' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600 hover:text-gray-900' }}">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -512,6 +534,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                             </svg>
                             Jadwal Bulanan
                         </a>
+                        </div>
                     </div>
                 </div>
 
@@ -948,6 +971,58 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                         </tbody>
                     </table>
                 </div>
+
+                {{-- Daftar Pemesanan Ruangan Lainnya (Custom) pada Tanggal Terpilih --}}
+                @if(isset($customDailyBookings) && $customDailyBookings->isNotEmpty())
+                <div class="pt-4 border-t border-gray-100 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-extrabold text-amber-800 uppercase tracking-wider flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                            <span>Booking Ruangan Lainnya / Custom ({{ $customDailyBookings->count() }})</span>
+                        </h4>
+                        <button type="button" @click="openBookingModal('lainnya', null, '09:00')" class="text-[11px] font-bold text-amber-700 hover:underline cursor-pointer">
+                            + Tambah Ruangan Lainnya
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                        @foreach($customDailyBookings as $cb)
+                            @php
+                                $cbPayload = [
+                                    'id'               => $cb->id,
+                                    'nama_acara'       => $cb->nama_acara,
+                                    'penyelenggara'    => $cb->penyelenggara,
+                                    'jumlah_peserta'   => $cb->jumlah_peserta,
+                                    'tipe_pertemuan'   => ucfirst($cb->tipe_pertemuan),
+                                    'nama_ruangan'     => $cb->nama_ruangan,
+                                    'booking_date'     => \Carbon\Carbon::parse($cb->booking_date)->translatedFormat('l, d F Y'),
+                                    'start_time'       => substr($cb->start_time, 0, 5),
+                                    'end_time'         => substr($cb->end_time, 0, 5),
+                                    'layout_meja'      => $cb->layout_meja ?: 'Custom',
+                                    'setup_podium'     => $cb->setup_podium_data,
+                                    'special_requests' => $cb->special_requests_data,
+                                    'fasilitas'        => $cb->fasilitas,
+                                    'zoom_account'     => $cb->zoom_account,
+                                    'zoom_link'        => $cb->zoom_link,
+                                    'keterangan'       => $cb->keterangan,
+                                ];
+                            @endphp
+                            <div @click="openDetail({{ json_encode($cbPayload) }})"
+                                 class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 hover:bg-amber-100/70 cursor-pointer transition space-y-1.5">
+                                <div class="flex items-start justify-between gap-2">
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-200/80 text-amber-900">
+                                        &#128205; {{ $cb->nama_ruangan }}
+                                    </span>
+                                    <span class="text-[10px] font-mono font-bold text-amber-800 shrink-0">
+                                        {{ substr($cb->start_time, 0, 5) }} - {{ substr($cb->end_time, 0, 5) }}
+                                    </span>
+                                </div>
+                                <p class="font-bold text-xs text-slate-900 leading-snug">{{ $cb->nama_acara }}</p>
+                                <p class="text-[11px] text-slate-600 truncate">PJ: {{ $cb->penyelenggara }}{{ $cb->jumlah_peserta ? ' • ' . $cb->jumlah_peserta . ' Peserta' : '' }}</p>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+                @endif
             </div>
 
             {{-- 3. TIME SCHEDULE: VIEW BULANAN (MONTHLY AGENDA LIST) --}}
@@ -1345,7 +1420,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                         </label>
                         <span class="text-[10px] text-slate-500 font-semibold">Kapasitas menyesuaikan layout yang dipilih</span>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                         @foreach($venues as $v)
                         <label class="p-3 rounded-xl border cursor-pointer text-xs transition"
                             :class="selectedVenueId == {{ $v->id }} ? 'bg-blue-50 border-blue-500 text-blue-900 shadow-2xs ring-1 ring-blue-500/50' : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-slate-100/70'">
@@ -1378,6 +1453,42 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                             </div>
                         </label>
                         @endforeach
+
+                        {{-- Opsi Ke-4: Ruangan Lainnya (Input Manual / Custom) --}}
+                        <label class="p-3 rounded-xl border cursor-pointer text-xs transition flex flex-col justify-between"
+                            :class="String(selectedVenueId) === 'lainnya' ? 'bg-amber-50 border-amber-500 text-amber-950 shadow-2xs ring-1 ring-amber-500/50' : 'bg-gray-50 border-dashed border-gray-300 text-gray-700 hover:bg-amber-50/40'">
+                            <div class="flex items-start gap-2">
+                                <input type="radio" name="venue_id" value="lainnya" x-model="selectedVenueId" @change="onVenueChange('lainnya')"
+                                    class="text-amber-600 mt-0.5">
+                                <div>
+                                    <span class="font-bold text-xs block leading-tight">Lainnya</span>
+                                    <span class="text-[9.5px] text-amber-700 font-medium block mt-0.5">Masukkan ruangan lain / eksternal</span>
+                                </div>
+                            </div>
+                            <div class="mt-2 pt-1.5 border-t border-amber-200/60 text-[10px] text-amber-800 font-semibold">
+                                Kapasitas Fleksibel
+                            </div>
+                        </label>
+                    </div>
+
+                    {{-- Input Nama Ruangan Custom saat tombol "Lainnya" dipilih --}}
+                    <div x-show="String(selectedVenueId) === 'lainnya'" x-cloak class="mt-2.5 p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2">
+                        <label class="block text-xs font-bold text-amber-900">
+                            Masukkan Nama Ruangan / Lokasi Lainnya <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="text"
+                               name="nama_ruangan_custom"
+                               x-model="namaRuanganCustom"
+                               :required="(tipePertemuan === 'offline' || tipePertemuan === 'hybrid') && String(selectedVenueId) === 'lainnya'"
+                               placeholder="Contoh: Ruang Kepala BPS, Ruang Rapat Bagian Umum Lt. 2, Ruang IPDS, Hotel Claro..."
+                               class="w-full px-3.5 py-2 text-xs rounded-xl border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600 font-semibold text-gray-800">
+                        <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span class="text-[10px] text-amber-800 font-semibold">Saran cepat:</span>
+                            <button type="button" @click="namaRuanganCustom = 'Ruang Kepala BPS'" class="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer">Ruang Kepala BPS</button>
+                            <button type="button" @click="namaRuanganCustom = 'Ruang Rapat Bagian Umum Lt. 2'" class="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer">Ruang Bagian Umum Lt. 2</button>
+                            <button type="button" @click="namaRuanganCustom = 'Ruang IPDS'" class="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer">Ruang IPDS</button>
+                            <button type="button" @click="namaRuanganCustom = 'Ruang Rapat Statistik Sosial'" class="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer">Ruang Statistik Sosial</button>
+                        </div>
                     </div>
                 </div>
 

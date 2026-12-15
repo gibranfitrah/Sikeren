@@ -883,9 +883,27 @@ class PstRotationHelper
     }
 
     /**
-     * Rotasi harian 2 Shift Satpam (12 Jam):
-     * - Shift 1 (08:00 - 20:00 WITA): 2 personil
-     * - Shift 2 (20:00 - 08:00 WITA): 2 personil
+     * Penentuan tanggal operasional jadwal Satpam berdasarkan batas waktu pukul 08:00 WITA.
+     * Sebelum pukul 08:00 WITA, petugas yang sedang bertugas adalah Shift 2 (20:00–08:00)
+     * milik hari sebelumnya; mulai pukul 08:00 WITA hari penugasan berganti ke hari ini.
+     */
+    public static function getSatpamOperationalDate(?Carbon $now = null): Carbon
+    {
+        $dt = ($now ? $now->copy() : Carbon::now('Asia/Makassar'))->setTimezone('Asia/Makassar');
+        if ((int) $dt->format('H') < 8) {
+            return $dt->subDay()->startOfDay();
+        }
+        return $dt->startOfDay();
+    }
+
+    /**
+     * Rotasi harian 2 Shift Satpam (12 Jam) secara bergiliran:
+     * - Shift 1 (08:00 - 20:00 WITA): 3 personil
+     * - Shift 2 (20:00 - 08:00 WITA): 3 personil
+     * - Libur / Istirahat bergiliran: 1 personil (dari 7 petugas)
+     *
+     * Pergeseran mundur 1 posisi tiap hari menjamin tidak ada personil yang
+     * kena Shift 2 malam langsung bersambung Shift 1 pagi (0 double shift).
      */
     public static function getSatpamShiftRosterForDate(Carbon $date): array
     {
@@ -902,7 +920,7 @@ class PstRotationHelper
                 ];
             }
         }
-        if (count($pool) < 4) {
+        if (count($pool) < 6) {
             $pool = array_map(fn($s) => (object)[
                 'id'      => null,
                 'user_id' => null,
@@ -913,25 +931,102 @@ class PstRotationHelper
         }
 
         $total = count($pool);
-        $epoch = Carbon::create(2026, 1, 1)->startOfDay();
-        $dayOffset = max(0, $epoch->diffInDays($date->copy()->startOfDay()));
+        $epoch = Carbon::create(2026, 1, 1, 0, 0, 0, 'Asia/Makassar')->startOfDay();
+        $targetDay = $date->copy()->setTimezone('Asia/Makassar')->startOfDay();
+        $dayOffset = (int) $epoch->diffInDays($targetDay, false);
 
-        // Setiap hari bergeser 2 posisi sehingga jadwal satpam bergilir merata
-        $base = ($dayOffset * 2) % $total;
+        // Pergeseran mundur 1 posisi/hari (anti double-shift, adil merata untuk 7 personil)
+        $mod = (($dayOffset % $total) + $total) % $total;
+        $base = ($total - $mod) % $total;
+
         $shift1 = [
             $pool[$base % $total],
             $pool[($base + 1) % $total],
+            $pool[($base + 2) % $total],
         ];
         $shift2 = [
-            $pool[($base + 2) % $total],
             $pool[($base + 3) % $total],
+            $pool[($base + 4) % $total],
+            $pool[($base + 5) % $total],
         ];
+        $off = [];
+        for ($i = 6; $i < $total; $i++) {
+            $off[] = $pool[($base + $i) % $total];
+        }
 
         return [
             'shift_1' => $shift1,
             'shift_2' => $shift2,
+            'off'     => $off,
             'pool'    => $pool,
         ];
+    }
+
+    /**
+     * Sinkronisasi jadwal Satpam untuk 1 tanggal operasional:
+     * 3 petugas Shift 1 (08:00-20:00 WITA) + 3 petugas Shift 2 (20:00-08:00 WITA).
+     */
+    public static function syncSatpamDate(string $dateStr, bool $forceResetSistem = false): int
+    {
+        if (!Schema::hasTable('jadwal_layanans')) {
+            return 0;
+        }
+        self::ensureDatabaseSeeded();
+
+        $dateCarbon = Carbon::parse($dateStr, 'Asia/Makassar')->startOfDay();
+        $existing = JadwalLayanan::where('tanggal', $dateStr)->where('grup', 'satpam')->get();
+        $officialNames = array_map(fn($x) => strtolower($x['nama']), self::OFFICIAL_SATPAM);
+
+        $needsSync = $forceResetSistem
+            || ($existing->where('sesi', 1)->count() < 3)
+            || ($existing->where('sesi', 2)->count() < 3)
+            || $existing->contains(fn($r) => $r->sumber === 'sistem' && !in_array(strtolower(trim((string)$r->nama)), $officialNames, true));
+
+        if (!$needsSync) {
+            return 0;
+        }
+
+        // Hapus baris sistem yang belum diabsen/diubah manual agar sinkron 3 petugas per shift
+        JadwalLayanan::where('tanggal', $dateStr)
+            ->where('grup', 'satpam')
+            ->where('sumber', 'sistem')
+            ->whereIn('status', ['Bertugas', 'Terjadwal'])
+            ->whereNull('absen_masuk_at')
+            ->delete();
+
+        $roster = self::getSatpamShiftRosterForDate($dateCarbon);
+        $existingNow = JadwalLayanan::where('tanggal', $dateStr)->where('grup', 'satpam')->get();
+        $createdCount = 0;
+
+        $shiftConfigs = [
+            1 => ['list' => $roster['shift_1'], 'mulai' => '08:00:00', 'selesai' => '20:00:00', 'ket' => 'Shift 1 (08:00 - 20:00 WITA)'],
+            2 => ['list' => $roster['shift_2'], 'mulai' => '20:00:00', 'selesai' => '08:00:00', 'ket' => 'Shift 2 (20:00 - 08:00 WITA)'],
+        ];
+
+        foreach ($shiftConfigs as $shiftNum => $sData) {
+            foreach ($sData['list'] as $sOff) {
+                $alreadyInShift = $existingNow->where('sesi', $shiftNum)->contains(fn($r) => strcasecmp(trim((string)$r->nama), trim((string)$sOff->nama)) === 0);
+                if (!$alreadyInShift && $existingNow->where('sesi', $shiftNum)->count() < 3) {
+                    $created = JadwalLayanan::create([
+                        'grup'        => 'satpam',
+                        'tanggal'     => $dateStr,
+                        'sesi'        => $shiftNum,
+                        'jam_mulai'   => $sData['mulai'],
+                        'jam_selesai' => $sData['selesai'],
+                        'user_id'     => $sOff->user_id ?? null,
+                        'niplama'     => $sOff->niplama ?? null,
+                        'nama'        => $sOff->nama,
+                        'status'      => 'Bertugas',
+                        'sumber'      => 'sistem',
+                        'keterangan'  => $sData['ket'],
+                    ]);
+                    $existingNow->push($created);
+                    $createdCount++;
+                }
+            }
+        }
+
+        return $createdCount;
     }
 
     /**

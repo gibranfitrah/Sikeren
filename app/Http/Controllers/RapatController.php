@@ -440,6 +440,10 @@ class RapatController extends Controller
         }
 
         $msg = 'Agenda rapat berhasil dihapus!' . ($notified > 0 ? " Notifikasi penghapusan telah dikirim ke {$notified} orang." : '');
+        $prev = (string) url()->previous();
+        if (str_contains($prev, '/daftarkegiatan/') || str_contains($prev, '/detail_kegiatan/') || str_contains($prev, '/lihatkegiatan/')) {
+            return redirect()->route('rapat')->with('success', $msg);
+        }
         return redirect()->back()->with('success', $msg);
     }
 }

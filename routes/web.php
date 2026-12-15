@@ -45,6 +45,8 @@ Route::get('/absen-kantor', [PresensiController::class, 'showForm'])->name('abse
 Route::get('/check-new-qr', [PresensiController::class, 'checkForNewQRCode'])->name('qr.check');
 
 Route::get('/', [LoginController::class, 'login']);
+Route::get('/publik', [\App\Http\Controllers\PublicInfoController::class, 'index'])->name('publik.index');
+Route::get('/info-publik', [\App\Http\Controllers\PublicInfoController::class, 'index'])->name('publik.info');
 Route::get('/login', [LoginController::class, 'login'])->name('login');
 Route::match(['get', 'post'], '/actionlogin', [LoginController::class, 'actionlogin'])->name('/actionlogin')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
 
@@ -160,6 +162,7 @@ Route::get('/api/time-schedule/events', [TimeScheduleController::class, 'events'
 
 // Booking & Jadwal Ruangan Rapat
 Route::get('/booking-ruangan', [BookingRuanganController::class, 'index'])->name('booking-ruangan.index');
+Route::get('/booking-ruangan/export-excel', [BookingRuanganController::class, 'exportExcel'])->name('booking-ruangan.exportExcel');
 Route::post('/booking-ruangan', [BookingRuanganController::class, 'store'])->name('booking-ruangan.store');
 Route::match(['DELETE', 'POST'], '/booking-ruangan/{id}', [BookingRuanganController::class, 'destroy'])->name('booking-ruangan.destroy');
 Route::post('/booking-ruangan/{id}/delete', [BookingRuanganController::class, 'destroy'])->name('booking-ruangan.destroy.post');
@@ -190,6 +193,9 @@ Route::get('/pemeliharaan_bmn', [BMNController::class, 'index_pemeliharaan']);
 Route::get('/employee/pdf_kegiatan/{id}', [KegiatanController::class, 'createPDF']);
 Route::get('/kegiatan/{id}/download-word', [KegiatanController::class, 'downloadWord'])->name('kegiatan.downloadWord');
 Route::get('/rapat/{id}/download-word', [KegiatanController::class, 'downloadWord'])->name('rapat.downloadWord');
+Route::get('/rapat/{id}/daftar-hadir/pdf', [LihatKegiatanController::class, 'downloadDaftarHadirPdf'])->name('rapat.daftarHadir.pdf');
+Route::get('/rapat/{id}/daftar-hadir/excel', [LihatKegiatanController::class, 'downloadDaftarHadirExcel'])->name('rapat.daftarHadir.excel');
+Route::post('/rapat/{id}/peserta/status', [LihatKegiatanController::class, 'updateStatusPeserta'])->name('rapat.peserta.status');
 Route::get('/agenda/download-word', [KegiatanController::class, 'downloadAgendaWord'])->name('agenda.downloadWord');
 
 
@@ -266,6 +272,9 @@ Route::post('/kegiatan/{id}/status', [\App\Http\Controllers\KegiatanController::
     Route::get('/admin/simpati/jadwal', [\App\Http\Controllers\SimpatiJadwalController::class, 'index'])->name('simpati.jadwal.index');
     Route::get('/admin/simpati/jadwal/template', [\App\Http\Controllers\SimpatiJadwalController::class, 'template'])->name('simpati.jadwal.template');
     Route::get('/admin/simpati/jadwal/rekap', [\App\Http\Controllers\SimpatiJadwalController::class, 'rekap'])->name('simpati.jadwal.rekap');
+    Route::get('/admin/simpati/rekap/export-pusat', [\App\Http\Controllers\SimpatiJadwalController::class, 'exportPusatExcel'])->name('simpati.rekap.export_pusat');
+    Route::get('/admin/simpati/pst-qr', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQr'])->name('simpati.pst.qr');
+    Route::post('/admin/simpati/pst-qr/{id}/checkin', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQrCheckin'])->name('simpati.pst.qr.checkin');
     Route::post('/admin/simpati/jadwal/generate-otomatis', [\App\Http\Controllers\SimpatiJadwalController::class, 'generateOtomatis'])->name('simpati.jadwal.generate_otomatis');
     Route::post('/admin/simpati/jadwal/reset-bulan', [\App\Http\Controllers\SimpatiJadwalController::class, 'resetBulan'])->name('simpati.jadwal.reset_bulan');
     Route::post('/admin/simpati/jadwal', [\App\Http\Controllers\SimpatiJadwalController::class, 'store'])->name('simpati.jadwal.store');
