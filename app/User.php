@@ -695,10 +695,60 @@ class User extends Authenticatable
         return false;
     }
 
+    /**
+     * Cek apakah user termasuk role pemantau penuh seluruh kegiatan & rapat BPS:
+     * Super Admin / Admin, Kepala BPS, Pegawai Ahli Madya, atau Sekretaris Pimpinan.
+     */
+    public function canMonitorAllTasks(): bool
+    {
+        if (class_exists(\App\Support\SimpatiRoles::class)) {
+            $testRole = \App\Support\SimpatiRoles::activeTestRole($this);
+            if ($testRole !== null) {
+                return in_array($testRole, ['super_admin', 'kepala_bps', 'madya', 'sekretaris'], true);
+            }
+        }
+
+        if ($this->isAdmin() || (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::isSuperAdmin($this))) {
+            return true;
+        }
+        if ($this->isKepalaBps() || $this->isPegawaiMadya()) {
+            return true;
+        }
+        if (class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::isSekretaris($this)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Cek apakah user berhak mengubah / menghapus kegiatan atau rapat ini:
+     * Role pemantau penuh (Super Admin / Kepala BPS / Madya / Sekretaris), PJ / Pemimpin, atau pembuat agenda.
+     */
+    public function canManageTask($task): bool
+    {
+        if (!$task) {
+            return false;
+        }
+        if ($this->canMonitorAllTasks() || $this->canApproveTask($task)) {
+            return true;
+        }
+        if (!empty($task->id_user) && (int) $task->id_user === (int) $this->id) {
+            return true;
+        }
+        if (!empty($task->created_by) && (int) $task->created_by === (int) $this->id) {
+            return true;
+        }
+        if (!empty($task->dibuat_oleh) && $this->matchesPersonIdentifier((string) $task->dibuat_oleh)) {
+            return true;
+        }
+        return false;
+    }
+
     public function canAccessDetailKegiatan($task = null)
     {
-        // 1. Super Administrator memiliki akses penuh ke seluruh kegiatan & rapat
-        if ($this->isAdmin() || \App\Support\SimpatiRoles::isSuperAdmin($this)) {
+        // 1. Role Pemantau Penuh (Super Admin, Kepala BPS, Pegawai Madya, Sekretaris Pimpinan)
+        if ($this->canMonitorAllTasks()) {
             return true;
         }
 
@@ -706,172 +756,151 @@ class User extends Authenticatable
             return false;
         }
 
-        $nama      = strtolower(trim($this->nama_lengkap ?? ''));
-        $cleanName = trim(explode(',', $this->nama_lengkap ?? '')[0]);
+        $nama           = strtolower(trim($this->nama_lengkap ?? ''));
+        $cleanName      = trim(explode(',', $this->nama_lengkap ?? '')[0]);
         $cleanNameLower = strtolower($cleanName);
-        $username  = strtolower(trim($this->username ?? ''));
-        $nip       = trim($this->niplama ?? '');
-        $nipbaru   = trim($this->nipbaru ?? '');
+        $username       = strtolower(trim($this->username ?? ''));
+        $nip            = trim((string) ($this->niplama ?? ''));
+        $nipbaru        = trim((string) ($this->nipbaru ?? ''));
 
-        // 1.B. Khusus Kegiatan PST (Pelayanan Statistik Terpadu):
-        // Setiap Petugas PST berhak login dan mengakses detail kegiatan PST
-        $isPst = ($task->jenis_kegiatan === 'Pelayanan Statistik Terpadu (PST)' || 
-                  stripos($task->text ?? '', 'PST') !== false || 
-                  stripos($task->agenda ?? '', 'PST') !== false);
-
-        if ($isPst) {
-            // A. Cek apakah user adalah salah satu petugas di sesi PST ini (di tabel penugasans)
-            $isPetugasThisTask = \DB::table('penugasans')
-                ->where('id_kegiatan', $task->id)
-                ->where(function ($q) use ($nip, $nipbaru, $cleanName, $nama) {
-                    if (!empty($nip) && $nip !== '-') $q->where('niplama', $nip);
-                    if (!empty($nipbaru) && $nipbaru !== '-') $q->orWhere('niplama', $nipbaru);
-                    if (!empty($cleanName)) $q->orWhere('peserta', 'LIKE', '%' . $cleanName . '%');
-                    if (!empty($nama)) $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
-                })
-                ->exists();
-
-            if ($isPetugasThisTask) {
-                return true;
-            }
-
-            // B. Cek apakah nama/NIP user ada di penanggung_jawab atau agenda task
-            if (!empty($task->penanggung_jawab)) {
-                $pjLower = strtolower($task->penanggung_jawab);
-                if ((!empty($cleanNameLower) && str_contains($pjLower, $cleanNameLower)) ||
-                    (!empty($nip) && $nip !== '-' && str_contains($pjLower, $nip))) {
-                    return true;
-                }
-            }
-
-            if (!empty($task->agenda)) {
-                $agendaLower = strtolower($task->agenda);
-                if (!empty($cleanNameLower) && str_contains($agendaLower, $cleanNameLower)) {
-                    return true;
-                }
-            }
-
-            // C. Petugas PST BPS (terdaftar di penugasan sesi PST manapun) atau Ketua Tim / PJ berhak melihat jadwal & detail PST
-            if ($this->isPetugasPst() || $this->isKetuaTimOrPj()) {
-                return true;
-            }
+        // 1.A. Pembuat kegiatan / rapat
+        if (!empty($task->id_user) && (int) $task->id_user === (int) $this->id) {
+            return true;
+        }
+        if (!empty($task->created_by) && (int) $task->created_by === (int) $this->id) {
+            return true;
+        }
+        if (!empty($task->dibuat_oleh) && $this->matchesPersonIdentifier((string) $task->dibuat_oleh)) {
+            return true;
         }
 
-        // Cek penugasan di Sub Kegiatan untuk kegiatan ini
-        $isSubMember = \DB::table('sub_kegiatans')
-            ->where('task_id', $task->id)
-            ->where(function ($q) use ($nama, $cleanName, $nip, $username) {
-                if (!empty($nama)) {
-                    $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
-                }
-                if (!empty($cleanName)) {
-                    $q->orWhere('pj', 'LIKE', '%' . $cleanName . '%')->orWhere('anggota', 'LIKE', '%' . $cleanName . '%');
-                }
-                if (!empty($nip) && $nip !== '-') {
-                    $q->orWhere('pj', 'LIKE', '%' . $nip . '%')->orWhere('anggota', 'LIKE', '%' . $nip . '%');
-                }
-                if (!empty($username)) {
-                    $q->orWhere('pj', 'LIKE', '%' . $username . '%')->orWhere('anggota', 'LIKE', '%' . $username . '%');
-                }
-            })->exists();
-
-        if ($isSubMember) {
+        // 1.B. Khusus Kegiatan PST: Admin PST tetap berhak mengakses detail kegiatan PST
+        $isPst = (($task->jenis_kegiatan ?? '') === 'Pelayanan Statistik Terpadu (PST)' ||
+                  stripos((string) ($task->text ?? ''), 'PST') !== false ||
+                  stripos((string) ($task->agenda ?? ''), 'PST') !== false);
+        if ($isPst && class_exists(\App\Support\SimpatiRoles::class) && \App\Support\SimpatiRoles::canManageGrup($this, 'pst')) {
             return true;
         }
 
         // 2. Cek apakah user secara spesifik DITUNJUK pada kegiatan / rapat ini:
-        // A. Ditunjuk sebagai Penanggung Jawab (PJ)
-        $pj = strtolower(trim($task->penanggung_jawab ?? ''));
-        if (!empty($pj)) {
-            if (
-                (!empty($nama) && (str_contains($pj, $nama) || str_contains($nama, $pj))) ||
-                (!empty($cleanNameLower) && str_contains($pj, $cleanNameLower)) ||
-                (!empty($username) && str_contains($pj, $username)) ||
-                (!empty($nip) && $nip !== '-' && str_contains($pj, $nip)) ||
-                (!empty($nipbaru) && $nipbaru !== '-' && str_contains($pj, $nipbaru))
-            ) {
-                return true;
-            }
-        }
-
-        // Cek juga di agenda_ketua_tim jika ada
-        $isPjAgenda = \DB::table('agenda_ketua_tim')
-            ->where('id', $task->id)
-            ->where(function ($q) use ($nama, $nip, $nipbaru, $username) {
-                if (!empty($nama)) $q->where('pj', 'LIKE', '%' . $nama . '%');
-                if (!empty($nip) && $nip !== '-') $q->orWhere('pj', 'LIKE', '%' . $nip . '%');
-                if (!empty($nipbaru) && $nipbaru !== '-') $q->orWhere('pj', 'LIKE', '%' . $nipbaru . '%');
-                if (!empty($username)) $q->orWhere('pj', 'LIKE', '%' . $username . '%');
-            })
-            ->exists();
-        if ($isPjAgenda) {
+        // A. Penanggung Jawab (PJ), Pemimpin Rapat, Notulis, atau Tim Dokumentasi
+        if (
+            $this->matchesPersonIdentifier($task->penanggung_jawab ?? null) ||
+            $this->matchesPersonIdentifier($task->pemimpin ?? null) ||
+            $this->matchesPersonIdentifier($task->notulis ?? null) ||
+            $this->matchesPersonIdentifier($task->tim_dokumentasi ?? null)
+        ) {
             return true;
         }
 
-        // B. Ditunjuk sebagai Pemimpin Rapat
-        $pemimpin = strtolower(trim($task->pemimpin ?? ''));
-        if (!empty($pemimpin)) {
-            if (
-                (!empty($nama) && (str_contains($pemimpin, $nama) || str_contains($nama, $pemimpin))) ||
-                (!empty($username) && str_contains($pemimpin, $username)) ||
-                (!empty($nip) && $nip !== '-' && str_contains($pemimpin, $nip)) ||
-                (!empty($nipbaru) && $nipbaru !== '-' && str_contains($pemimpin, $nipbaru))
-            ) {
+        // Helper pencocokan fleksibel untuk field daftar multi-nama (notulis/dokumentasi/anggota sub)
+        $matchesListField = function ($rawValue) use ($nama, $cleanNameLower, $username, $nip, $nipbaru): bool {
+            if (empty($rawValue)) {
+                return false;
+            }
+            $str = is_array($rawValue) ? json_encode($rawValue) : (string) $rawValue;
+            $low = strtolower(trim($str));
+            if ($low === '') {
+                return false;
+            }
+            if ($nip !== '' && $nip !== '-' && str_contains($low, strtolower($nip))) {
                 return true;
             }
-        }
-
-        // C. Ditunjuk sebagai Notulis
-        $notulis = strtolower(trim($task->notulis ?? ''));
-        if (!empty($notulis)) {
-            if (
-                (!empty($nama) && (str_contains($notulis, $nama) || str_contains($nama, $notulis))) ||
-                (!empty($username) && str_contains($notulis, $username)) ||
-                (!empty($nip) && $nip !== '-' && str_contains($notulis, $nip)) ||
-                (!empty($nipbaru) && $nipbaru !== '-' && str_contains($notulis, $nipbaru))
-            ) {
+            if ($nipbaru !== '' && $nipbaru !== '-' && str_contains($low, strtolower($nipbaru))) {
                 return true;
             }
-        }
-
-        // D. Ditunjuk sebagai Tim Dokumentasi
-        $timDok = strtolower(trim($task->tim_dokumentasi ?? ''));
-        if (!empty($timDok)) {
-            if (
-                (!empty($nama) && (str_contains($timDok, $nama) || str_contains($nama, $timDok))) ||
-                (!empty($username) && str_contains($timDok, $username)) ||
-                (!empty($nip) && $nip !== '-' && str_contains($timDok, $nip)) ||
-                (!empty($nipbaru) && $nipbaru !== '-' && str_contains($timDok, $nipbaru))
-            ) {
+            if ($username !== '' && strlen($username) >= 3 && preg_match('/(?:^|[^a-z0-9._-])' . preg_quote($username, '/') . '(?:$|[^a-z0-9._-])/i', $low)) {
                 return true;
             }
-        }
+            if ($nama !== '' && strlen($nama) >= 5 && str_contains($low, $nama)) {
+                return true;
+            }
+            if ($cleanNameLower !== '' && strlen($cleanNameLower) >= 5 && str_contains($low, $cleanNameLower)) {
+                return true;
+            }
+            return false;
+        };
 
-        // E. Ditunjuk sebagai Peserta / Anggota (di tabel penugasans)
-        $isPesertaPenugasan = \DB::table('penugasans')
-            ->where('id_kegiatan', $task->id)
-            ->where(function ($q) use ($nip, $nipbaru, $nama, $cleanName) {
-                if (!empty($nip) && $nip !== '-') {
-                    $q->where('niplama', $nip);
-                }
-                if (!empty($nipbaru) && $nipbaru !== '-') {
-                    $q->orWhere('niplama', $nipbaru);
-                }
-                if (!empty($nama)) {
-                    $q->orWhere('peserta', $this->nama_lengkap);
-                    $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
-                }
-                if (!empty($cleanName)) {
-                    $q->orWhere('peserta', 'LIKE', '%' . $cleanName . '%');
-                }
-            })
-            ->exists();
-        if ($isPesertaPenugasan) {
+        if (
+            $matchesListField($task->notulis ?? null) ||
+            $matchesListField($task->tim_dokumentasi ?? null)
+        ) {
             return true;
         }
 
-        // F. Ditunjuk di field owners (JSON / CSV / Array / Single Value)
-        $rawOwners = $task->owners;
+        // B. Cek penugasan di Sub Kegiatan (pakai relasi eager-loaded bila tersedia agar cepat)
+        if (method_exists($task, 'relationLoaded') && $task->relationLoaded('subKegiatans')) {
+            foreach ($task->subKegiatans as $sk) {
+                if (
+                    $this->matchesPersonIdentifier($sk->pj ?? null) ||
+                    $matchesListField($sk->pj ?? null) ||
+                    $matchesListField($sk->anggota ?? null)
+                ) {
+                    return true;
+                }
+            }
+        } elseif (!empty($task->id)) {
+            $isSubMember = \DB::table('sub_kegiatans')
+                ->where('task_id', $task->id)
+                ->where(function ($q) use ($nama, $cleanName, $nip, $nipbaru, $username) {
+                    if ($nama !== '') {
+                        $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
+                    }
+                    if ($cleanName !== '') {
+                        $q->orWhere('pj', 'LIKE', '%' . $cleanName . '%')->orWhere('anggota', 'LIKE', '%' . $cleanName . '%');
+                    }
+                    if ($nip !== '' && $nip !== '-') {
+                        $q->orWhere('pj', 'LIKE', '%' . $nip . '%')->orWhere('anggota', 'LIKE', '%' . $nip . '%');
+                    }
+                    if ($nipbaru !== '' && $nipbaru !== '-') {
+                        $q->orWhere('pj', 'LIKE', '%' . $nipbaru . '%')->orWhere('anggota', 'LIKE', '%' . $nipbaru . '%');
+                    }
+                    if ($username !== '') {
+                        $q->orWhere('pj', 'LIKE', '%' . $username . '%')->orWhere('anggota', 'LIKE', '%' . $username . '%');
+                    }
+                })->exists();
+
+            if ($isSubMember) {
+                return true;
+            }
+        }
+
+        // C. Cek Peserta / Anggota di tabel penugasans (pakai relasi eager-loaded bila tersedia)
+        if (method_exists($task, 'relationLoaded') && $task->relationLoaded('penugasans')) {
+            foreach ($task->penugasans as $pen) {
+                if (
+                    $this->matchesPersonIdentifier($pen->niplama ?? null) ||
+                    $this->matchesPersonIdentifier($pen->peserta ?? null)
+                ) {
+                    return true;
+                }
+            }
+        } elseif (!empty($task->id)) {
+            $isPesertaPenugasan = \DB::table('penugasans')
+                ->where('id_kegiatan', $task->id)
+                ->where(function ($q) use ($nip, $nipbaru, $nama, $cleanName) {
+                    if ($nip !== '' && $nip !== '-') {
+                        $q->where('niplama', $nip);
+                    }
+                    if ($nipbaru !== '' && $nipbaru !== '-') {
+                        $q->orWhere('niplama', $nipbaru);
+                    }
+                    if ($nama !== '') {
+                        $q->orWhere('peserta', $this->nama_lengkap);
+                        $q->orWhere('peserta', 'LIKE', '%' . $nama . '%');
+                    }
+                    if ($cleanName !== '') {
+                        $q->orWhere('peserta', 'LIKE', '%' . $cleanName . '%');
+                    }
+                })
+                ->exists();
+            if ($isPesertaPenugasan) {
+                return true;
+            }
+        }
+
+        // D. Ditunjuk di field owners (JSON / CSV / Array / Single Value)
+        $rawOwners = $task->owners ?? null;
         if (!empty($rawOwners)) {
             $ownersList = [];
             if (is_array($rawOwners)) {
@@ -889,18 +918,11 @@ class User extends Authenticatable
 
             if (is_array($ownersList)) {
                 foreach ($ownersList as $owner) {
-                    if (is_array($owner) || is_object($owner)) {
-                        $ownerStr = json_encode($owner);
-                    } else {
-                        $ownerStr = (string) $owner;
-                    }
+                    $ownerStr = (is_array($owner) || is_object($owner)) ? (string) json_encode($owner) : (string) $owner;
                     $ownClean = strtolower(trim($ownerStr));
                     if (
-                        (!empty($nip) && $ownClean === strtolower($nip)) ||
-                        (!empty($nipbaru) && $ownClean === strtolower($nipbaru)) ||
-                        (!empty($nama) && (str_contains($ownClean, $nama) || str_contains($nama, $ownClean))) ||
-                        (!empty($username) && $ownClean === $username) ||
-                        (!empty($this->id) && $ownClean === (string)$this->id)
+                        $this->matchesPersonIdentifier($ownerStr) ||
+                        (!empty($this->id) && $ownClean === (string) $this->id)
                     ) {
                         return true;
                     }
@@ -908,31 +930,7 @@ class User extends Authenticatable
             }
         }
 
-        // 3. Jika kegiatan/rapat ini adalah kegiatan dari TIM KERJA user sendiri (bukan tim lain):
-        if (!empty($task->tim) && $task->tim !== 'Umum') {
-            $userTims = \DB::table('groups')
-                ->where(function ($q) use ($nip, $nipbaru) {
-                    if (!empty($nip) && $nip !== '-') {
-                        $q->where('niplama', $nip);
-                    }
-                    if (!empty($nipbaru) && $nipbaru !== '-') {
-                        $q->orWhere('niplama', $nipbaru);
-                    }
-                })
-                ->pluck('grup')
-                ->filter()
-                ->map(fn($t) => strtolower(trim($t)))
-                ->toArray();
-
-            $taskTimLower = strtolower(trim($task->tim));
-            foreach ($userTims as $userTim) {
-                if (!empty($userTim) && (str_contains($taskTimLower, $userTim) || str_contains($userTim, $taskTimLower))) {
-                    return true;
-                }
-            }
-        }
-
-        // Jika dari tim lain dan TIDAK DITUNJUK, maka akses ditolak
+        // Ketat: pegawai biasa yang TIDAK ditugaskan pada kegiatan/rapat ini (meski satu tim kerja) tidak dapat mengaksesnya
         return false;
     }
 

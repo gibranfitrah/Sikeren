@@ -37,7 +37,10 @@ class AgendaPjController extends Controller
 
         $defaultScope = $isLeaderOrSuper ? 'semua_pj' : 'milik_saya';
         $scope  = $request->query('scope', $defaultScope);
-        if (!in_array($scope, ['milik_saya', 'semua_pj'], true)) {
+        if (!$isLeaderOrSuper) {
+            // Pegawai biasa / PJ non-pemantau HANYA boleh melihat agenda & rapat yang menjadi tanggung jawab / miliknya sendiri
+            $scope = 'milik_saya';
+        } elseif (!in_array($scope, ['milik_saya', 'semua_pj'], true)) {
             $scope = $defaultScope;
         }
 
@@ -104,10 +107,11 @@ class AgendaPjController extends Controller
         };
 
         $myPjTasks = $rawTasks->filter($isOwnedOrLedByUser)->values();
-        $baseList  = ($scope === 'milik_saya') ? $myPjTasks : $rawTasks;
+        $baseList  = ($scope === 'milik_saya' || !$isLeaderOrSuper) ? $myPjTasks : $rawTasks;
 
-        // Kumpulkan daftar unik nama Ketua Tim / PJ untuk dropdown filter
-        $pjOptions = $rawTasks
+        // Kumpulkan daftar unik nama Ketua Tim / PJ untuk dropdown filter (dibatasi ke data yang boleh dilihat user)
+        $pjSource  = $isLeaderOrSuper ? $rawTasks : $myPjTasks;
+        $pjOptions = $pjSource
             ->map(fn ($t) => trim((string) ($t->penanggung_jawab ?: ($t->pemimpin ?: ''))))
             ->filter(fn ($v) => $v !== '' && strtolower($v) !== 'administrator')
             ->unique()

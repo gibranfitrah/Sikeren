@@ -253,15 +253,16 @@ class TimeScheduleController extends Controller
     {
         $user = \App\Support\SsoAuth::user();
         $isSuperAdmin = $this->isSuperAdminUser($user);
-        $canViewPimpinan = $isSuperAdmin || $this->canInputJadwalPimpinan($user);
+        $canMonitorAll = $user && method_exists($user, 'canMonitorAllTasks') && $user->canMonitorAllTasks();
+        $canViewPimpinan = $canMonitorAll || $isSuperAdmin || $this->canInputJadwalPimpinan($user);
         $person = $request->input('person');
         $team = $request->input('team');
 
         $events = [];
 
-        // 1. Fetch Tasks (Rapat, Kegiatan, dan Jadwal Pimpinan untuk Super Admin, Sekretaris & Kepala BPS)
+        // 1. Fetch Tasks (Rapat, Kegiatan, dan Jadwal Pimpinan untuk Super Admin, Sekretaris, Madya & Kepala BPS)
         $hasJadwalPimpinanCol = Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
-        $tasksQuery = Task::with('creator');
+        $tasksQuery = Task::with(['creator', 'penugasans', 'subKegiatans']);
 
         // Jadwal Pimpinan hanya terlihat oleh Super Admin, Sekretaris Pimpinan (Masdiana), & Pimpinan
         if (!$canViewPimpinan) {
@@ -290,6 +291,9 @@ class TimeScheduleController extends Controller
         }
 
         $tasks = $tasksQuery->get();
+        if (!$canMonitorAll) {
+            $tasks = $tasks->filter(fn ($t) => $user && $user->canAccessDetailKegiatan($t))->values();
+        }
 
         foreach ($tasks as $task) {
             $startDate = $task->start_date ? Carbon::parse($task->start_date)->format('Y-m-d') : Carbon::today()->format('Y-m-d');
@@ -383,6 +387,29 @@ class TimeScheduleController extends Controller
         }
 
         $subs = $subQuery->get();
+        if (!$canMonitorAll) {
+            $subs = $subs->filter(function ($sub) use ($user) {
+                if (!$user) {
+                    return false;
+                }
+                if ($user->matchesPersonIdentifier($sub->pj ?? null)) {
+                    return true;
+                }
+                $angRaw = is_array($sub->anggota) ? json_encode($sub->anggota) : (string) ($sub->anggota ?? '');
+                if ($angRaw !== '') {
+                    $low = strtolower($angRaw);
+                    $nama = strtolower(trim((string) ($user->nama_lengkap ?? '')));
+                    $clean = strtolower(trim(explode(',', (string) ($user->nama_lengkap ?? ''))[0]));
+                    $nip = trim((string) ($user->niplama ?? ''));
+                    if (($nip !== '' && $nip !== '-' && str_contains($low, strtolower($nip)))
+                        || ($nama !== '' && strlen($nama) >= 5 && str_contains($low, $nama))
+                        || ($clean !== '' && strlen($clean) >= 5 && str_contains($low, $clean))) {
+                        return true;
+                    }
+                }
+                return $sub->task && $user->canAccessDetailKegiatan($sub->task);
+            })->values();
+        }
 
         foreach ($subs as $sub) {
             $startDate = $sub->start_date ? Carbon::parse($sub->start_date)->format('Y-m-d') : Carbon::today()->format('Y-m-d');

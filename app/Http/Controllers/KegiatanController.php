@@ -256,6 +256,10 @@ class KegiatanController extends Controller
         if (!$task) {
             $task = Task::where('id', $id)->orWhere('text', $id)->orWhere('text', urldecode($id))->first();
         }
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($task && $currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
+            return redirect()->route('kegiatan.kelola')->with('error_access', 'Akses ditolak: Anda tidak ditugaskan pada rapat/kegiatan ini.');
+        }
         $realId = $task ? $task->id : $id;
         $urlHadir = self::getQrUrl('scan-qr/' . $realId);
         $qrcode = QrCode::size(340)->margin(3)->errorCorrection('M')->generate($urlHadir);
@@ -271,6 +275,10 @@ class KegiatanController extends Controller
         if (!$task) {
             abort(404, 'Rapat / Kegiatan tidak ditemukan.');
         }
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
+            return redirect()->route('kegiatan.kelola')->with('error_access', 'Akses ditolak: Anda tidak ditugaskan pada rapat/kegiatan ini.');
+        }
 
         $urlHadir = self::getQrUrl('scan-qr/' . $task->id);
         $qrcode = QrCode::size(360)->margin(3)->errorCorrection('M')->generate($urlHadir);
@@ -285,44 +293,31 @@ class KegiatanController extends Controller
         $nama     = $user->nama_lengkap ?? '';
         $username = $user->username ?? '';
 
-        $taskIdsFromPenugasan = \App\penugasan::where('niplama', $nip)
-            ->orWhere('peserta', $nip)
-            ->orWhere('peserta', 'LIKE', '%' . $nama . '%')
-            ->pluck('id_kegiatan')
-            ->filter()
-            ->unique()
-            ->toArray();
-
         // Otomatis ubah status kegiatan (baik PST maupun kegiatan tim lainnya) yang sudah melewati tanggal menjadi 'Selesai'
         Task::updateExpiredKegiatanStatus();
 
-        // Query all rapat & kegiatan
-        // Ketua tim can see all, or user filter if not ketua tim
-        $kegiatans = Task::with(['subKegiatans', 'penugasans'])
+        $canMonitorAll = $user && method_exists($user, 'canMonitorAllTasks') && $user->canMonitorAllTasks();
+
+        // Daftar Rapat: role pemantau (Super Admin, Kepala BPS, Madya, Sekretaris) melihat semua;
+        // pegawai biasa HANYA melihat rapat yang menugaskan dirinya.
+        $allRapat = Task::with(['subKegiatans', 'penugasans'])
             ->where('tasks.jenis', 'Rapat')
             ->orderBy('tasks.id', 'desc')
             ->get();
 
-        $isAdmin = $user && ($username === 'admin' || (method_exists($user, 'isAdmin') && $user->isAdmin()) || $user->canAccessSimpati());
-        $userTeams = \App\group::where('niplama', $nip)->pluck('grup')->all();
+        $kegiatans = $canMonitorAll
+            ? $allRapat
+            : $allRapat->filter(fn ($t) => $user && $user->canAccessDetailKegiatan($t))->values();
 
-        $kegiatanQuery = Task::with(['subKegiatans', 'penugasans'])
-            ->where('tasks.jenis', 'Kegiatan');
+        // Daftar Kegiatan: role pemantau melihat semua; pegawai biasa HANYA melihat kegiatan yang menugaskan dirinya.
+        $rawKegiatans2 = Task::with(['subKegiatans', 'penugasans'])
+            ->where('tasks.jenis', 'Kegiatan')
+            ->orderBy('tasks.id', 'desc')
+            ->get();
 
-        if (!$isAdmin) {
-            $kegiatanQuery->where(function($q) use ($userTeams, $nip, $nama) {
-                if (!empty($userTeams)) {
-                    $q->whereIn('tasks.tim', $userTeams);
-                }
-                $q->orWhere('tasks.penanggung_jawab', 'LIKE', '%' . $nama . '%')
-                  ->orWhereHas('penugasans', function($sub) use ($nip, $nama) {
-                      $sub->where('niplama', $nip)
-                          ->orWhere('peserta', 'LIKE', '%' . $nama . '%');
-                  });
-            });
-        }
-
-        $allKegiatans2 = $kegiatanQuery->orderBy('tasks.id', 'desc')->get();
+        $allKegiatans2 = $canMonitorAll
+            ? $rawKegiatans2
+            : $rawKegiatans2->filter(fn ($t) => $user && $user->canAccessDetailKegiatan($t))->values();
 
         $pstTasks = $allKegiatans2->filter(function($k) {
             return $k->is_pst;
@@ -386,10 +381,15 @@ class KegiatanController extends Controller
 
     public function index3() 
     {
-        $kegiatans     = Task::all();
+        $user          = \App\Support\SsoAuth::user();
+        $canMonitorAll = $user && method_exists($user, 'canMonitorAllTasks') && $user->canMonitorAllTasks();
+        $rawTasks      = Task::with(['subKegiatans', 'penugasans'])->orderBy('id', 'desc')->get();
+        $kegiatans     = $canMonitorAll
+            ? $rawTasks
+            : $rawTasks->filter(fn ($t) => $user && $user->canAccessDetailKegiatan($t))->values();
         $a             = 1;    
-        $notifications = \App\Support\SsoAuth::user()->notifications()->latest()->take(5)->get();
-        $jumlah_notif  = \App\Support\SsoAuth::user()->unreadNotifications()->count();
+        $notifications = $user->notifications()->latest()->take(5)->get();
+        $jumlah_notif  = $user->unreadNotifications()->count();
 
         return view('notulis', compact(
             'kegiatans',
@@ -401,6 +401,12 @@ class KegiatanController extends Controller
         
     public function displayKegiatan($id)
     {
+        $task = is_numeric($id) ? Task::find($id) : Task::where('id', $id)->orWhere('text', $id)->first();
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($task && $currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
+            return redirect()->route('kegiatan.kelola')->with('error_access', 'Akses ditolak: Anda tidak ditugaskan pada kegiatan/rapat ini.');
+        }
+
         $kegiatans = penugasan::join('tasks', 'penugasans.id_kegiatan', '=', 'tasks.id')
             ->join('users', 'penugasans.niplama', '=', 'users.niplama')
             ->where('tasks.id', $id)
@@ -661,6 +667,10 @@ class KegiatanController extends Controller
     public function createPDF(Request $request, $id) 
     {
         $data = Task::findOrFail($id);
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($currentUser && !$currentUser->canAccessDetailKegiatan($data)) {
+            abort(403, 'Akses ditolak: Anda tidak ditugaskan pada kegiatan/rapat ini.');
+        }
 
         $data2 = User::select(['users.niplama as a'])
             ->join('tasks', 'users.nama_lengkap', '=', 'tasks.pemimpin')
@@ -1401,6 +1411,10 @@ class KegiatanController extends Controller
         if (!$task) {
             abort(404, 'Kegiatan tidak ditemukan.');
         }
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
+            abort(403, 'Akses ditolak: Anda tidak ditugaskan pada kegiatan/rapat ini.');
+        }
 
         $filePath = WordExportService::generateSuratKegiatan($task);
         $fileName = 'Surat_Penugasan_' . Str::slug($task->text) . '.docx';
@@ -1415,8 +1429,11 @@ class KegiatanController extends Controller
      */
     public function downloadAgendaWord(Request $request)
     {
+        $currentUser = \App\Support\SsoAuth::user();
+        $canMonitorAll = $currentUser && method_exists($currentUser, 'canMonitorAllTasks') && $currentUser->canMonitorAllTasks();
+
         // Ambil daftar agenda kegiatan & rapat kerja (kecuali tugas perulangan jadwal shift PST harian)
-        $kegiatans = Task::where(function($q) {
+        $rawKegiatans = Task::with(['subKegiatans', 'penugasans'])->where(function($q) {
             $q->whereNull('jenis_kegiatan')
               ->orWhere('jenis_kegiatan', '!=', 'Pelayanan Statistik Terpadu (PST)');
         })
@@ -1424,6 +1441,10 @@ class KegiatanController extends Controller
         ->where('text', 'not like', '%(PST)%')
         ->orderBy('id', 'desc')
         ->get();
+
+        $kegiatans = $canMonitorAll
+            ? $rawKegiatans
+            : $rawKegiatans->filter(fn ($t) => $currentUser && $currentUser->canAccessDetailKegiatan($t))->values();
 
         $filePath = WordExportService::generateDaftarAgenda($kegiatans);
         $fileName = 'Rekapitulasi_Daftar_Agenda_' . date('Ymd_His') . '.docx';

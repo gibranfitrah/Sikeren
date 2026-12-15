@@ -82,12 +82,18 @@ class RapatController extends Controller
         }
         $masterProyeksByTim = $masterProyeks->groupBy('nm_tim');
 
-        // 8. Seluruh Agenda Rapat untuk tampilan tabel daftar rapat
+        // 8. Agenda Rapat untuk tampilan tabel daftar rapat:
+        // Super Admin / Kepala BPS / Pegawai Madya / Sekretaris melihat semua; pegawai biasa hanya rapat yang menugaskan dirinya.
         Task::updateExpiredKegiatanStatus();
-        $rapatList = Task::with(['subKegiatans', 'penugasans'])
+        $currentUser = \App\Support\SsoAuth::user();
+        $canMonitorAll = $currentUser && method_exists($currentUser, 'canMonitorAllTasks') && $currentUser->canMonitorAllTasks();
+        $rawRapatList = Task::with(['subKegiatans', 'penugasans'])
             ->where('tasks.jenis', 'Rapat')
             ->orderBy('tasks.id', 'desc')
             ->get();
+        $rapatList = $canMonitorAll
+            ? $rawRapatList
+            : $rawRapatList->filter(fn ($t) => $currentUser && $currentUser->canAccessDetailKegiatan($t))->values();
 
         return view('rapat', compact(
             'id',
@@ -430,9 +436,14 @@ class RapatController extends Controller
     public function destroy($id)
     {
         $task = Task::find($id);
+        $actor = \App\Support\SsoAuth::user();
+        if ($task && $actor && method_exists($actor, 'canManageTask') && !$actor->canManageTask($task)) {
+            return redirect()->back()->with('error', 'Akses ditolak: Hanya PJ/Pemimpin Rapat, pembuat agenda, Pimpinan/Madya, Sekretaris, atau Super Admin yang dapat menghapus rapat ini.');
+        }
+
         $notified = 0;
         if ($task) {
-            $notified = \App\Support\PstRotationHelper::notifyTaskDeleted($task, \App\Support\SsoAuth::user());
+            $notified = \App\Support\PstRotationHelper::notifyTaskDeleted($task, $actor);
             \App\SubKegiatan::where('task_id', $id)->delete();
             \App\penugasan::where('id_kegiatan', $id)->delete();
             \App\RoomBooking::where('task_id', $id)->delete();

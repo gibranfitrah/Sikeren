@@ -24,31 +24,20 @@ class KetuaTimController extends Controller
         Task::updateExpiredKegiatanStatus();
 
         $currentUser = \App\Support\SsoAuth::user();
-        $isAdmin = $currentUser && ($currentUser->username === 'admin' || (method_exists($currentUser, 'isAdmin') && $currentUser->isAdmin()) || $currentUser->canAccessSimpati());
-        $userTeams = \App\group::where('niplama', $currentUser->niplama ?? '')->pluck('grup')->all();
+        $canMonitorAll = $currentUser && method_exists($currentUser, 'canMonitorAllTasks') && $currentUser->canMonitorAllTasks();
         $timFilter = $request->query('tim', '');
 
         $query = Task::with(['subKegiatans', 'penugasans'])
             ->where('tasks.jenis', 'Kegiatan');
 
-        if (!$isAdmin) {
-            $query->where(function($q) use ($userTeams, $currentUser) {
-                if (!empty($userTeams)) {
-                    $q->whereIn('tasks.tim', $userTeams);
-                }
-                if ($currentUser) {
-                    $q->orWhere('tasks.penanggung_jawab', 'LIKE', '%' . ($currentUser->nama_lengkap ?? '') . '%')
-                      ->orWhereHas('penugasans', function($sub) use ($currentUser) {
-                          $sub->where('niplama', $currentUser->niplama ?? '')
-                              ->orWhere('peserta', 'LIKE', '%' . ($currentUser->nama_lengkap ?? '') . '%');
-                      });
-                }
-            });
-        } elseif ($timFilter !== '' && $timFilter !== 'semua') {
+        if ($canMonitorAll && $timFilter !== '' && $timFilter !== 'semua') {
             $query->where('tasks.tim', $timFilter);
         }
 
-        $allKegiatans = $query->orderBy('tasks.id', 'desc')->get();
+        $rawKegiatans = $query->orderBy('tasks.id', 'desc')->get();
+        $allKegiatans = $canMonitorAll
+            ? $rawKegiatans
+            : $rawKegiatans->filter(fn ($t) => $currentUser && $currentUser->canAccessDetailKegiatan($t))->values();
 
         $pstTasks = $allKegiatans->filter(function($k) {
             return $k->is_pst;
@@ -472,7 +461,7 @@ class KetuaTimController extends Controller
      */
     public function show($id)
     {
-        $task = Task::with('subKegiatans')->find($id);
+        $task = Task::with(['subKegiatans', 'penugasans'])->find($id);
 
         if (!$task) {
             $agenda = DB::table('agenda_ketua_tim')->where('id', $id)->first();
@@ -480,6 +469,11 @@ class KetuaTimController extends Controller
                 abort(404, 'Kegiatan tidak ditemukan');
             }
             return redirect()->route('kegiatan.daftar');
+        }
+
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
+            return redirect()->route('kegiatan.daftar')->with('error_access', 'Akses ditolak: Anda tidak ditugaskan pada kegiatan ini.');
         }
 
         return view('displayKegiatan', ['task' => $task]);
@@ -491,9 +485,14 @@ class KetuaTimController extends Controller
     public function destroy($id)
     {
         $task = Task::find($id);
+        $actor = \App\Support\SsoAuth::user();
+        if ($task && $actor && method_exists($actor, 'canManageTask') && !$actor->canManageTask($task)) {
+            return redirect()->back()->with('error', 'Akses ditolak: Hanya PJ/Ketua Tim, pembuat kegiatan, Pimpinan/Madya, Sekretaris, atau Super Admin yang dapat menghapus kegiatan ini.');
+        }
+
         $notified = 0;
         if ($task) {
-            $notified = \App\Support\PstRotationHelper::notifyTaskDeleted($task, \App\Support\SsoAuth::user());
+            $notified = \App\Support\PstRotationHelper::notifyTaskDeleted($task, $actor);
             SubKegiatan::where('task_id', $id)->delete();
             \App\penugasan::where('id_kegiatan', $id)->delete();
             \App\RoomBooking::where('task_id', $id)->delete();
@@ -519,6 +518,11 @@ class KetuaTimController extends Controller
 
         if (!$task) {
             abort(404, 'Kegiatan tidak ditemukan');
+        }
+
+        $actor = \App\Support\SsoAuth::user();
+        if ($actor && method_exists($actor, 'canManageTask') && !$actor->canManageTask($task)) {
+            return redirect()->route('kegiatan.daftar')->with('error_access', 'Akses ditolak: Anda tidak memiliki izin untuk mengedit kegiatan ini.');
         }
 
         // Siapkan properti alias agar kompatibel dengan view ketua_tim/edit.blade.php
@@ -556,6 +560,11 @@ class KetuaTimController extends Controller
         $task = Task::find($id);
         if (!$task) {
             abort(404, 'Kegiatan tidak ditemukan');
+        }
+
+        $actor = \App\Support\SsoAuth::user();
+        if ($actor && method_exists($actor, 'canManageTask') && !$actor->canManageTask($task)) {
+            return redirect()->route('kegiatan.daftar')->with('error_access', 'Akses ditolak: Anda tidak memiliki izin untuk mengubah kegiatan ini.');
         }
 
         $request->validate([

@@ -38,12 +38,37 @@ class SubKegiatanController extends Controller
             $query->where('task_id', $taskId);
         }
 
-        $subKegiatans = $query->get();
+        $currentUser = \App\Support\SsoAuth::user();
+        $canMonitorAll = $currentUser && method_exists($currentUser, 'canMonitorAllTasks') && $currentUser->canMonitorAllTasks();
+
+        $rawSubKegiatans = $query->get();
+        $subKegiatans = $canMonitorAll
+            ? $rawSubKegiatans
+            : $rawSubKegiatans->filter(function ($sub) use ($currentUser) {
+                if (!$currentUser) {
+                    return false;
+                }
+                if ($currentUser->matchesPersonIdentifier($sub->pj ?? null)) {
+                    return true;
+                }
+                $angRaw = is_array($sub->anggota) ? json_encode($sub->anggota) : (string) ($sub->anggota ?? '');
+                if ($angRaw !== '') {
+                    $low = strtolower($angRaw);
+                    $nama = strtolower(trim((string) ($currentUser->nama_lengkap ?? '')));
+                    $clean = strtolower(trim(explode(',', (string) ($currentUser->nama_lengkap ?? ''))[0]));
+                    $nip = trim((string) ($currentUser->niplama ?? ''));
+                    if (($nip !== '' && $nip !== '-' && str_contains($low, strtolower($nip)))
+                        || ($nama !== '' && strlen($nama) >= 5 && str_contains($low, $nama))
+                        || ($clean !== '' && strlen($clean) >= 5 && str_contains($low, $clean))) {
+                        return true;
+                    }
+                }
+                return $sub->task && $currentUser->canAccessDetailKegiatan($sub->task);
+            })->values();
 
         // Master data for modal / creation
-        $currentUser = \App\Support\SsoAuth::user();
-        $tasksQuery = Task::orderBy('id', 'desc');
-        if ($currentUser && !\App\Support\SimpatiRoles::isSuperAdmin($currentUser)) {
+        $tasksQuery = Task::with(['subKegiatans', 'penugasans'])->orderBy('id', 'desc');
+        if ($currentUser && !$canMonitorAll) {
             $tasks = $tasksQuery->get()->filter(function ($t) use ($currentUser) {
                 return $currentUser->canAccessDetailKegiatan($t);
             })->values();
@@ -259,6 +284,11 @@ class SubKegiatanController extends Controller
 
     public function getByTask($taskId)
     {
+        $task = Task::find($taskId);
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($task && $currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
         $subKegiatans = SubKegiatan::where('task_id', $taskId)->get();
         return response()->json($subKegiatans);
     }

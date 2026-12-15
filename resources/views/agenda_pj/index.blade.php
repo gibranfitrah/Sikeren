@@ -68,11 +68,13 @@
                     Agenda &amp; Rapat Saya (PJ)
                     <span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] {{ $scope === 'milik_saya' ? 'bg-white/20 text-white' : 'bg-white text-gray-700' }}">{{ $stats['my_count'] }}</span>
                 </a>
-                <a href="{{ route('agenda.pj.index', array_merge(request()->except('page'), ['scope' => 'semua_pj'])) }}"
-                   class="px-4 py-2 rounded-xl text-xs font-bold transition {{ $scope === 'semua_pj' ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
-                    Semua Agenda &amp; Rapat PJ
-                    <span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] {{ $scope === 'semua_pj' ? 'bg-white/20 text-white' : 'bg-white text-gray-700' }}">{{ $stats['all_count'] }}</span>
-                </a>
+                @if(!empty($isLeaderOrSuper))
+                    <a href="{{ route('agenda.pj.index', array_merge(request()->except('page'), ['scope' => 'semua_pj'])) }}"
+                       class="px-4 py-2 rounded-xl text-xs font-bold transition {{ $scope === 'semua_pj' ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
+                        Semua Agenda &amp; Rapat PJ
+                        <span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] {{ $scope === 'semua_pj' ? 'bg-white/20 text-white' : 'bg-white text-gray-700' }}">{{ $stats['all_count'] }}</span>
+                    </a>
+                @endif
             </div>
         </div>
 

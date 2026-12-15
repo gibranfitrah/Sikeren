@@ -180,48 +180,26 @@ class DashboardController extends Controller
 
         $isSekretarisUser = \App\Support\SimpatiRoles::isSekretaris($user);
 
-        // Filter Agenda BPS sesuai Hak Akses Role:
-        // - super_admin / kepala_bps (Pak Hadi) / madya / sekretaris: melihat seluruh agenda (termasuk Agenda Kepala BPS)
-        // - pj: melihat jadwal dirinya + jadwal anggota/tim yang berada di bawah tanggung jawabnya
-        // - anggota: HANYA melihat jadwalnya sendiri beserta info PJ yang menunjuknya
-        $allTasks = $rawAllTasks->filter(function ($task) use ($agendaRole, $isSekretarisUser, $myDirectTaskIds, $pjTeams, $pjMemberNames, $user, $nama, $asFlatText) {
-            if ($isSekretarisUser || in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya', 'sekretaris'], true)) {
+        // Filter Agenda BPS sesuai Hak Akses Role (Ketat):
+        // - Super Admin / Kepala BPS / Pegawai Madya / Sekretaris: melihat seluruh agenda BPS (termasuk Agenda Kepala BPS)
+        // - PJ & Anggota biasa: HANYA melihat agenda/rapat yang menugaskan dirinya (langsung, sub-kegiatan, atau yang dibuat/dipimpinnya)
+        $canMonitorAllTasks = $user && method_exists($user, 'canMonitorAllTasks') && $user->canMonitorAllTasks();
+        $allTasks = $rawAllTasks->filter(function ($task) use ($canMonitorAllTasks, $myDirectTaskIds, $user, $nama, $asFlatText) {
+            if ($canMonitorAllTasks) {
                 return true;
             }
             if (in_array((int)$task->id, $myDirectTaskIds, true)) {
                 return true;
             }
-            if ($agendaRole === 'pj') {
-                if (!empty($task->id_user) && (int)$task->id_user === (int)$user->id) {
-                    return true;
-                }
-                if (!empty($task->dibuat_oleh) && $nama !== '' && stripos($asFlatText($task->dibuat_oleh), $nama) !== false) {
-                    return true;
-                }
-                $taskTim = strtolower(trim($asFlatText($task->tim ?? '')));
-                if ($taskTim !== '' && !empty($pjTeams)) {
-                    foreach ($pjTeams as $pt) {
-                        if ($pt !== '' && (str_contains($taskTim, $pt) || str_contains($pt, $taskTim))) {
-                            return true;
-                        }
-                    }
-                }
-                if (!empty($pjMemberNames)) {
-                    $taskPeople = strtolower(
-                        $asFlatText($task->owners ?? '') . ' ' .
-                        $asFlatText($task->penanggung_jawab ?? '') . ' ' .
-                        $asFlatText($task->pemimpin ?? '') . ' ' .
-                        $asFlatText($task->notulis ?? '')
-                    );
-                    foreach ($pjMemberNames as $mLow) {
-                        if (str_contains($taskPeople, $mLow)) {
-                            return true;
-                        }
-                    }
-                }
-                return false;
+            if (!empty($task->id_user) && (int)$task->id_user === (int)$user->id) {
+                return true;
             }
-            // Anggota: hanya jadwalnya sendiri
+            if (!empty($task->created_by) && (int)$task->created_by === (int)$user->id) {
+                return true;
+            }
+            if (!empty($task->dibuat_oleh) && $nama !== '' && stripos($asFlatText($task->dibuat_oleh), $nama) !== false) {
+                return true;
+            }
             return false;
         })->values();
 
@@ -236,7 +214,7 @@ class DashboardController extends Controller
             }
         } catch (\Throwable $e) {}
 
-        if (\App\Support\SimpatiRoles::isSuperAdmin($user)) {
+        if ($canMonitorAllTasks) {
             $kegiatan_selesai = Task::where(function($q) use ($todayStr) {
                     $q->whereRaw('LOWER(status) = ?', ['selesai'])
                       ->orWhere('notulen_selesai', 1)

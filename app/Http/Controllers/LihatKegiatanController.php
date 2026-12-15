@@ -28,12 +28,12 @@ class LihatKegiatanController extends Controller
                 ->first();
         }
 
-        // Cek Hak Akses: Jika bukan akun PJ / Petugas / Ketua Tim dan bukan petugas dari kegiatan ini
+        // Cek Hak Akses: Hanya pegawai yang ditugaskan pada kegiatan/rapat ini, atau role pemantau (Super Admin, Kepala BPS, Madya, Sekretaris)
         $currentUser = \App\Support\SsoAuth::user();
         if ($currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
-            $msg = ($task && $task->is_pst) 
-                ? 'Halaman detail kegiatan PST hanya dapat diakses oleh Petugas PST / Ketua Tim.'
-                : 'Halaman detail kegiatan / rapat hanya dapat diakses oleh Ketua Tim / Penanggung Jawab (PJ). Anda hanya memiliki izin untuk melihat daftar agenda.';
+            $msg = ($task && $task->is_pst)
+                ? 'Akses ditolak: Detail kegiatan PST ini hanya dapat diakses oleh Petugas yang bertugas, Admin PST, Pimpinan/Madya, Sekretaris, atau Super Admin.'
+                : 'Akses ditolak: Anda tidak ditugaskan pada kegiatan/rapat ini. Hanya pegawai yang terlibat langsung, Pimpinan/Madya, Sekretaris, atau Super Admin yang dapat membukanya.';
             return redirect()->route('kegiatan.kelola')->with('error_access', $msg);
         }
 
@@ -359,6 +359,14 @@ public function updateNotulen(Request $request)
     ]);
 
     $task = Task::findOrFail($request->id);
+    $notulenActor = \App\Support\SsoAuth::user();
+    if ($notulenActor && !$notulenActor->canAccessDetailKegiatan($task)) {
+        $denyMsg = 'Akses ditolak: Anda tidak ditugaskan pada rapat ini sehingga tidak dapat memperbarui notulen.';
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['success' => false, 'message' => $denyMsg], 403);
+        }
+        return back()->with('error', $denyMsg);
+    }
 
     // Cek apakah jadwal pelaksanaan rapat telah lewat batas waktu
     $isSelesai = (!empty($task->notulen) || ($task->notulen_selesai ?? 0) == 1);
@@ -929,6 +937,10 @@ public function switchAccount(Request $request)
     public function downloadDaftarHadirPdf($id)
     {
         $task = Task::findOrFail($id);
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
+            abort(403, 'Akses ditolak: Anda tidak ditugaskan pada rapat ini sehingga tidak dapat mengunduh daftar hadir.');
+        }
         $attendance = self::buildRapatAttendance($task, (int) $task->id);
         $nowWita = \Carbon\Carbon::now('Asia/Makassar')->locale('id');
 
@@ -950,6 +962,10 @@ public function switchAccount(Request $request)
     public function downloadDaftarHadirExcel($id)
     {
         $task = Task::findOrFail($id);
+        $currentUser = \App\Support\SsoAuth::user();
+        if ($currentUser && !$currentUser->canAccessDetailKegiatan($task)) {
+            abort(403, 'Akses ditolak: Anda tidak ditugaskan pada rapat ini sehingga tidak dapat mengunduh daftar hadir.');
+        }
         $attendance = self::buildRapatAttendance($task, (int) $task->id);
 
         $rows = [];
