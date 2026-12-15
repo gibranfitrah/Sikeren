@@ -55,6 +55,7 @@ Route::get('/login-sso', [SsoController::class, 'login_sso'])->name('login.sso')
 Route::get('/sso/callback', [SsoController::class, 'login_sso_callback'])->name('sso.callback');
 Route::get('/login-sso-callback', [SsoController::class, 'login_sso_callback'])->name('login.sso.callback');
 Route::get('/sso/handoff', [SsoController::class, 'handoff'])->name('sso.handoff');
+Route::get('/sso/mobile-complete', [SsoController::class, 'mobileComplete'])->name('sso.mobile.complete');
 Route::get('/sso/status', [SsoController::class, 'status'])->name('sso.status');
 Route::get('/sso/internal', [SsoController::class, 'showLogin'])->name('sso.internal');
 Route::post('/sso/login', [SsoController::class, 'authenticate'])->name('sso.authenticate')->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);

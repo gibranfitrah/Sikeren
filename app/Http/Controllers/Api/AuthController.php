@@ -119,61 +119,193 @@ class AuthController extends Controller
             $user->save();
         }
 
-        // Fetch user jabatan and organisasi details
-        $jabatan = DB::table('users_jabatan')
-            ->leftJoin('master_organisasi', 'users_jabatan.id_organisasi', '=', 'master_organisasi.id')
-            ->where('users_jabatan.id_users', $user->id)
-            ->orderBy('users_jabatan.id', 'desc')
-            ->select(
-                'users_jabatan.nm_jabatan',
-                'users_jabatan.id_organisasi',
-                'users_jabatan.id_satker',
-                'master_organisasi.nm_organisasi'
-            )
-            ->first();
-
-        $isAdmin = class_exists(\App\Support\SimpatiRoles::class)
-            ? \App\Support\SimpatiRoles::isSuperAdmin($user)
-            : (method_exists($user, 'isAdmin') ? $user->isAdmin() : false);
-        $isPimpinan = method_exists($user, 'isPimpinan') ? $user->isPimpinan() : false;
-        $isKepalaBps = method_exists($user, 'isKepalaBps') ? $user->isKepalaBps() : false;
-        $isMadya = method_exists($user, 'isPegawaiMadya') ? $user->isPegawaiMadya() : false;
-        $isKetuaTim = method_exists($user, 'isKetuaTimOrPj') ? $user->isKetuaTimOrPj() : false;
-        $isAdminPst = method_exists($user, 'isAdminPst') ? $user->isAdminPst() : false;
-        $canAccessSimpati = method_exists($user, 'canAccessSimpati') ? $user->canAccessSimpati() : false;
-        $agendaRole = method_exists($user, 'getAgendaAccessLevel') ? $user->getAgendaAccessLevel() : ($isAdmin ? 'super_admin' : 'anggota');
-        $agendaRoleLabel = method_exists($user, 'getAgendaAccessLabel') ? $user->getAgendaAccessLabel() : '';
-        $simpatiRoles = class_exists(\App\Support\SimpatiRoles::class) ? \App\Support\SimpatiRoles::userRoles($user) : [];
-        $roleLabel = trim((string)($user->role_label ?? '')) ?: ($isAdmin ? 'Administrator' : ($jabatan->nm_jabatan ?? 'Pegawai BPS'));
-
         return response()->json([
             'success' => true,
             'message' => 'Login berhasil!',
             'token'   => $token,
-            'user'    => [
-                'id'                 => $user->id,
-                'niplama'            => $user->niplama,
-                'nipbaru'            => $user->nipbaru,
-                'nama_lengkap'       => $user->nama_lengkap,
-                'username'           => $user->username,
-                'email'              => $user->email,
-                'foto'               => $user->foto ? url('storage/foto/' . $user->foto) : null,
-                'jabatan'            => $jabatan->nm_jabatan ?? $roleLabel,
-                'organisasi'         => $jabatan->nm_organisasi ?? 'BPS Sulawesi Tenggara',
-                'id_satker'          => $jabatan->id_satker ?? '7400',
-                'role'               => $roleLabel,
-                'agenda_role'        => $agendaRole,
-                'agenda_role_label'  => $agendaRoleLabel,
-                'simpati_roles'      => $simpatiRoles,
-                'is_admin'           => $isAdmin,
-                'is_pimpinan'        => $isPimpinan,
-                'is_kepala_bps'      => $isKepalaBps,
-                'is_madya'           => $isMadya,
-                'is_ketua_tim'       => $isKetuaTim,
-                'is_admin_pst'       => $isAdminPst,
-                'can_access_simpati' => $canAccessSimpati,
-            ]
+            'user'    => $this->buildUserPayload($user),
         ]);
+    }
+
+    /**
+     * POST /api/v1/sso-login
+     * Verifikasi access_token resmi SSO BPS (Keycloak accounts.bps.go.id)
+     * lalu terbitkan token_id SIKEREN Mobile untuk user pegawai BPS yang bersangkutan.
+     */
+    public function ssoLogin(Request $request)
+    {
+        $accessToken = trim((string) ($request->input('access_token') ?: $request->bearerToken() ?: ''));
+        if ($accessToken === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Access token SSO BPS tidak ditemukan.',
+            ], 422);
+        }
+
+        $authUrl = rtrim((string) env('BPS_SSO_AUTH_URL', 'https://accounts.bps.go.id'), '/');
+        $realm   = (string) env('BPS_SSO_REALM', 'pegawai');
+        $usesAuthPrefix = (stripos($authUrl, 'sso.bps.go.id') !== false);
+        $userinfoUrl = $authUrl . ($usesAuthPrefix ? '/auth' : '') . '/realms/' . $realm . '/protocol/openid-connect/userinfo';
+
+        // 1. Verifikasi access_token langsung ke endpoint userinfo SSO BPS (server-side verification)
+        $ch = curl_init($userinfoUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPHEADER     => [
+                'Authorization: Bearer ' . $accessToken,
+                'Accept: application/json',
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_TIMEOUT        => 20,
+        ]);
+        $userinfoResp = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($curlErr || $httpCode < 200 || $httpCode >= 300) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Verifikasi token SSO BPS gagal atau sesi sudah kedaluwarsa. Silakan login SSO ulang.',
+            ], 401);
+        }
+
+        $userInfo = json_decode((string) $userinfoResp, true);
+        if (!is_array($userInfo) || empty($userInfo)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data userinfo SSO BPS tidak valid.',
+            ], 401);
+        }
+
+        // Decode JWT payload untuk atribut tambahan pegawai BPS
+        $jwtPayload = [];
+        $jwtParts = explode('.', $accessToken);
+        if (count($jwtParts) === 3) {
+            $decoded = json_decode(base64_decode(strtr($jwtParts[1], '-_', '+/')), true);
+            if (is_array($decoded)) {
+                $jwtPayload = $decoded;
+            }
+        }
+
+        $merged = array_merge($jwtPayload, $userInfo);
+        $pick = function (array $keys) use ($merged): string {
+            foreach ($keys as $k) {
+                if (isset($merged[$k]) && $merged[$k] !== '' && $merged[$k] !== null) {
+                    return trim(is_array($merged[$k]) ? (string) ($merged[$k][0] ?? '') : (string) $merged[$k]);
+                }
+            }
+            return '';
+        };
+
+        $nipLama  = $pick(['nip-lama', 'niplama', 'attribute-nip']);
+        $nipBaru  = $pick(['nip', 'nip-baru', 'nipbaru', 'nip_baru']);
+        $username = $pick(['preferred_username', 'username']);
+        $email    = $pick(['email']);
+        $nama     = $pick(['name', 'nama', 'nama_lengkap']);
+        $jabatan  = $pick(['jabatan']);
+        $org      = $pick(['nama-organisasi', 'organisasi']);
+        $foto     = $pick(['foto', 'url_foto', 'picture']);
+
+        if (strlen(preg_replace('/[^0-9]/', '', $nipLama)) === 18 && strlen(preg_replace('/[^0-9]/', '', $nipBaru)) === 9) {
+            [$nipLama, $nipBaru] = [$nipBaru, $nipLama];
+        }
+
+        // 2. Temukan atau sinkronkan user di tabel users
+        $user = self::resolveOrCreateSsoUser([
+            'nip'            => $nipLama,
+            'nipbaru'        => $nipBaru,
+            'username'       => $username,
+            'email'          => $email,
+            'nama'           => $nama,
+            'jabatan'        => $jabatan,
+            'kodeorganisasi' => $org,
+            'foto'           => $foto,
+        ]);
+
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun pegawai SSO tidak dapat dipetakan ke SIKEREN.',
+            ], 404);
+        }
+
+        // Catat log login SSO Android
+        try {
+            if (class_exists(\App\Support\InternalSsoService::class)) {
+                $ssoProfile = \App\Support\InternalSsoService::buildEmployeeSsoProfile($user, true);
+                \App\Support\InternalSsoService::recordLoginLog($request, $ssoProfile, 'bps-sso-android');
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Login SSO BPS berhasil!',
+            'token'   => $user->token_id,
+            'user'    => $this->buildUserPayload($user, $foto ?: null, $jabatan ?: null, $org ?: null),
+        ]);
+    }
+
+    /**
+     * Resolve or create local User record from verified BPS SSO attributes and ensure token_id exists.
+     */
+    public static function resolveOrCreateSsoUser(array $sso): ?User
+    {
+        $nipLama  = trim((string) ($sso['nip'] ?? ($sso['niplama'] ?? '')));
+        $nipBaru  = trim((string) ($sso['nipbaru'] ?? ''));
+        $username = trim((string) ($sso['username'] ?? ''));
+        $email    = trim((string) ($sso['email'] ?? ''));
+        $nama     = trim((string) ($sso['nama'] ?? ''));
+
+        $user = null;
+        if ($nipLama !== '') {
+            $user = User::where('niplama', $nipLama)->first();
+        }
+        if (!$user && $nipBaru !== '') {
+            $user = User::where('nipbaru', $nipBaru)->first();
+        }
+        if (!$user && $username !== '') {
+            $user = User::where('username', $username)->first();
+        }
+        if (!$user && $email !== '') {
+            $user = User::where('email', $email)->first();
+        }
+
+        if (!$user && ($nipLama !== '' || $nipBaru !== '' || $username !== '' || $email !== '')) {
+            $user = new User();
+            $user->nama_lengkap = $nama !== '' ? $nama : ($username !== '' ? $username : 'Pegawai BPS');
+            $user->username     = $username !== '' ? $username : ($nipLama !== '' ? $nipLama : explode('@', $email)[0]);
+            $user->email        = $email !== '' ? $email : ($user->username . '@bps.go.id');
+            $user->niplama      = $nipLama;
+            $user->nipbaru      = $nipBaru;
+            $user->password     = Hash::make(Str::random(24));
+            $user->token_id     = Str::random(32);
+            $user->save();
+            return $user;
+        }
+
+        if ($user) {
+            $dirty = false;
+            if (empty($user->token_id)) {
+                $user->token_id = Str::random(32);
+                $dirty = true;
+            }
+            if (empty($user->nipbaru) && $nipBaru !== '') {
+                $user->nipbaru = $nipBaru;
+                $dirty = true;
+            }
+            if (empty($user->email) && $email !== '') {
+                $user->email = $email;
+                $dirty = true;
+            }
+            if ($dirty) {
+                $user->save();
+            }
+        }
+
+        return $user;
     }
 
     /**
@@ -199,6 +331,14 @@ class AuthController extends Controller
             ], 401);
         }
 
+        return response()->json([
+            'success' => true,
+            'user'    => $this->buildUserPayload($user),
+        ]);
+    }
+
+    private function buildUserPayload(User $user, ?string $ssoFoto = null, ?string $ssoJabatan = null, ?string $ssoOrg = null): array
+    {
         $jabatan = DB::table('users_jabatan')
             ->leftJoin('master_organisasi', 'users_jabatan.id_organisasi', '=', 'master_organisasi.id')
             ->where('users_jabatan.id_users', $user->id)
@@ -223,34 +363,33 @@ class AuthController extends Controller
         $agendaRole = method_exists($user, 'getAgendaAccessLevel') ? $user->getAgendaAccessLevel() : ($isAdmin ? 'super_admin' : 'anggota');
         $agendaRoleLabel = method_exists($user, 'getAgendaAccessLabel') ? $user->getAgendaAccessLabel() : '';
         $simpatiRoles = class_exists(\App\Support\SimpatiRoles::class) ? \App\Support\SimpatiRoles::userRoles($user) : [];
-        $roleLabel = trim((string)($user->role_label ?? '')) ?: ($isAdmin ? 'Administrator' : ($jabatan->nm_jabatan ?? 'Pegawai BPS'));
+        $roleLabel = trim((string)($user->role_label ?? '')) ?: ($isAdmin ? 'Administrator' : ($ssoJabatan ?: ($jabatan->nm_jabatan ?? 'Pegawai BPS')));
 
-        return response()->json([
-            'success' => true,
-            'user'    => [
-                'id'                 => $user->id,
-                'niplama'            => $user->niplama,
-                'nipbaru'            => $user->nipbaru,
-                'nama_lengkap'       => $user->nama_lengkap,
-                'username'           => $user->username,
-                'email'              => $user->email,
-                'foto'               => $user->foto ? url('storage/foto/' . $user->foto) : null,
-                'jabatan'            => $jabatan->nm_jabatan ?? $roleLabel,
-                'organisasi'         => $jabatan->nm_organisasi ?? 'BPS Sulawesi Tenggara',
-                'id_satker'          => $jabatan->id_satker ?? '7400',
-                'role'               => $roleLabel,
-                'agenda_role'        => $agendaRole,
-                'agenda_role_label'  => $agendaRoleLabel,
-                'simpati_roles'      => $simpatiRoles,
-                'is_admin'           => $isAdmin,
-                'is_pimpinan'        => $isPimpinan,
-                'is_kepala_bps'      => $isKepalaBps,
-                'is_madya'           => $isMadya,
-                'is_ketua_tim'       => $isKetuaTim,
-                'is_admin_pst'       => $isAdminPst,
-                'can_access_simpati' => $canAccessSimpati,
-            ]
-        ]);
+        $fotoUrl = $user->foto ? url('storage/foto/' . $user->foto) : ($ssoFoto ?: null);
+
+        return [
+            'id'                 => $user->id,
+            'niplama'            => $user->niplama,
+            'nipbaru'            => $user->nipbaru,
+            'nama_lengkap'       => $user->nama_lengkap,
+            'username'           => $user->username,
+            'email'              => $user->email,
+            'foto'               => $fotoUrl,
+            'jabatan'            => $jabatan->nm_jabatan ?? ($ssoJabatan ?: $roleLabel),
+            'organisasi'         => $jabatan->nm_organisasi ?? ($ssoOrg ?: 'BPS Sulawesi Tenggara'),
+            'id_satker'          => $jabatan->id_satker ?? '7400',
+            'role'               => $roleLabel,
+            'agenda_role'        => $agendaRole,
+            'agenda_role_label'  => $agendaRoleLabel,
+            'simpati_roles'      => $simpatiRoles,
+            'is_admin'           => $isAdmin,
+            'is_pimpinan'        => $isPimpinan,
+            'is_kepala_bps'      => $isKepalaBps,
+            'is_madya'           => $isMadya,
+            'is_ketua_tim'       => $isKetuaTim,
+            'is_admin_pst'       => $isAdminPst,
+            'can_access_simpati' => $canAccessSimpati,
+        ];
     }
 
     /**

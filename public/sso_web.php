@@ -386,6 +386,7 @@ $handoffPayload = [
     'created_at'   => time(),
     'data'         => $data,
     'intended_url' => is_array($stateMeta) ? (string) ($stateMeta['intended_url'] ?? '') : '',
+    'is_mobile'    => is_array($stateMeta) ? !empty($stateMeta['is_mobile']) : false,
     'sig'          => $appKey !== '' ? hash_hmac('sha256', json_encode($data), $appKey) : '',
 ];
 
