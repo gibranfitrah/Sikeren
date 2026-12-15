@@ -19,8 +19,8 @@
     <div class="w-full max-w-lg bg-white rounded-3xl border border-slate-200/80 shadow-xl overflow-hidden">
         <div class="bg-gradient-to-r @yield('banner_gradient', 'from-blue-700 via-blue-600 to-indigo-600') px-7 py-6 text-white flex items-center justify-between gap-4">
             <div class="flex items-center gap-3">
-                <div class="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}" alt="SIKEREN" class="w-7 h-7 object-contain">
+                <div class="w-11 h-11 flex items-center justify-center shrink-0">
+                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=3" alt="siKeren" class="w-11 h-11 object-contain drop-shadow-md">
                 </div>
                 <div>
                     <p class="text-[11px] font-bold uppercase tracking-widest text-white/80">SIKEREN &bull; BPS Prov. Sultra</p>

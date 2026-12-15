@@ -255,18 +255,17 @@
            class="bg-slate-900 shadow-xl shrink-0 flex flex-col z-30 relative select-none">
         
         <!-- Sidebar Header (Fixed Height 16 = 64px) -->
-        <div class="h-16 shrink-0 flex items-center px-4 border-b border-slate-800/80 bg-slate-950/40">
-            <a href="/dashboard" class="flex items-center gap-3 group w-full overflow-hidden" :title="sidebarCollapsed ? 'Sikeren Dashboard' : ''">
-                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0 p-1 group-hover:scale-105 transition-transform duration-200">
-                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}" alt="Sikeren"
-                         class="w-full h-full object-contain rounded-lg"
+        <div class="h-16 shrink-0 flex items-center px-3.5 border-b border-slate-800/80 bg-slate-950/40">
+            <a href="/dashboard" class="flex items-center gap-2.5 group w-full overflow-hidden" :title="sidebarCollapsed ? 'siKeren Dashboard' : ''">
+                <div class="w-10 h-10 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform duration-200">
+                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=3" alt="siKeren"
+                         class="w-10 h-10 object-contain drop-shadow-md"
                          onerror="this.style.display='none'">
                 </div>
                 <div class="sidebar-text flex flex-col justify-center min-w-0">
-                    <span class="text-base font-extrabold tracking-tight text-white leading-tight">
-                        Sikeren
-                    </span>
-                    <span class="text-[10px] font-semibold text-slate-400 tracking-wider uppercase leading-none mt-0.5">
+                    <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=3" alt="siKeren"
+                         class="h-6 w-auto object-contain select-none" style="max-width: 120px; object-position: left center;">
+                    <span class="text-[9.5px] font-semibold text-slate-400 tracking-wider uppercase leading-none mt-1">
                         BPS PROV SULTRA
                     </span>
                 </div>

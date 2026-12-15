@@ -95,15 +95,16 @@
     <header class="sticky top-0 z-30 text-white shadow-lg" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #1d4ed8 100%);">
         <div class="pub-container py-3.5 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0">
-                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}" alt="SIKEREN" class="w-full h-full object-contain rounded-lg" onerror="this.style.display='none'">
+                <div class="w-11 h-11 flex items-center justify-center shrink-0">
+                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=3" alt="siKeren" class="w-11 h-11 object-contain drop-shadow-md" onerror="this.style.display='none'">
                 </div>
                 <div>
                     <div class="flex items-center gap-2 flex-wrap">
-                        <h1 class="text-base sm:text-lg font-black tracking-tight leading-tight">SIKEREN &mdash; Informasi Publik</h1>
+                        <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=3" alt="siKeren" class="h-6 w-auto object-contain select-none">
+                        <span class="text-sm sm:text-base font-extrabold tracking-tight text-blue-100 leading-tight">&mdash; Informasi Publik</span>
                         <span class="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 text-[10px] font-extrabold uppercase">Live</span>
                     </div>
-                    <p class="text-[11px] text-blue-100 font-medium">Badan Pusat Statistik Provinsi Sulawesi Tenggara</p>
+                    <p class="text-[11px] text-blue-100 font-medium mt-0.5">Badan Pusat Statistik Provinsi Sulawesi Tenggara</p>
                 </div>
             </div>
 

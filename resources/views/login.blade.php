@@ -203,8 +203,8 @@
         <div class="w-full md:w-1/2 p-8 md:p-12 flex flex-col justify-center">
             
             <div class="text-center mb-8">
-                <img src="{{ asset('assets/img/logo-sikeren-square.png') }}" alt="Sikeren Logo" class="sikeren-mini-logo w-20 h-20 mx-auto mb-4 drop-shadow-md cursor-pointer">
-                <h2 class="text-3xl font-bold text-gray-800">Sikeren</h2>
+                <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=3" alt="siKeren Logo" class="sikeren-mini-logo w-20 h-20 mx-auto mb-3 drop-shadow-md cursor-pointer object-contain">
+                <img src="{{ asset('assets/img/logo-sikeren.png') }}?v=3" alt="siKeren" class="h-10 w-auto mx-auto object-contain select-none">
                 <p class="text-gray-500 mt-2 font-medium">Sistem Kegiatan Terencana</p>
             </div>
 
@@ -377,9 +377,9 @@
 
                 <!-- Wrapper melayang + 3D tilt -->
                 <div class="sikeren-float-wrap w-full max-w-sm flex items-center justify-center">
-                    <div id="sikerenLogoCard" class="sikeren-logo-card w-full" title="SIKEREN â€” Sistem Kegiatan Terencana">
-                        <img src="{{ asset('assets/img/logo-sikeren.png') }}" alt="Logo SIKEREN" class="w-full h-auto block select-none pointer-events-none" draggable="false">
-                        <div class="sikeren-logo-shine" style="-webkit-mask-image: url('{{ asset('assets/img/logo-sikeren.png') }}'); mask-image: url('{{ asset('assets/img/logo-sikeren.png') }}');"></div>
+                    <div id="sikerenLogoCard" class="sikeren-logo-card w-full" title="siKeren — Sistem Kegiatan Terencana">
+                        <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=3" alt="Logo siKeren" class="w-full h-auto block select-none pointer-events-none" draggable="false">
+                        <div class="sikeren-logo-shine" style="-webkit-mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=3'); mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=3');"></div>
                     </div>
                 </div>
             </div>
