@@ -6,7 +6,7 @@
     <title>Presensi Peserta Rapat - Sikeren Mobile</title>
     
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <link rel="stylesheet" href="{{ asset('build/assets/app-D_z8x-ud.css') }}">
+    <link rel="stylesheet" href="{{ asset('build/assets/app-Cp0dssrh.css') }}">
 
     <style>
         :root {

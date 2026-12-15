@@ -15,24 +15,92 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 
     @vite(['resources/css/app.css'])
-    <link rel="stylesheet" href="{{ asset('build/assets/app-D_z8x-ud.css') }}">
+    <link rel="stylesheet" href="{{ asset('build/assets/app-Cp0dssrh.css') }}">
 
     <style>
         body { font-family: 'Inter', sans-serif; }
+
+        /* Explicit responsive grids agar layout selalu lebar & proporsional di semua ukuran layar */
+        .pub-container {
+            width: 100%;
+            max-width: 1280px;
+            margin-left: auto;
+            margin-right: auto;
+            padding-left: 1rem;
+            padding-right: 1rem;
+        }
+        @media (min-width: 640px) {
+            .pub-container { padding-left: 1.5rem; padding-right: 1.5rem; }
+        }
+        @media (min-width: 1024px) {
+            .pub-container { padding-left: 2rem; padding-right: 2rem; }
+        }
+
+        .pub-grid-top,
+        .pub-grid-main {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1.25rem;
+            align-items: stretch;
+        }
+        @media (min-width: 1024px) {
+            .pub-grid-top { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
+            .pub-grid-main { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+        }
+
+        .pub-grid-2 {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1rem;
+        }
+        @media (min-width: 768px) {
+            .pub-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        .pub-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.75rem;
+        }
+        @media (min-width: 640px) {
+            .pub-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        }
+
+        .pub-cs-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.625rem;
+        }
+        @media (min-width: 640px) {
+            .pub-cs-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+        @media (min-width: 1024px) {
+            .pub-cs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
     </style>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
 
+    @php
+        $todayDc = $dressCode['today'] ?? (is_array($dressCode) ? $dressCode : []);
+        $dcHari = $todayDc['hari'] ?? $nowWita->copy()->locale('id')->translatedFormat('l');
+        $dcAtasan = $todayDc['atasan'] ?? 'Pakaian Dinas Harian';
+        $dcBawahan = $todayDc['bawahan'] ?? 'Celana / Rok Rapi';
+        $dcDeskripsi = $todayDc['deskripsi'] ?? ($todayDc['catatan'] ?? '');
+        $dcAtasanHex = $todayDc['atasan_hex'] ?? '#1e3a8a';
+        $dcBawahanHex = $todayDc['bawahan_hex'] ?? '#0f172a';
+    @endphp
+
     {{-- TOP NAVBAR PUBLIK --}}
     <header class="sticky top-0 z-30 text-white shadow-lg" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #1d4ed8 100%);">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="pub-container py-3.5 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0">
                     <img src="{{ asset('assets/img/logo-sikeren-square.png') }}" alt="SIKEREN" class="w-full h-full object-contain rounded-lg" onerror="this.style.display='none'">
                 </div>
                 <div>
-                    <div class="flex items-center gap-2">
-                        <h1 class="text-base sm:text-lg font-black tracking-tight leading-tight">SIKEREN — Informasi Publik</h1>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-base sm:text-lg font-black tracking-tight leading-tight">SIKEREN &mdash; Informasi Publik</h1>
                         <span class="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 text-[10px] font-extrabold uppercase">Live</span>
                     </div>
                     <p class="text-[11px] text-blue-100 font-medium">Badan Pusat Statistik Provinsi Sulawesi Tenggara</p>
@@ -45,7 +113,7 @@
                     <div class="text-xs font-mono font-extrabold text-blue-200" id="publicClockWita">{{ $nowWita->format('H:i:s') }} WITA</div>
                 </div>
                 <a href="{{ route('login') }}"
-                   class="px-4 py-2 rounded-xl bg-white text-blue-900 hover:bg-blue-50 text-xs font-extrabold shadow-sm transition inline-flex items-center gap-1.5">
+                   class="px-4 py-2 rounded-xl bg-white text-blue-900 hover:bg-blue-50 text-xs font-extrabold shadow-sm transition inline-flex items-center gap-1.5 shrink-0">
                     <span>Masuk Pegawai (SSO)</span>
                     <span>&rarr;</span>
                 </a>
@@ -54,37 +122,37 @@
     </header>
 
     {{-- KONTEN UTAMA --}}
-    <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
+    <main class="pub-container py-6 space-y-6 flex-1">
 
         {{-- 1. BARIS ATAS: BANNER SAMBUTAN & PAKAIAN DINAS HARI INI --}}
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div class="lg:col-span-8 bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div class="pub-grid-top">
+            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-4">
                 <div>
-                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10.5px] font-extrabold uppercase tracking-wider">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10.5px] font-extrabold uppercase tracking-wider">
                         <span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
                         Layanan Terbuka Tanpa Login
                     </span>
-                    <h2 class="text-xl sm:text-2xl font-black text-slate-900 mt-2 leading-snug">
+                    <h2 class="text-xl sm:text-2xl font-black text-slate-900 mt-2.5 leading-snug">
                         Selamat Datang di BPS Provinsi Sulawesi Tenggara
                     </h2>
                     <p class="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
                         Pantau informasi layanan harian secara transparan: jadwal petugas Pelayanan Statistik Terpadu (PST), PPID, keamanan kantor (Satpam), agenda kegiatan &amp; rapat, serta ketersediaan ruangan pertemuan hari ini.
                     </p>
                 </div>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
-                    <div class="p-3 rounded-2xl bg-blue-50/70 border border-blue-100">
+                <div class="pub-kpi-grid pt-1">
+                    <div class="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-100">
                         <span class="text-[10px] font-bold text-blue-600 uppercase">Petugas PST</span>
                         <p class="text-lg font-black text-blue-950 mt-0.5">{{ $pstSesi1->count() + $pstSesi2->count() }} Org</p>
                     </div>
-                    <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-100">
+                    <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100">
                         <span class="text-[10px] font-bold text-indigo-600 uppercase">Petugas PPID</span>
                         <p class="text-lg font-black text-indigo-950 mt-0.5">{{ ($ppidSesi1 ? 1 : 0) + ($ppidSesi2 ? 1 : 0) }} Org</p>
                     </div>
-                    <div class="p-3 rounded-2xl bg-amber-50/70 border border-amber-100">
+                    <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-100">
                         <span class="text-[10px] font-bold text-amber-700 uppercase">Satpam Jaga</span>
                         <p class="text-lg font-black text-amber-950 mt-0.5">{{ $satpamShift1->count() + $satpamShift2->count() }} Org</p>
                     </div>
-                    <div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-100">
+                    <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-100">
                         <span class="text-[10px] font-bold text-emerald-700 uppercase">Agenda Hari Ini</span>
                         <p class="text-lg font-black text-emerald-950 mt-0.5">{{ $agendaHariIni->count() }}</p>
                     </div>
@@ -92,42 +160,48 @@
             </div>
 
             {{-- Pakaian Dinas Hari Ini --}}
-            <div class="lg:col-span-4 bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col justify-between">
-                <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div class="rounded-3xl shadow-sm p-5 sm:p-6 flex flex-col justify-between text-white border border-blue-500/30"
+                 style="background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 60%, #2563eb 100%);">
+                <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/15">
                     <div>
-                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-blue-600">Info Kedinasan</span>
-                        <h3 class="text-sm font-black text-slate-900">Pakaian Dinas Hari Ini</h3>
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-blue-200">Info Kedinasan</span>
+                        <h3 class="text-sm font-black text-white">Pakaian Dinas Hari Ini</h3>
                     </div>
-                    <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-bold">
-                        {{ $dressCode['hari'] ?? $nowWita->copy()->locale('id')->translatedFormat('l') }}
+                    <span class="px-2.5 py-1 rounded-lg bg-white/15 border border-white/25 text-white text-[10.5px] font-extrabold">
+                        {{ $dcHari }}
                     </span>
                 </div>
-                <div class="py-3 space-y-2.5">
-                    <p class="text-sm font-black text-blue-900">{{ $dressCode['nama'] ?? ($dressCode['judul'] ?? 'Pakaian Dinas Harian') }}</p>
-                    <div class="grid grid-cols-2 gap-2 text-xs">
-                        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                            <span class="text-[10px] font-bold text-slate-400 uppercase block">Atasan</span>
-                            <span class="font-bold text-slate-800 block mt-0.5">{{ $dressCode['atasan'] ?? '-' }}</span>
+                <div class="py-3.5 space-y-3">
+                    <div class="pub-grid-2" style="gap: 0.625rem;">
+                        <div class="p-3 rounded-2xl bg-white/10 border border-white/20">
+                            <div class="flex items-center gap-1.5 mb-1">
+                                <span class="w-3 h-3 rounded-full border border-white/60 shrink-0" style="background-color: {{ $dcAtasanHex }};"></span>
+                                <span class="text-[10px] font-bold text-blue-100 uppercase">Atasan</span>
+                            </div>
+                            <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcAtasan }}</span>
                         </div>
-                        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                            <span class="text-[10px] font-bold text-slate-400 uppercase block">Bawahan</span>
-                            <span class="font-bold text-slate-800 block mt-0.5">{{ $dressCode['bawahan'] ?? '-' }}</span>
+                        <div class="p-3 rounded-2xl bg-white/10 border border-white/20">
+                            <div class="flex items-center gap-1.5 mb-1">
+                                <span class="w-3 h-3 rounded-full border border-white/60 shrink-0" style="background-color: {{ $dcBawahanHex }};"></span>
+                                <span class="text-[10px] font-bold text-blue-100 uppercase">Bawahan</span>
+                            </div>
+                            <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcBawahan }}</span>
                         </div>
                     </div>
-                    @if(!empty($dressCode['keterangan']))
-                        <p class="text-[11px] text-slate-500 leading-relaxed">{{ $dressCode['keterangan'] }}</p>
+                    @if(!empty($dcDeskripsi))
+                        <p class="text-[11px] text-blue-100 leading-relaxed">{{ $dcDeskripsi }}</p>
                     @endif
                 </div>
-                <div class="pt-2 border-t border-slate-100 text-[10.5px] text-slate-400">
-                    Jam Layanan PST: Senin–Kamis 08:00–15:30 WITA &bull; Jumat 08:00–15:30 WITA
+                <div class="pt-2.5 border-t border-white/15 text-[10.5px] text-blue-100/90">
+                    Jam Layanan PST: Senin&ndash;Jumat 08:00&ndash;15:30 WITA
                 </div>
             </div>
         </div>
 
         {{-- 2. PETUGAS PELAYANAN PUBLIK HARI INI (PST, PPID, SATPAM, CS) --}}
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="pub-grid-main">
             {{-- Kiri: Petugas Layanan PST & PPID --}}
-            <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
+            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
                 <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
                     <div>
                         <h3 class="text-base font-black text-slate-900">Petugas Pelayanan Publik (PST &amp; PPID)</h3>
@@ -135,29 +209,31 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="pub-grid-2">
                     {{-- Sesi 1 --}}
-                    <div class="rounded-2xl border border-blue-200/80 bg-blue-50/30 p-4 space-y-3">
-                        <div class="flex items-center justify-between border-b border-blue-100 pb-2">
-                            <span class="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-[10.5px] font-extrabold uppercase">Sesi 1 (Pagi)</span>
-                            <span class="text-[11px] font-mono font-bold text-blue-800">{{ $nowWita->isFriday() ? '08:00–11:30' : '08:00–12:00' }} WITA</span>
-                        </div>
-                        <div class="space-y-2">
-                            @forelse($pstSesi1 as $p)
-                                <div class="p-2.5 rounded-xl bg-white border {{ $p->is_frontliner ? 'border-purple-200 bg-purple-50/40' : 'border-slate-200' }} flex items-center justify-between gap-2">
-                                    <div class="min-w-0">
-                                        <p class="text-xs font-extrabold text-slate-900 truncate">{{ $p->display_nama }}</p>
-                                        <p class="text-[10px] text-slate-500">{{ $p->is_frontliner ? 'Frontliner PST' : 'Petugas Layanan PST' }}</p>
+                    <div class="rounded-2xl border border-blue-200/80 bg-blue-50/30 p-4 space-y-3 flex flex-col justify-between">
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between border-b border-blue-100 pb-2">
+                                <span class="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-[10.5px] font-extrabold uppercase">Sesi 1 (Pagi)</span>
+                                <span class="text-[11px] font-mono font-bold text-blue-800">{{ $nowWita->isFriday() ? '08:00–11:30' : '08:00–12:00' }} WITA</span>
+                            </div>
+                            <div class="space-y-2">
+                                @forelse($pstSesi1 as $p)
+                                    <div class="p-2.5 rounded-xl bg-white border {{ $p->is_frontliner ? 'border-purple-200 bg-purple-50/40' : 'border-slate-200' }} flex items-center justify-between gap-2">
+                                        <div class="min-w-0">
+                                            <p class="text-xs font-extrabold text-slate-900 truncate">{{ $p->display_nama }}</p>
+                                            <p class="text-[10px] text-slate-500">{{ $p->is_frontliner ? 'Frontliner PST' : 'Petugas Layanan PST' }}</p>
+                                        </div>
+                                        @if($p->is_frontliner)
+                                            <span class="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-extrabold uppercase shrink-0">Frontliner</span>
+                                        @endif
                                     </div>
-                                    @if($p->is_frontliner)
-                                        <span class="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-extrabold uppercase shrink-0">Frontliner</span>
-                                    @endif
-                                </div>
-                            @empty
-                                <p class="text-xs text-slate-400 italic text-center py-3">Belum ada jadwal Sesi 1</p>
-                            @endforelse
+                                @empty
+                                    <p class="text-xs text-slate-400 italic text-center py-3">Belum ada jadwal Sesi 1</p>
+                                @endforelse
+                            </div>
                         </div>
-                        <div class="pt-2 border-t border-indigo-100">
+                        <div class="pt-2.5 border-t border-indigo-100">
                             <span class="text-[10px] font-extrabold text-indigo-700 uppercase block mb-1">Petugas PPID (Sesi 1)</span>
                             <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs font-bold text-indigo-950">
                                 {{ $ppidSesi1 ? (!empty($ppidSesi1->pengganti_nama) ? $ppidSesi1->pengganti_nama : $ppidSesi1->nama) : 'Tidak ada jadwal' }}
@@ -166,27 +242,29 @@
                     </div>
 
                     {{-- Sesi 2 --}}
-                    <div class="rounded-2xl border border-indigo-200/80 bg-indigo-50/25 p-4 space-y-3">
-                        <div class="flex items-center justify-between border-b border-indigo-100 pb-2">
-                            <span class="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-extrabold uppercase">Sesi 2 (Siang)</span>
-                            <span class="text-[11px] font-mono font-bold text-indigo-800">13:00–15:30 WITA</span>
-                        </div>
-                        <div class="space-y-2">
-                            @forelse($pstSesi2 as $p)
-                                <div class="p-2.5 rounded-xl bg-white border {{ $p->is_frontliner ? 'border-purple-200 bg-purple-50/40' : 'border-slate-200' }} flex items-center justify-between gap-2">
-                                    <div class="min-w-0">
-                                        <p class="text-xs font-extrabold text-slate-900 truncate">{{ $p->display_nama }}</p>
-                                        <p class="text-[10px] text-slate-500">{{ $p->is_frontliner ? 'Frontliner PST' : 'Petugas Layanan PST' }}</p>
+                    <div class="rounded-2xl border border-indigo-200/80 bg-indigo-50/25 p-4 space-y-3 flex flex-col justify-between">
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between border-b border-indigo-100 pb-2">
+                                <span class="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-extrabold uppercase">Sesi 2 (Siang)</span>
+                                <span class="text-[11px] font-mono font-bold text-indigo-800">13:00–15:30 WITA</span>
+                            </div>
+                            <div class="space-y-2">
+                                @forelse($pstSesi2 as $p)
+                                    <div class="p-2.5 rounded-xl bg-white border {{ $p->is_frontliner ? 'border-purple-200 bg-purple-50/40' : 'border-slate-200' }} flex items-center justify-between gap-2">
+                                        <div class="min-w-0">
+                                            <p class="text-xs font-extrabold text-slate-900 truncate">{{ $p->display_nama }}</p>
+                                            <p class="text-[10px] text-slate-500">{{ $p->is_frontliner ? 'Frontliner PST' : 'Petugas Layanan PST' }}</p>
+                                        </div>
+                                        @if($p->is_frontliner)
+                                            <span class="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-extrabold uppercase shrink-0">Frontliner</span>
+                                        @endif
                                     </div>
-                                    @if($p->is_frontliner)
-                                        <span class="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-extrabold uppercase shrink-0">Frontliner</span>
-                                    @endif
-                                </div>
-                            @empty
-                                <p class="text-xs text-slate-400 italic text-center py-3">Belum ada jadwal Sesi 2</p>
-                            @endforelse
+                                @empty
+                                    <p class="text-xs text-slate-400 italic text-center py-3">Belum ada jadwal Sesi 2</p>
+                                @endforelse
+                            </div>
                         </div>
-                        <div class="pt-2 border-t border-indigo-100">
+                        <div class="pt-2.5 border-t border-indigo-100">
                             <span class="text-[10px] font-extrabold text-indigo-700 uppercase block mb-1">Petugas PPID (Sesi 2)</span>
                             <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs font-bold text-indigo-950">
                                 {{ $ppidSesi2 ? (!empty($ppidSesi2->pengganti_nama) ? $ppidSesi2->pengganti_nama : $ppidSesi2->nama) : 'Tidak ada jadwal' }}
@@ -197,13 +275,13 @@
             </div>
 
             {{-- Kanan: Satpam (3 Petugas/Shift, cutoff 08:00) & CS --}}
-            <div class="lg:col-span-5 space-y-5">
+            <div class="space-y-5 flex flex-col">
                 <div class="bg-white rounded-3xl border border-amber-200/80 shadow-xs p-5 space-y-3">
                     <div class="border-b border-amber-100 pb-2.5">
                         <h3 class="text-sm font-black text-slate-900">Petugas Keamanan / Satpam (3 Petugas / Shift)</h3>
                         <p class="text-[11px] text-slate-500">Pergantian hari tugas pukul 08:00 WITA &bull; Periode {{ $satpamOpLabel }}</p>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="pub-grid-2" style="gap: 0.75rem;">
                         <div class="p-3 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-1.5">
                             <div class="flex items-center justify-between text-[10px] font-extrabold text-amber-900 pb-1 border-b border-amber-200/60">
                                 <span>SHIFT 1</span>
@@ -229,11 +307,11 @@
                     </div>
                 </div>
 
-                <div class="bg-white rounded-3xl border border-emerald-200/80 shadow-xs p-5 space-y-3">
+                <div class="bg-white rounded-3xl border border-emerald-200/80 shadow-xs p-5 space-y-3 flex-1">
                     <div class="border-b border-emerald-100 pb-2">
                         <h3 class="text-sm font-black text-slate-900">Petugas Cleaning Service (Standby Area)</h3>
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="pub-cs-grid">
                         @foreach($csRoster as $cs)
                             <div class="p-2.5 rounded-xl bg-emerald-50/40 border border-emerald-100">
                                 <span class="text-[9.5px] font-extrabold uppercase text-emerald-700 block">{{ $cs->area }}</span>
@@ -246,9 +324,9 @@
         </div>
 
         {{-- 3. AGENDA KEGIATAN & STATUS RUANGAN HARI INI --}}
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="pub-grid-main">
             {{-- Agenda Hari Ini & Mendatang --}}
-            <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
+            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
                 <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div>
                         <h3 class="text-base font-black text-slate-900">Agenda &amp; Kegiatan BPS Sultra</h3>
@@ -300,7 +378,7 @@
             </div>
 
             {{-- Status Ruangan Rapat Hari Ini --}}
-            <div class="lg:col-span-5 bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
+            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
                 <div class="border-b border-slate-100 pb-3">
                     <h3 class="text-base font-black text-slate-900">Status Ruangan Pertemuan</h3>
                     <p class="text-xs text-slate-500">Pemantauan jadwal pemakaian ruangan hari ini</p>
@@ -336,7 +414,7 @@
                             <p class="text-xs font-black text-amber-900">Ruangan Lainnya Hari Ini</p>
                             @foreach($customBookings as $cb)
                                 <div class="flex items-center justify-between text-[11px] gap-2">
-                                    <span class="font-semibold text-slate-800 truncate"><strong>{{ $cb->nama_ruangan }}</strong> — {{ $cb->nama_acara }}</span>
+                                    <span class="font-semibold text-slate-800 truncate"><strong>{{ $cb->nama_ruangan }}</strong> &mdash; {{ $cb->nama_acara }}</span>
                                     <span class="font-mono text-amber-800 shrink-0">{{ substr($cb->start_time, 0, 5) }}–{{ substr($cb->end_time, 0, 5) }}</span>
                                 </div>
                             @endforeach
@@ -350,8 +428,8 @@
 
     {{-- FOOTER --}}
     <footer class="border-t border-slate-200 bg-white py-4 mt-8">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-            <span>&copy; {{ date('Y') }} <strong>SIKEREN</strong> — Badan Pusat Statistik Provinsi Sulawesi Tenggara</span>
+        <div class="pub-container flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <span>&copy; {{ date('Y') }} <strong>SIKEREN</strong> &mdash; Badan Pusat Statistik Provinsi Sulawesi Tenggara</span>
             <span>Halaman Informasi Publik &bull; Diperbarui otomatis setiap 5 menit</span>
         </div>
     </footer>

@@ -11,7 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <link rel="stylesheet" href="{{ asset('build/assets/app-D_z8x-ud.css') }}">
+    <link rel="stylesheet" href="{{ asset('build/assets/app-Cp0dssrh.css') }}">
 
     <style>
         body { font-family: 'Inter', sans-serif; }

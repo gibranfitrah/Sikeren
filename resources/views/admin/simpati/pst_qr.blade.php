@@ -40,9 +40,14 @@
         </div>
     @endif
 
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <style>
+        .pst-qr-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+        @media (min-width: 1024px) { .pst-qr-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
+    </style>
+
+    <div class="pst-qr-grid">
         {{-- Kolom Kiri: QR Code Lama SIKEREN --}}
-        <div class="lg:col-span-5 bg-white rounded-3xl border border-slate-200 shadow-sm p-6 flex flex-col items-center text-center space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 flex flex-col items-center text-center space-y-4">
             <div class="w-full flex items-center justify-between border-b border-slate-100 pb-3">
                 <div class="text-left">
                     <h3 class="text-sm font-black text-slate-900">QR Code Aktif PST</h3>
@@ -80,7 +85,7 @@
         </div>
 
         {{-- Kolom Kanan: Daftar Petugas PST Hari Ini & Status Kehadiran --}}
-        <div class="lg:col-span-7 bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
             <div class="p-5 border-b border-slate-100 flex items-center justify-between gap-3">
                 <div>
                     <h3 class="text-sm font-black text-slate-900">Petugas PST Bertugas Hari Ini</h3>
