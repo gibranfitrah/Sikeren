@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Schema;
 
 class AgendaPjController extends Controller
 {
@@ -48,19 +49,32 @@ class AgendaPjController extends Controller
         $todayStr = Carbon::now('Asia/Makassar')->format('Y-m-d');
 
         // Ambil seluruh Rapat & Kegiatan (kecuali Jadwal Pimpinan khusus Time Schedule) yang memiliki PJ / Pemimpin / Pembuat
+        $hasIdUserCol    = Schema::hasColumn('tasks', 'id_user');
+        $hasCreatedByCol = Schema::hasColumn('tasks', 'created_by');
+        $hasDibuatOlehCol = Schema::hasColumn('tasks', 'dibuat_oleh');
+
         $rawTasks = Task::with(['creator', 'penugasans', 'subKegiatans'])
             ->where(function ($q) {
                 $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
             })
-            ->where(function ($q) {
+            ->where(function ($q) use ($hasIdUserCol, $hasCreatedByCol, $hasDibuatOlehCol) {
                 $q->where(function ($sub) {
                     $sub->whereNotNull('penanggung_jawab')->where('penanggung_jawab', '!=', '');
                 })
                 ->orWhere(function ($sub) {
                     $sub->whereNotNull('pemimpin')->where('pemimpin', '!=', '');
-                })
-                ->orWhereNotNull('id_user')
-                ->orWhereNotNull('created_by');
+                });
+                if ($hasIdUserCol) {
+                    $q->orWhereNotNull('id_user');
+                }
+                if ($hasCreatedByCol) {
+                    $q->orWhereNotNull('created_by');
+                }
+                if ($hasDibuatOlehCol) {
+                    $q->orWhere(function ($sub) {
+                        $sub->whereNotNull('dibuat_oleh')->where('dibuat_oleh', '!=', '');
+                    });
+                }
             })
             ->orderByDesc('start_date')
             ->orderByDesc('id')
