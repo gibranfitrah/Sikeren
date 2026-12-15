@@ -1080,6 +1080,16 @@ class DashboardController extends Controller
         $satpamOffList = $satpamOffList ?? collect();
         $satpamIsPreCutoff = $satpamIsPreCutoff ?? false;
 
+        $papanNarasi = class_exists(\App\Support\PapanNarasiHelper::class)
+            ? \App\Support\PapanNarasiHelper::get()
+            : [];
+        $canEditPapanNarasi = $user && class_exists(\App\Support\PapanNarasiHelper::class)
+            ? \App\Support\PapanNarasiHelper::canEdit($user)
+            : false;
+        $papanNarasiEditorLabel = $canEditPapanNarasi && class_exists(\App\Support\PapanNarasiHelper::class)
+            ? \App\Support\PapanNarasiHelper::editRoleLabel($user)
+            : '';
+
         return view('dashboard', compact(
             'userArr',
             'allTasks',
@@ -1106,6 +1116,9 @@ class DashboardController extends Controller
             'petugasHariIni',
             'todayPstOfficers',
             'dressCode',
+            'papanNarasi',
+            'canEditPapanNarasi',
+            'papanNarasiEditorLabel',
             'csPoolList',
             'satpamOpDateLabel',
             'satpamOffList',
@@ -1120,5 +1133,83 @@ class DashboardController extends Controller
             'agendaRoleLabel',
             'canViewKepalaBpsTab'
         ));
-    }   
+    }
+
+    /**
+     * Simpan pembaruan Papan Narasi & Maklumat Pelayanan.
+     * Hanya dapat diakses oleh Super Admin, Kepala BPS, Pegawai Madya, Tim Bagian Umum, & Sekretaris.
+     */
+    public function updatePapanNarasi(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        if (!\App\Support\PapanNarasiHelper::canEdit($user)) {
+            $msg = 'Akses ditolak. Hanya Super Admin, Kepala BPS, Pegawai Madya, atau Pegawai Tim Bagian Umum yang dapat mengedit Papan Narasi.';
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            return back()->with('error', $msg);
+        }
+
+        $validated = $request->validate([
+            'judul_papan'     => 'nullable|string|max:120',
+            'subjudul_papan'  => 'nullable|string|max:120',
+            'visi_badge'      => 'nullable|string|max:40',
+            'visi_judul'      => 'nullable|string|max:240',
+            'visi_teks'       => 'nullable|string|max:1500',
+            'kartu_1_label'   => 'nullable|string|max:60',
+            'kartu_1_judul'   => 'nullable|string|max:80',
+            'kartu_1_teks'    => 'nullable|string|max:400',
+            'kartu_2_label'   => 'nullable|string|max:60',
+            'kartu_2_judul'   => 'nullable|string|max:80',
+            'kartu_2_teks'    => 'nullable|string|max:400',
+            'kartu_3_label'   => 'nullable|string|max:60',
+            'kartu_3_judul'   => 'nullable|string|max:80',
+            'kartu_3_teks'    => 'nullable|string|max:400',
+            'maklumat_judul'  => 'nullable|string|max:150',
+            'maklumat_teks'   => 'nullable|string|max:1500',
+            'maklumat_lokasi' => 'nullable|string|max:200',
+            'nilai_badge'     => 'nullable|string|max:40',
+            'nilai_teks'      => 'nullable|string|max:800',
+            'berakhlak_items' => 'nullable',
+        ]);
+
+        $saved = \App\Support\PapanNarasiHelper::save($validated, $user);
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Papan Narasi & Maklumat Pelayanan berhasil diperbarui.',
+                'data'    => $saved,
+            ]);
+        }
+
+        return back()->with('success', 'Papan Narasi & Maklumat Pelayanan berhasil diperbarui.');
+    }
+
+    /**
+     * Kembalikan isi Papan Narasi & Maklumat Pelayanan ke teks bawaan default.
+     */
+    public function resetPapanNarasi(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        if (!\App\Support\PapanNarasiHelper::canEdit($user)) {
+            $msg = 'Akses ditolak. Anda tidak memiliki izin untuk mereset Papan Narasi.';
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            return back()->with('error', $msg);
+        }
+
+        $defaults = \App\Support\PapanNarasiHelper::reset();
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Papan Narasi berhasil dikembalikan ke konten bawaan.',
+                'data'    => $defaults,
+            ]);
+        }
+
+        return back()->with('success', 'Papan Narasi berhasil dikembalikan ke konten bawaan.');
+    }
 }

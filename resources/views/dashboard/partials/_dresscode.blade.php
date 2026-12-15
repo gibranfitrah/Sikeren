@@ -758,7 +758,150 @@
     @endif
 
         {{-- SISI KANAN: PAPAN NARASI & MAKLUMAT PELAYANAN BPS PROV. SULTRA --}}
-        <div x-data="{ activeNarasiTab: 'kinerja' }" class="{{ $todayDc ? 'lg:col-span-7' : 'lg:col-span-12' }} flex flex-col">
+        @php
+            $narasiData = !empty($papanNarasi) && is_array($papanNarasi)
+                ? $papanNarasi
+                : (class_exists(\App\Support\PapanNarasiHelper::class) ? \App\Support\PapanNarasiHelper::get() : []);
+            $canEditNarasi = isset($canEditPapanNarasi)
+                ? (bool) $canEditPapanNarasi
+                : (\App\Support\SsoAuth::user() && class_exists(\App\Support\PapanNarasiHelper::class) && \App\Support\PapanNarasiHelper::canEdit(\App\Support\SsoAuth::user()));
+            $narasiEditorLabel = $papanNarasiEditorLabel ?? ($canEditNarasi && \App\Support\SsoAuth::user() && class_exists(\App\Support\PapanNarasiHelper::class)
+                ? \App\Support\PapanNarasiHelper::editRoleLabel(\App\Support\SsoAuth::user())
+                : '');
+        @endphp
+        <script type="application/json" id="papan-narasi-initial-data">{!! json_encode($narasiData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) !!}</script>
+        <div x-data="{
+                activeNarasiTab: 'kinerja',
+                showNarasiModal: false,
+                editNarasiTab: 'kinerja',
+                savingNarasi: false,
+                resettingNarasi: false,
+                narasiError: '',
+                narasi: {},
+                form: {},
+                berakhlakText: '',
+                init() {
+                    try {
+                        const el = document.getElementById('papan-narasi-initial-data');
+                        this.narasi = el ? JSON.parse(el.textContent || '{}') : {};
+                    } catch (e) {
+                        this.narasi = {};
+                    }
+                    this.syncFormFromNarasi();
+                },
+                syncFormFromNarasi() {
+                    this.form = Object.assign({}, this.narasi);
+                    const items = Array.isArray(this.narasi.berakhlak_items) ? this.narasi.berakhlak_items : [];
+                    this.berakhlakText = items.join('\n');
+                },
+                openNarasiEditor(tab = null) {
+                    this.syncFormFromNarasi();
+                    this.editNarasiTab = tab || this.activeNarasiTab || 'kinerja';
+                    this.narasiError = '';
+                    this.showNarasiModal = true;
+                },
+                async saveNarasi() {
+                    if (this.savingNarasi) return;
+                    this.savingNarasi = true;
+                    this.narasiError = '';
+                    try {
+                        const payload = Object.assign({}, this.form, {
+                            berakhlak_items: this.berakhlakText
+                        });
+                        const res = await fetch('{{ route('dashboard.papan_narasi.update') }}', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                            },
+                            body: JSON.stringify(payload)
+                        });
+                        const json = await res.json();
+                        if (!res.ok || !json.success) {
+                            this.narasiError = json.message || 'Gagal menyimpan perubahan Papan Narasi.';
+                            return;
+                        }
+                        if (json.data) {
+                            this.narasi = json.data;
+                            this.syncFormFromNarasi();
+                        }
+                        this.showNarasiModal = false;
+                        if (typeof Swal !== 'undefined') {
+                            Swal.fire({
+                                icon: 'success',
+                                title: 'Papan Narasi Diperbarui',
+                                text: json.message || 'Perubahan Papan Narasi telah disimpan.',
+                                timer: 2200,
+                                showConfirmButton: false
+                            });
+                        }
+                    } catch (err) {
+                        this.narasiError = 'Terjadi kesalahan jaringan saat menyimpan Papan Narasi.';
+                    } finally {
+                        this.savingNarasi = false;
+                    }
+                },
+                async resetNarasiDefault() {
+                    if (this.resettingNarasi) return;
+                    let confirmed = false;
+                    if (typeof Swal !== 'undefined') {
+                        const r = await Swal.fire({
+                            icon: 'warning',
+                            title: 'Reset ke Konten Default?',
+                            text: 'Seluruh isi Papan Narasi, Maklumat, dan Core Values akan dikembalikan ke teks bawaan sistem.',
+                            showCancelButton: true,
+                            confirmButtonText: 'Ya, Reset Default',
+                            cancelButtonText: 'Batal',
+                            confirmButtonColor: '#dc2626'
+                        });
+                        confirmed = !!r.isConfirmed;
+                    } else {
+                        confirmed = window.confirm('Kembalikan seluruh isi Papan Narasi ke teks bawaan sistem?');
+                    }
+                    if (!confirmed) return;
+
+                    this.resettingNarasi = true;
+                    this.narasiError = '';
+                    try {
+                        const res = await fetch('{{ route('dashboard.papan_narasi.reset') }}', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                            },
+                            body: JSON.stringify({})
+                        });
+                        const json = await res.json();
+                        if (!res.ok || !json.success) {
+                            this.narasiError = json.message || 'Gagal mereset Papan Narasi.';
+                            return;
+                        }
+                        if (json.data) {
+                            this.narasi = json.data;
+                            this.syncFormFromNarasi();
+                        }
+                        this.showNarasiModal = false;
+                        if (typeof Swal !== 'undefined') {
+                            Swal.fire({
+                                icon: 'success',
+                                title: 'Berhasil Direset',
+                                text: json.message || 'Papan Narasi dikembalikan ke teks bawaan.',
+                                timer: 2200,
+                                showConfirmButton: false
+                            });
+                        }
+                    } catch (err) {
+                        this.narasiError = 'Terjadi kesalahan jaringan saat mereset Papan Narasi.';
+                    } finally {
+                        this.resettingNarasi = false;
+                    }
+                }
+            }"
+            class="{{ $todayDc ? 'lg:col-span-7' : 'lg:col-span-12' }} flex flex-col">
             <div class="w-full bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex-1 flex flex-col justify-between">
                 <div>
                     {{-- Header Tab Bar --}}
@@ -770,33 +913,48 @@
                                 </svg>
                             </div>
                             <div class="min-w-0">
-                                <h3 class="text-xs sm:text-sm font-extrabold text-slate-800 tracking-tight truncate">
-                                    Papan Narasi & Maklumat Pelayanan
+                                <h3 class="text-xs sm:text-sm font-extrabold text-slate-800 tracking-tight truncate" x-text="narasi.judul_papan || 'Papan Narasi & Maklumat Pelayanan'">
+                                    {{ $narasiData['judul_papan'] ?? 'Papan Narasi & Maklumat Pelayanan' }}
                                 </h3>
-                                <p class="text-[10px] sm:text-[10.5px] text-slate-500 truncate">BPS Provinsi Sulawesi Tenggara</p>
+                                <p class="text-[10px] sm:text-[10.5px] text-slate-500 truncate" x-text="narasi.subjudul_papan || 'BPS Provinsi Sulawesi Tenggara'">
+                                    {{ $narasiData['subjudul_papan'] ?? 'BPS Provinsi Sulawesi Tenggara' }}
+                                </p>
                             </div>
                         </div>
 
-                        {{-- Tab Selectors --}}
-                        <div class="flex items-center gap-1 p-1 bg-white rounded-xl border border-slate-200/80 shadow-2xs shrink-0 self-start sm:self-auto">
-                            <button type="button" 
-                                    @click="activeNarasiTab = 'kinerja'"
-                                    :class="activeNarasiTab === 'kinerja' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
-                                    class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
-                                Narasi Kinerja
-                            </button>
-                            <button type="button" 
-                                    @click="activeNarasiTab = 'maklumat'"
-                                    :class="activeNarasiTab === 'maklumat' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
-                                    class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
-                                Maklumat
-                            </button>
-                            <button type="button" 
-                                    @click="activeNarasiTab = 'berakhlak'"
-                                    :class="activeNarasiTab === 'berakhlak' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
-                                    class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
-                                Core Values
-                            </button>
+                        {{-- Tab Selectors + Tombol Edit (Khusus Super Admin, Kepala BPS, Pegawai Madya, & Tim Bagian Umum) --}}
+                        <div class="flex items-center gap-1.5 flex-wrap shrink-0 self-start sm:self-auto">
+                            <div class="flex items-center gap-1 p-1 bg-white rounded-xl border border-slate-200/80 shadow-2xs">
+                                <button type="button" 
+                                        @click="activeNarasiTab = 'kinerja'"
+                                        :class="activeNarasiTab === 'kinerja' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                                        class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
+                                    Narasi Kinerja
+                                </button>
+                                <button type="button" 
+                                        @click="activeNarasiTab = 'maklumat'"
+                                        :class="activeNarasiTab === 'maklumat' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                                        class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
+                                    Maklumat
+                                </button>
+                                <button type="button" 
+                                        @click="activeNarasiTab = 'berakhlak'"
+                                        :class="activeNarasiTab === 'berakhlak' ? 'bg-blue-600 text-white font-bold shadow-2xs' : 'text-slate-600 hover:text-slate-900 font-medium'"
+                                        class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
+                                    Core Values
+                                </button>
+                            </div>
+                            @if($canEditNarasi)
+                                <button type="button"
+                                        @click="openNarasiEditor(activeNarasiTab)"
+                                        title="Edit Papan Narasi ({{ $narasiEditorLabel }})"
+                                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition shadow-2xs cursor-pointer">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                                    </svg>
+                                    <span>Edit</span>
+                                </button>
+                            @endif
                         </div>
                     </div>
 
@@ -805,28 +963,30 @@
                         {{-- Tab 1: Narasi Kinerja & Fokus Kerja --}}
                         <div x-show="activeNarasiTab === 'kinerja'" class="space-y-3">
                             <div class="flex items-start gap-2.5">
-                                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-blue-50 text-blue-700 border border-blue-200 shrink-0 mt-0.5">
-                                    Visi BPS
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-blue-50 text-blue-700 border border-blue-200 shrink-0 mt-0.5"
+                                      x-text="narasi.visi_badge || 'Visi BPS'">
+                                    {{ $narasiData['visi_badge'] ?? 'Visi BPS' }}
                                 </span>
                                 <p class="text-xs sm:text-[12.5px] text-slate-700 leading-relaxed font-medium">
-                                    <strong>"Penyedia Data Statistik Berkualitas untuk Indonesia Maju."</strong> Seluruh tim kerja BPS Provinsi Sulawesi Tenggara diimbau untuk senantiasa mengawal integritas metodologi sensus/survei, ketepatan waktu pengumpulan data lapangan, serta percepatan penyelesaian notulen rapat dan administrasi penugasan via SIKEREN.
+                                    <strong x-text="narasi.visi_judul || ''">{{ $narasiData['visi_judul'] ?? '' }}</strong>
+                                    <span x-text="' ' + (narasi.visi_teks || '')"> {{ $narasiData['visi_teks'] ?? '' }}</span>
                                 </p>
                             </div>
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100 text-xs">
                                 <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase block">Fokus Layanan</span>
-                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate">PST Terpadu</strong>
-                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed">8 petugas/hari bersiaga melayani konsultasi statistik, rekomendasi data, dan perpustakaan digital.</p>
+                                    <span class="text-[10px] text-slate-400 font-bold uppercase block" x-text="narasi.kartu_1_label || 'Fokus Layanan'">{{ $narasiData['kartu_1_label'] ?? 'Fokus Layanan' }}</span>
+                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate" x-text="narasi.kartu_1_judul || 'PST Terpadu'">{{ $narasiData['kartu_1_judul'] ?? 'PST Terpadu' }}</strong>
+                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed" x-text="narasi.kartu_1_teks || ''">{{ $narasiData['kartu_1_teks'] ?? '' }}</p>
                                 </div>
                                 <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase block">Satu Data Indonesia</span>
-                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate">Metadata & Sektoral</strong>
-                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed">Memperkuat pembinaan statistik sektoral bagi OPD/instansi di seluruh Sulawesi Tenggara.</p>
+                                    <span class="text-[10px] text-slate-400 font-bold uppercase block" x-text="narasi.kartu_2_label || 'Satu Data Indonesia'">{{ $narasiData['kartu_2_label'] ?? 'Satu Data Indonesia' }}</span>
+                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate" x-text="narasi.kartu_2_judul || 'Metadata & Sektoral'">{{ $narasiData['kartu_2_judul'] ?? 'Metadata & Sektoral' }}</strong>
+                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed" x-text="narasi.kartu_2_teks || ''">{{ $narasiData['kartu_2_teks'] ?? '' }}</p>
                                 </div>
                                 <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase block">Disiplin Administrasi</span>
-                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate">Notulen & SPJ Tepat</strong>
-                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed">Agenda rapat & kegiatan selesai wajib diunggah notulen, presensi QR, dan laporan kegiatan.</p>
+                                    <span class="text-[10px] text-slate-400 font-bold uppercase block" x-text="narasi.kartu_3_label || 'Disiplin Administrasi'">{{ $narasiData['kartu_3_label'] ?? 'Disiplin Administrasi' }}</span>
+                                    <strong class="text-slate-800 text-[11.5px] mt-0.5 block truncate" x-text="narasi.kartu_3_judul || 'Notulen & SPJ Tepat'">{{ $narasiData['kartu_3_judul'] ?? 'Notulen & SPJ Tepat' }}</strong>
+                                    <p class="text-[10.5px] text-slate-500 mt-0.5 leading-relaxed" x-text="narasi.kartu_3_teks || ''">{{ $narasiData['kartu_3_teks'] ?? '' }}</p>
                                 </div>
                             </div>
                         </div>
@@ -836,14 +996,16 @@
                             <div class="p-3.5 sm:p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-950">
                                 <div class="flex items-center gap-2 mb-1">
                                     <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
-                                    <strong class="text-xs sm:text-sm font-bold uppercase tracking-wide text-emerald-900">Maklumat Pelayanan BPS Prov. Sultra:</strong>
+                                    <strong class="text-xs sm:text-sm font-bold uppercase tracking-wide text-emerald-900" x-text="narasi.maklumat_judul || 'Maklumat Pelayanan BPS Prov. Sultra:'">
+                                        {{ $narasiData['maklumat_judul'] ?? 'Maklumat Pelayanan BPS Prov. Sultra:' }}
+                                    </strong>
                                 </div>
-                                <p class="text-xs sm:text-[12px] leading-relaxed text-emerald-900/90 italic">
-                                    "Dengan ini, kami seluruh pimpinan dan pegawai BPS Provinsi Sulawesi Tenggara menyatakan sanggup menyelenggarakan pelayanan statistik sesuai standar pelayanan yang telah ditetapkan, dan apabila tidak menepati janji ini, kami siap menerima sanksi sesuai ketentuan peraturan perundang-undangan yang berlaku."
+                                <p class="text-xs sm:text-[12px] leading-relaxed text-emerald-900/90 italic" x-text="narasi.maklumat_teks || ''">
+                                    {{ $narasiData['maklumat_teks'] ?? '' }}
                                 </p>
                             </div>
                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 pt-0.5">
-                                <span>📍 Ruang Pelayanan Statistik Terpadu (PST) Lantai 1 BPS Prov Sultra</span>
+                                <span>📍 <span x-text="narasi.maklumat_lokasi || 'Ruang Pelayanan Statistik Terpadu (PST) Lantai 1 BPS Prov Sultra'">{{ $narasiData['maklumat_lokasi'] ?? 'Ruang Pelayanan Statistik Terpadu (PST) Lantai 1 BPS Prov Sultra' }}</span></span>
                                 <a href="{{ url('/admin/simpati/jadwal', [], false) }}" class="text-blue-600 hover:underline font-bold text-[11px] inline-flex items-center gap-1">
                                     <span>Lihat Jadwal Piket Petugas PST Hari Ini</span>
                                     <span>&rarr;</span>
@@ -854,26 +1016,216 @@
                         {{-- Tab 3: Core Values ASN BerAKHLAK & Nilai Inti BPS --}}
                         <div x-show="activeNarasiTab === 'berakhlak'" style="display: none;" class="space-y-3">
                             <div class="flex items-start gap-2.5">
-                                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0 mt-0.5">
-                                    Nilai Inti
+                                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0 mt-0.5"
+                                      x-text="narasi.nilai_badge || 'Nilai Inti'">
+                                    {{ $narasiData['nilai_badge'] ?? 'Nilai Inti' }}
                                 </span>
-                                <p class="text-xs sm:text-[12.5px] text-slate-700 leading-relaxed font-medium">
-                                    Insan BPS memegang teguh nilai inti <strong>PIA (Profesional, Integritas, Amanah)</strong> serta berorientasi pada <strong>ASN BerAKHLAK</strong>:
+                                <p class="text-xs sm:text-[12.5px] text-slate-700 leading-relaxed font-medium" x-text="narasi.nilai_teks || ''">
+                                    {{ $narasiData['nilai_teks'] ?? '' }}
                                 </p>
                             </div>
                             <div class="flex flex-wrap gap-1.5 pt-1">
-                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>Ber</strong>orientasi Pelayanan</span>
-                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>A</strong>kuntabel</span>
-                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>K</strong>ompeten</span>
-                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>H</strong>armonis</span>
-                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>L</strong>oyal</span>
-                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>A</strong>daptif</span>
-                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200"><strong>K</strong>olaboratif</span>
+                                <template x-for="(val, idx) in (narasi.berakhlak_items || [])" :key="idx">
+                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200" x-text="val"></span>
+                                </template>
                             </div>
                         </div>
                     </div>
                 </div>
+
+                {{-- Footer Info Pembaruan Terakhir (muncul bila pernah diedit) --}}
+                <div x-show="narasi.updated_by_name" style="display: none;"
+                     class="px-4 sm:px-5 py-2 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                    <span>Diperbarui oleh <strong class="text-slate-600" x-text="narasi.updated_by_name"></strong></span>
+                    <span x-text="narasi.updated_at_label || ''"></span>
+                </div>
             </div>
+
+            {{-- MODAL EDITOR PAPAN NARASI (Super Admin, Kepala BPS, Pegawai Madya, Tim Bagian Umum) --}}
+            @if($canEditNarasi)
+            <div x-show="showNarasiModal"
+                 x-cloak
+                 style="display: none;"
+                 class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+                 @keydown.escape.window="showNarasiModal = false">
+                <div @click.away="showNarasiModal = false"
+                     class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+                    {{-- Header Modal --}}
+                    <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h3 class="text-sm sm:text-base font-extrabold text-slate-800">Edit Papan Narasi &amp; Maklumat</h3>
+                                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                    Akses: {{ $narasiEditorLabel }}
+                                </span>
+                            </div>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Perubahan langsung tampil di Dashboard seluruh pegawai BPS Provinsi Sulawesi Tenggara.</p>
+                        </div>
+                        <button type="button" @click="showNarasiModal = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition cursor-pointer">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    {{-- Sub-tab Editor --}}
+                    <div class="px-5 pt-3 pb-2 bg-white border-b border-slate-100 flex items-center gap-1.5 flex-wrap">
+                        <button type="button" @click="editNarasiTab = 'kinerja'"
+                                :class="editNarasiTab === 'kinerja' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold'"
+                                class="px-3 py-1.5 rounded-xl text-xs transition cursor-pointer">
+                            1. Narasi Kinerja &amp; Fokus
+                        </button>
+                        <button type="button" @click="editNarasiTab = 'maklumat'"
+                                :class="editNarasiTab === 'maklumat' ? 'bg-emerald-600 text-white font-bold shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold'"
+                                class="px-3 py-1.5 rounded-xl text-xs transition cursor-pointer">
+                            2. Maklumat Pelayanan
+                        </button>
+                        <button type="button" @click="editNarasiTab = 'berakhlak'"
+                                :class="editNarasiTab === 'berakhlak' ? 'bg-indigo-600 text-white font-bold shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold'"
+                                class="px-3 py-1.5 rounded-xl text-xs transition cursor-pointer">
+                            3. Core Values
+                        </button>
+                    </div>
+
+                    {{-- Body Modal --}}
+                    <div class="p-5 overflow-y-auto space-y-4 flex-1">
+                        <div x-show="narasiError" style="display: none;"
+                             class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700"
+                             x-text="narasiError"></div>
+
+                        {{-- Editor Tab 1: Narasi Kinerja --}}
+                        <div x-show="editNarasiTab === 'kinerja'" class="space-y-3.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Judul Papan</label>
+                                    <input type="text" x-model="form.judul_papan" maxlength="120"
+                                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Subjudul</label>
+                                    <input type="text" x-model="form.subjudul_papan" maxlength="120"
+                                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Badge Utama</label>
+                                    <input type="text" x-model="form.visi_badge" maxlength="40"
+                                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Kutipan / Judul Narasi (Tebal)</label>
+                                    <input type="text" x-model="form.visi_judul" maxlength="240"
+                                           class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Isi Narasi / Arahan Kinerja</label>
+                                <textarea x-model="form.visi_teks" rows="3" maxlength="1500"
+                                          class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>
+                            </div>
+
+                            <div class="pt-2 border-t border-slate-100 space-y-3">
+                                <p class="text-[11px] font-extrabold text-slate-700 uppercase tracking-wide">3 Kartu Fokus Kerja (Bagian Bawah)</p>
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                                        <span class="text-[10px] font-extrabold text-blue-700 uppercase">Kartu 1</span>
+                                        <input type="text" x-model="form.kartu_1_label" placeholder="Label kecil" maxlength="60"
+                                               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+                                        <input type="text" x-model="form.kartu_1_judul" placeholder="Judul kartu" maxlength="80"
+                                               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white">
+                                        <textarea x-model="form.kartu_1_teks" rows="2" placeholder="Deskripsi singkat" maxlength="400"
+                                                  class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></textarea>
+                                    </div>
+                                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                                        <span class="text-[10px] font-extrabold text-blue-700 uppercase">Kartu 2</span>
+                                        <input type="text" x-model="form.kartu_2_label" placeholder="Label kecil" maxlength="60"
+                                               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+                                        <input type="text" x-model="form.kartu_2_judul" placeholder="Judul kartu" maxlength="80"
+                                               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white">
+                                        <textarea x-model="form.kartu_2_teks" rows="2" placeholder="Deskripsi singkat" maxlength="400"
+                                                  class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></textarea>
+                                    </div>
+                                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                                        <span class="text-[10px] font-extrabold text-blue-700 uppercase">Kartu 3</span>
+                                        <input type="text" x-model="form.kartu_3_label" placeholder="Label kecil" maxlength="60"
+                                               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+                                        <input type="text" x-model="form.kartu_3_judul" placeholder="Judul kartu" maxlength="80"
+                                               class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white">
+                                        <textarea x-model="form.kartu_3_teks" rows="2" placeholder="Deskripsi singkat" maxlength="400"
+                                                  class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"></textarea>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Editor Tab 2: Maklumat Pelayanan --}}
+                        <div x-show="editNarasiTab === 'maklumat'" style="display: none;" class="space-y-3.5">
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Judul Maklumat</label>
+                                <input type="text" x-model="form.maklumat_judul" maxlength="150"
+                                       class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Isi Maklumat Pelayanan</label>
+                                <textarea x-model="form.maklumat_teks" rows="4" maxlength="1500"
+                                          class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"></textarea>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Lokasi Layanan (Footer Maklumat)</label>
+                                <input type="text" x-model="form.maklumat_lokasi" maxlength="200"
+                                       class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">
+                            </div>
+                        </div>
+
+                        {{-- Editor Tab 3: Core Values --}}
+                        <div x-show="editNarasiTab === 'berakhlak'" style="display: none;" class="space-y-3.5">
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Badge Nilai Inti</label>
+                                <input type="text" x-model="form.nilai_badge" maxlength="40"
+                                       class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Paragraf Pengantar Core Values</label>
+                                <textarea x-model="form.nilai_teks" rows="3" maxlength="800"
+                                          class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Daftar Nilai / Tag (1 item per baris)</label>
+                                <textarea x-model="berakhlakText" rows="5" placeholder="Berorientasi Pelayanan&#10;Akuntabel&#10;Kompeten"
+                                          class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+                                <p class="text-[10.5px] text-slate-400 mt-1">Setiap baris akan ditampilkan sebagai lencana (maksimal 14 item).</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Footer Modal --}}
+                    <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <button type="button"
+                                @click="resetNarasiDefault()"
+                                :disabled="resettingNarasi || savingNarasi"
+                                class="px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition cursor-pointer disabled:opacity-50">
+                            <span x-text="resettingNarasi ? 'Mereset...' : 'Reset Default'">Reset Default</span>
+                        </button>
+                        <div class="flex items-center gap-2">
+                            <button type="button"
+                                    @click="showNarasiModal = false"
+                                    class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer">
+                                Batal
+                            </button>
+                            <button type="button"
+                                    @click="saveNarasi()"
+                                    :disabled="savingNarasi"
+                                    class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition cursor-pointer disabled:opacity-50">
+                                <span x-text="savingNarasi ? 'Menyimpan...' : 'Simpan Perubahan'">Simpan Perubahan</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            @endif
         </div>
     </div>
 

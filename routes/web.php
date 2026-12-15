@@ -84,6 +84,8 @@ Route::post('/kegiatan/konfirmasi-kehadiran-pst', [KegiatanController::class, 'k
 Route::group(['middleware' => 'auth'], function () {
     
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::post('/dashboard/papan-narasi', [DashboardController::class, 'updatePapanNarasi'])->name('dashboard.papan_narasi.update');
+    Route::post('/dashboard/papan-narasi/reset', [DashboardController::class, 'resetPapanNarasi'])->name('dashboard.papan_narasi.reset');
 
     Route::get('gantt', function () {
         $latestTask = task::latest()->first();
