@@ -221,6 +221,8 @@ curl_setopt_array($ch, [
     CURLOPT_HTTPHEADER     => ['Content-Type: application/x-www-form-urlencoded'],
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_SSL_VERIFYPEER => false,
+    CURLOPT_CONNECTTIMEOUT => 6,
+    CURLOPT_TIMEOUT        => 12,
 ]);
 
 $token_response = curl_exec($ch);
@@ -274,68 +276,31 @@ $payload = json_decode(
 
 /*
 |--------------------------------------------------------------------------
-| STEP 3 : Ambil UserInfo
+| STEP 3 : Ambil UserInfo (Hanya jika klaim JWT belum lengkap — hemat 1-3 round-trip!)
 |--------------------------------------------------------------------------
 */
-$ch = curl_init($userinfo_endpoint);
-curl_setopt_array($ch, [
-    CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $access_token],
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_SSL_VERIFYPEER => false,
-]);
-$userinfo_response = curl_exec($ch);
-if (curl_errno($ch)) {
-    die('Gagal mengambil userinfo: ' . curl_error($ch));
+$userinfo = [];
+$hasCoreClaims = !empty($payload['nama'] ?? ($payload['name'] ?? ''))
+    && !empty($payload['email'] ?? '')
+    && !empty($payload['nip'] ?? ($payload['nip-lama'] ?? ''));
+
+if (!$hasCoreClaims) {
+    $ch = curl_init($userinfo_endpoint);
+    curl_setopt_array($ch, [
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $access_token],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT        => 8,
+    ]);
+    $userinfo_response = curl_exec($ch);
+    curl_close($ch);
+    $userinfo = json_decode((string) $userinfo_response, true) ?: [];
 }
-curl_close($ch);
 
-$userinfo = json_decode((string) $userinfo_response, true) ?: [];
-
-/*
-|--------------------------------------------------------------------------
-| STEP 4 : Ambil Detail Pegawai
-|--------------------------------------------------------------------------
-*/
 $username = $userinfo['preferred_username']
     ?? $userinfo['username']
     ?? ($payload['preferred_username'] ?? ($payload['username'] ?? ''));
-
-$pegawai = [];
-if ($username !== '') {
-    $ch = curl_init($token_endpoint);
-    curl_setopt_array($ch, [
-        CURLOPT_HTTPHEADER     => ['Content-Type: application/x-www-form-urlencoded'],
-        CURLOPT_POSTFIELDS     => 'grant_type=client_credentials',
-        CURLOPT_USERPWD        => $client_id . ':' . $client_secret,
-        CURLOPT_POST           => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_SSL_VERIFYPEER => false,
-    ]);
-    $client_token_response = curl_exec($ch);
-    curl_close($ch);
-
-    $client_token_json = json_decode((string) $client_token_response, true) ?: [];
-    $service_token = $client_token_json['access_token'] ?? '';
-
-    if ($service_token) {
-        $ch = curl_init($api_endpoint . '/username/' . urlencode($username));
-        curl_setopt_array($ch, [
-            CURLOPT_HTTPHEADER     => [
-                'Accept: application/json',
-                'Authorization: Bearer ' . $service_token,
-            ],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_SSL_VERIFYPEER => false,
-        ]);
-        $pegawai_response = curl_exec($ch);
-        curl_close($ch);
-
-        $pegawai_json = json_decode((string) $pegawai_response, true);
-        if (is_array($pegawai_json) && count($pegawai_json) > 0) {
-            $pegawai = $pegawai_json[0];
-        }
-    }
-}
 
 /*
 |--------------------------------------------------------------------------

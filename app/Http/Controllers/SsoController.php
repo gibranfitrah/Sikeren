@@ -71,9 +71,9 @@ class SsoController extends Controller
 
         if (self::isLoggedIn() && !$forceLogin) {
             if ($isMobile) {
-                $token = $this->issueMobileTokenForSsoData(self::getSessionUser() ?: []);
-                if ($token !== '') {
-                    return redirect()->route('sso.mobile.complete', ['token' => $token]);
+                $mobileUser = $this->resolveMobileUserForSsoData(self::getSessionUser() ?: []);
+                if ($mobileUser && !empty($mobileUser->token_id)) {
+                    return $this->renderMobileCompleteResponse($mobileUser);
                 }
             } else {
                 return $this->redirectAfterLogin();
@@ -307,9 +307,9 @@ class SsoController extends Controller
         InternalSsoService::recordLoginLog($request, $saved, !empty($payload['is_mobile']) ? 'bps-sso-android' : 'bps-sso-php');
 
         if (!empty($payload['is_mobile']) || $request->session()->pull('sso_is_mobile', false)) {
-            $mobileToken = $this->issueMobileTokenForSsoData($saved);
-            if ($mobileToken !== '') {
-                return redirect()->route('sso.mobile.complete', ['token' => $mobileToken]);
+            $mobileUser = $this->resolveMobileUserForSsoData($saved);
+            if ($mobileUser && !empty($mobileUser->token_id)) {
+                return $this->renderMobileCompleteResponse($mobileUser);
             }
         }
 
@@ -318,13 +318,30 @@ class SsoController extends Controller
 
     /**
      * GET /sso/mobile-complete?token=<token>
-     * Halaman callback ringan yang di-intercept oleh WebView / App Android SIKEREN setelah login SSO BPS berhasil.
+     * Halaman callback ringan yang mengembalikan pengguna ke aplikasi Android SIKEREN lewat deep link.
      */
     public function mobileComplete(Request $request)
     {
         $token = trim((string) $request->query('token', ''));
+        $user = $token !== '' ? User::where('token_id', $token)->first() : null;
+        return $this->renderMobileCompleteResponse($user, $token);
+    }
+
+    protected function renderMobileCompleteResponse(?User $user, string $fallbackToken = '')
+    {
+        $token = $user && !empty($user->token_id) ? (string) $user->token_id : $fallbackToken;
         $safeToken = htmlspecialchars($token, ENT_QUOTES, 'UTF-8');
-        $deepLink = 'sikeren://sso-callback?token=' . rawurlencode($token);
+
+        $queryParams = ['token' => $token];
+        if ($user) {
+            $queryParams['uid']      = (string) $user->id;
+            $queryParams['nama']     = (string) ($user->nama_lengkap ?? '');
+            $queryParams['nip']      = (string) ($user->niplama ?? '');
+            $queryParams['nipbaru']  = (string) ($user->nipbaru ?? '');
+            $queryParams['username'] = (string) ($user->username ?? '');
+            $queryParams['email']    = (string) ($user->email ?? '');
+        }
+        $deepLink = 'sikeren://sso-callback?' . http_build_query($queryParams);
         $safeDeepLink = htmlspecialchars($deepLink, ENT_QUOTES, 'UTF-8');
         $jsDeepLink = json_encode($deepLink);
 
@@ -343,23 +360,20 @@ class SsoController extends Controller
             . '<p>Otomatis kembali ke aplikasi SIKEREN Mobile. Jika belum berpindah, tekan tombol di bawah ini.</p>'
             . '<a class="btn" id="openAppBtn" href="' . $safeDeepLink . '">Buka Aplikasi SIKEREN</a>'
             . '</div>'
-            . '<script>setTimeout(function(){ window.location.href = ' . $jsDeepLink . '; }, 150);</script>'
+            . '<script>window.location.replace(' . $jsDeepLink . ');</script>'
             . '</body></html>';
 
         return response($html, 200)->header('Content-Type', 'text/html; charset=utf-8');
     }
 
-    protected function issueMobileTokenForSsoData(array $ssoData): string
+    protected function resolveMobileUserForSsoData(array $ssoData): ?User
     {
         try {
-            $user = \App\Http\Controllers\Api\AuthController::resolveOrCreateSsoUser($ssoData);
-            if ($user && !empty($user->token_id)) {
-                return (string) $user->token_id;
-            }
+            return \App\Http\Controllers\Api\AuthController::resolveOrCreateSsoUser($ssoData);
         } catch (\Throwable $e) {
-            Log::warning('Gagal menerbitkan mobile token dari SSO BPS: ' . $e->getMessage());
+            Log::warning('Gagal menerbitkan mobile user dari SSO BPS: ' . $e->getMessage());
+            return null;
         }
-        return '';
     }
 
     /**
