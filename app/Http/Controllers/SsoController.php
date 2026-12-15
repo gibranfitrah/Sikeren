@@ -108,6 +108,11 @@ class SsoController extends Controller
             }
         }
 
+        if ($isMobile && $intendedUrl === '') {
+            $intendedUrl = '/sso/mobile-complete';
+            $request->session()->put('url.intended', $intendedUrl);
+        }
+
         @file_put_contents($cacheDir . '/sso_state_' . hash('sha256', $state) . '.json', json_encode([
             'created_at'   => time(),
             'return_base'  => $currentBase,
@@ -304,9 +309,12 @@ class SsoController extends Controller
         }
 
         $saved = self::saveSsoSession($request, $ssoData);
-        InternalSsoService::recordLoginLog($request, $saved, !empty($payload['is_mobile']) ? 'bps-sso-android' : 'bps-sso-php');
+        $isMobileHandoff = !empty($payload['is_mobile'])
+            || trim((string) ($payload['intended_url'] ?? '')) === '/sso/mobile-complete'
+            || $request->session()->pull('sso_is_mobile', false);
+        InternalSsoService::recordLoginLog($request, $saved, $isMobileHandoff ? 'bps-sso-android' : 'bps-sso-php');
 
-        if (!empty($payload['is_mobile']) || $request->session()->pull('sso_is_mobile', false)) {
+        if ($isMobileHandoff) {
             $mobileUser = $this->resolveMobileUserForSsoData($saved);
             if ($mobileUser && !empty($mobileUser->token_id)) {
                 return $this->renderMobileCompleteResponse($mobileUser);
@@ -324,6 +332,9 @@ class SsoController extends Controller
     {
         $token = trim((string) $request->query('token', ''));
         $user = $token !== '' ? User::where('token_id', $token)->first() : null;
+        if (!$user && self::isLoggedIn()) {
+            $user = $this->resolveMobileUserForSsoData(self::getSessionUser() ?: []);
+        }
         return $this->renderMobileCompleteResponse($user, $token);
     }
 
