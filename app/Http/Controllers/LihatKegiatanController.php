@@ -600,9 +600,12 @@ public function updateNotulen(Request $request)
         }
     }
 
+    $usersById = $allUsers->keyBy('id');
     $notifyUserIds = array_values(array_unique(array_filter($notifyUserIds)));
     foreach ($notifyUserIds as $userId) {
+        $recipientUser = $usersById->get((int) $userId);
         \App\Support\PstRotationHelper::insertNotificationRow(
+            $recipientUser,
             (int) $userId,
             'App\\Notifications\\KegiatanNotification',
             [
@@ -611,7 +614,8 @@ public function updateNotulen(Request $request)
                 'url'     => '/daftarkegiatan/' . $task->id,
                 'type'    => 'rapat_selesai',
                 'task_id' => $task->id,
-            ]
+            ],
+            'rapat_selesai'
         );
     }
 

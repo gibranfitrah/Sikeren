@@ -491,15 +491,19 @@ class KetuaTimController extends Controller
     public function destroy($id)
     {
         $task = Task::find($id);
+        $notified = 0;
         if ($task) {
+            $notified = \App\Support\PstRotationHelper::notifyTaskDeleted($task, \App\Support\SsoAuth::user());
             SubKegiatan::where('task_id', $id)->delete();
             \App\penugasan::where('id_kegiatan', $id)->delete();
+            \App\RoomBooking::where('task_id', $id)->delete();
             $task->delete();
         }
 
         DB::table('agenda_ketua_tim')->where('id', $id)->delete();
 
-        return redirect()->back()->with('success', 'Kegiatan berhasil dihapus!');
+        $msg = 'Kegiatan berhasil dihapus!' . ($notified > 0 ? " Notifikasi penghapusan telah dikirim ke {$notified} orang." : '');
+        return redirect()->back()->with('success', $msg);
     }
 
     /**

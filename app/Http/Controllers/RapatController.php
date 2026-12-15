@@ -430,13 +430,16 @@ class RapatController extends Controller
     public function destroy($id)
     {
         $task = Task::find($id);
+        $notified = 0;
         if ($task) {
+            $notified = \App\Support\PstRotationHelper::notifyTaskDeleted($task, \App\Support\SsoAuth::user());
             \App\SubKegiatan::where('task_id', $id)->delete();
             \App\penugasan::where('id_kegiatan', $id)->delete();
             \App\RoomBooking::where('task_id', $id)->delete();
             $task->delete();
         }
 
-        return redirect()->back()->with('success', 'Agenda rapat berhasil dihapus!');
+        $msg = 'Agenda rapat berhasil dihapus!' . ($notified > 0 ? " Notifikasi penghapusan telah dikirim ke {$notified} orang." : '');
+        return redirect()->back()->with('success', $msg);
     }
 }

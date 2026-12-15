@@ -2076,4 +2076,226 @@ class PstRotationHelper
             'totalPetugas'     => $dbOfficers->count(),
         ];
     }
+
+    /**
+     * Kirim notifikasi lonceng otomatis saat suatu Kegiatan atau Rapat dihapus
+     * kepada seluruh pihak terkait (PJ/Ketua Tim, Pemimpin, Peserta, Notulis,
+     * Tim Dokumentasi, pembuat, dan pelaku penghapusan).
+     */
+    public static function notifyTaskDeleted($task, ?User $actor = null): int
+    {
+        if (!$task || !Schema::hasTable('notifications') || !Schema::hasTable('users')) {
+            return 0;
+        }
+
+        try {
+            $allUsers = User::all();
+            $usersById = $allUsers->keyBy('id');
+            $recipientIds = [];
+
+            $collectRaw = function ($raw) use (&$recipientIds, $allUsers): void {
+                if (empty($raw)) {
+                    return;
+                }
+                if (is_array($raw)) {
+                    $items = $raw;
+                } else {
+                    $str = trim((string) $raw);
+                    $decoded = json_decode($str, true);
+                    if (is_array($decoded)) {
+                        $items = $decoded;
+                    } else {
+                        $items = preg_split('/\s*[;\n\r]\s*|\s*,\s*(?=[A-Z0-9])/u', $str) ?: [$str];
+                    }
+                }
+                foreach ($items as $token) {
+                    if (is_array($token)) {
+                        foreach ($token as $subVal) {
+                            $u = User::findByIdentifier(is_scalar($subVal) ? (string) $subVal : null, $allUsers);
+                            if ($u) {
+                                $recipientIds[] = (int) $u->id;
+                            }
+                        }
+                        continue;
+                    }
+                    $tok = trim((string) $token);
+                    if ($tok === '') {
+                        continue;
+                    }
+                    $u = User::findByIdentifier($tok, $allUsers);
+                    if ($u) {
+                        $recipientIds[] = (int) $u->id;
+                    }
+                }
+            };
+
+            // 1. PJ / Ketua Tim, Pemimpin, Notulis, Tim Dokumentasi, Pembuat
+            $collectRaw($task->penanggung_jawab ?? null);
+            $collectRaw($task->pemimpin ?? null);
+            $collectRaw($task->notulis ?? null);
+            $collectRaw($task->tim_dokumentasi ?? null);
+            $collectRaw($task->dibuat_oleh ?? null);
+            $collectRaw($task->owners ?? null);
+
+            if (!empty($task->id_user) && is_numeric($task->id_user)) {
+                $recipientIds[] = (int) $task->id_user;
+            }
+            if (!empty($task->created_by) && is_numeric($task->created_by)) {
+                $recipientIds[] = (int) $task->created_by;
+            }
+            if ($actor && !empty($actor->id)) {
+                $recipientIds[] = (int) $actor->id;
+            }
+
+            // 2. Peserta dari tabel penugasans
+            if (!empty($task->id) && Schema::hasTable('penugasans')) {
+                $penugasans = DB::table('penugasans')
+                    ->where('id_kegiatan', $task->id)
+                    ->get(['niplama', 'peserta']);
+                foreach ($penugasans as $pr) {
+                    $u = !empty($pr->niplama) ? User::findByIdentifier($pr->niplama, $allUsers) : null;
+                    if (!$u && !empty($pr->peserta)) {
+                        $u = User::findByIdentifier($pr->peserta, $allUsers);
+                    }
+                    if ($u) {
+                        $recipientIds[] = (int) $u->id;
+                    }
+                }
+            }
+
+            // 3. PJ & anggota sub kegiatan di bawah task ini
+            if (!empty($task->id) && Schema::hasTable('sub_kegiatans')) {
+                $subs = DB::table('sub_kegiatans')
+                    ->where('task_id', $task->id)
+                    ->get(['pj', 'anggota']);
+                foreach ($subs as $sub) {
+                    $collectRaw($sub->pj ?? null);
+                    $collectRaw($sub->anggota ?? null);
+                }
+            }
+
+            $recipientIds = array_values(array_unique(array_filter($recipientIds, fn ($id) => (int) $id > 0)));
+            if (empty($recipientIds)) {
+                return 0;
+            }
+
+            $isRapat = strtolower(trim((string) ($task->jenis ?? ''))) === 'rapat';
+            $jenisLabel = $isRapat ? 'Rapat' : 'Kegiatan';
+            $namaAgenda = trim((string) ($task->text ?: ($task->agenda ?: 'Tanpa Judul')));
+            $tglLabel = !empty($task->start_date)
+                ? Carbon::parse($task->start_date)->translatedFormat('d M Y')
+                : '-';
+            $actorName = $actor
+                ? ($actor->nama_lengkap ?: ($actor->username ?: 'Pegawai'))
+                : 'Sistem';
+            $targetUrl = $isRapat ? '/rapat' : '/daftar_kegiatan';
+
+            $sent = 0;
+            foreach ($recipientIds as $uid) {
+                $recUser = $usersById->get((int) $uid);
+                $ok = self::insertNotificationRow(
+                    $recUser,
+                    (int) $uid,
+                    'App\\Notifications\\KegiatanDihapusNotification',
+                    [
+                        'judul'   => "{$jenisLabel} Dihapus: {$namaAgenda}",
+                        'pesan'   => "{$jenisLabel} \"{$namaAgenda}\" (jadwal {$tglLabel}) telah dihapus oleh {$actorName}.",
+                        'url'     => $targetUrl,
+                        'type'    => $isRapat ? 'rapat_dihapus' : 'kegiatan_dihapus',
+                        'task_id' => (int) ($task->id ?? 0),
+                    ],
+                    $isRapat ? 'rapat_dihapus' : 'kegiatan_dihapus'
+                );
+                if ($ok) {
+                    $sent++;
+                }
+            }
+
+            return $sent;
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Kirim notifikasi lonceng otomatis saat Sub Kegiatan dihapus.
+     */
+    public static function notifySubKegiatanDeleted($sub, $parentTask = null, ?User $actor = null): int
+    {
+        if (!$sub || !Schema::hasTable('notifications') || !Schema::hasTable('users')) {
+            return 0;
+        }
+
+        try {
+            $allUsers = User::all();
+            $usersById = $allUsers->keyBy('id');
+            $recipientIds = [];
+
+            $collectRaw = function ($raw) use (&$recipientIds, $allUsers): void {
+                if (empty($raw)) {
+                    return;
+                }
+                if (is_array($raw)) {
+                    $items = $raw;
+                } else {
+                    $decoded = json_decode((string) $raw, true);
+                    $items = is_array($decoded) ? $decoded : [(string) $raw];
+                }
+                foreach ($items as $tok) {
+                    if (!is_scalar($tok)) {
+                        continue;
+                    }
+                    $u = User::findByIdentifier(trim((string) $tok), $allUsers);
+                    if ($u) {
+                        $recipientIds[] = (int) $u->id;
+                    }
+                }
+            };
+
+            $collectRaw($sub->pj ?? null);
+            $collectRaw($sub->anggota ?? null);
+            if ($parentTask) {
+                $collectRaw($parentTask->penanggung_jawab ?? null);
+            }
+            if ($actor && !empty($actor->id)) {
+                $recipientIds[] = (int) $actor->id;
+            }
+
+            $recipientIds = array_values(array_unique(array_filter($recipientIds, fn ($id) => (int) $id > 0)));
+            if (empty($recipientIds)) {
+                return 0;
+            }
+
+            $namaSub = trim((string) ($sub->nama_sub ?? 'Sub Kegiatan'));
+            $indukText = $parentTask ? trim((string) ($parentTask->text ?: ($parentTask->agenda ?: ''))) : '';
+            $actorName = $actor
+                ? ($actor->nama_lengkap ?: ($actor->username ?: 'Pegawai'))
+                : 'Sistem';
+            $indukSuffix = $indukText !== '' ? " pada kegiatan \"{$indukText}\"" : '';
+
+            $sent = 0;
+            foreach ($recipientIds as $uid) {
+                $recUser = $usersById->get((int) $uid);
+                $ok = self::insertNotificationRow(
+                    $recUser,
+                    (int) $uid,
+                    'App\\Notifications\\KegiatanDihapusNotification',
+                    [
+                        'judul' => "Sub Kegiatan Dihapus: {$namaSub}",
+                        'pesan' => "Sub kegiatan \"{$namaSub}\"{$indukSuffix} telah dihapus oleh {$actorName}.",
+                        'url'   => '/sub-kegiatan',
+                        'type'  => 'sub_kegiatan_dihapus',
+                    ],
+                    'sub_kegiatan_dihapus'
+                );
+                if ($ok) {
+                    $sent++;
+                }
+            }
+
+            return $sent;
+        } catch (\Throwable $e) {
+            return 0;
+        }
+    }
 }

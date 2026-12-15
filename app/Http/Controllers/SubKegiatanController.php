@@ -217,9 +217,12 @@ class SubKegiatanController extends Controller
             return redirect()->back()->with('error_access', 'Akses Ditolak: Anda tidak dapat menghapus sub-kegiatan dari tim lain.');
         }
 
+        // Kirim notifikasi penghapusan ke PJ sub kegiatan, anggota, PJ induk & pelaku
+        \App\Support\PstRotationHelper::notifySubKegiatanDeleted($sub, $task, $currentUser);
+
         $sub->delete();
 
-        return redirect()->back()->with('success', 'Sub Kegiatan berhasil dihapus!');
+        return redirect()->back()->with('success', 'Sub Kegiatan berhasil dihapus dan notifikasi telah dikirim ke pihak terkait!');
     }
 
     public function updateProgress(Request $request, $id)

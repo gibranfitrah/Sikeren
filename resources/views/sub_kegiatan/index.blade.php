@@ -294,10 +294,17 @@
                             </form>
 
                             {{-- Actions --}}
-                            <form action="{{ route('sub-kegiatan.destroy', $sub->id) }}" method="POST" onsubmit="return confirm('Hapus sub kegiatan ini?');" class="inline">
+                            <form id="form-delete-sub-card-{{ $sub->id }}" action="{{ route('sub-kegiatan.destroy', $sub->id, false) }}" method="POST" class="inline">
                                 @csrf
                                 @method('DELETE')
-                                <button type="submit" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition" title="Hapus Sub Kegiatan">
+                                <button type="button"
+                                        onclick="confirmAction({
+                                            title: 'Hapus Sub Kegiatan?',
+                                            text: 'Apakah Anda yakin ingin menghapus sub kegiatan ini? Notifikasi penghapusan akan otomatis dikirim ke PJ & anggota terkait.',
+                                            confirmButtonText: 'Ya, Hapus',
+                                            formId: 'form-delete-sub-card-{{ $sub->id }}'
+                                        })"
+                                        class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer" title="Hapus Sub Kegiatan">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                                 </button>
                             </form>
@@ -417,10 +424,17 @@
                         {{-- 5. Aksi --}}
                         <td class="px-6 py-4 whitespace-nowrap text-right">
                             <div class="flex items-center justify-end gap-1.5">
-                                <form action="{{ route('sub-kegiatan.destroy', $sub->id) }}" method="POST" onsubmit="return confirm('Hapus sub kegiatan ini?');" class="inline">
+                                <form id="form-delete-sub-tbl-{{ $sub->id }}" action="{{ route('sub-kegiatan.destroy', $sub->id, false) }}" method="POST" class="inline">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" class="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition" title="Hapus">
+                                    <button type="button"
+                                            onclick="confirmAction({
+                                                title: 'Hapus Sub Kegiatan?',
+                                                text: 'Apakah Anda yakin ingin menghapus sub kegiatan ini? Notifikasi penghapusan akan otomatis dikirim ke PJ & anggota terkait.',
+                                                confirmButtonText: 'Ya, Hapus',
+                                                formId: 'form-delete-sub-tbl-{{ $sub->id }}'
+                                            })"
+                                            class="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer" title="Hapus Sub Kegiatan">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
                                         </svg>

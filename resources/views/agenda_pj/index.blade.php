@@ -232,6 +232,29 @@
                                             Buka Detail &rarr;
                                         </a>
                                     @endif
+
+                                    @if(!empty($item->can_delete))
+                                        <form id="form-delete-pj-{{ $item->id }}"
+                                              action="{{ $isRapat ? route('rapat.destroy', $item->id, false) : route('ketua-tim.destroy', $item->id, false) }}"
+                                              method="POST" class="inline">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="button"
+                                                    onclick="confirmAction({
+                                                        title: 'Hapus {{ $isRapat ? 'Agenda Rapat' : 'Agenda / Kegiatan' }}?',
+                                                        text: 'Apakah Anda yakin ingin menghapus {{ $isRapat ? 'rapat' : 'kegiatan' }} ini? Notifikasi penghapusan akan otomatis dikirim ke PJ/Ketua Tim, peserta, dan pihak terkait.',
+                                                        confirmButtonText: 'Ya, Hapus',
+                                                        formId: 'form-delete-pj-{{ $item->id }}'
+                                                    })"
+                                                    class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                                                    title="Hapus {{ $isRapat ? 'Rapat' : 'Kegiatan' }}">
+                                                <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                                </svg>
+                                                <span>Hapus</span>
+                                            </button>
+                                        </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

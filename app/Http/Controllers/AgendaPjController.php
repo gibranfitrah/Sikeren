@@ -181,14 +181,15 @@ class AgendaPjController extends Controller
             return true;
         })->values();
 
-        // Tambahkan metadata status & hak persetujuan untuk tampilan
-        $enriched = $filtered->map(function ($t) use ($resolveStatus, $user) {
+        // Tambahkan metadata status, hak persetujuan & hak hapus untuk tampilan
+        $enriched = $filtered->map(function ($t) use ($resolveStatus, $user, $isLeaderOrSuper, $isOwnedOrLedByUser) {
             $t->pj_status_key = $resolveStatus($t);
             $t->can_approve_now = $user
                 && strtolower((string) ($t->jenis ?? '')) === 'rapat'
                 && (int) ($t->setuju_rapat ?? 0) === 0
                 && $t->pj_status_key === 'menunggu'
                 && $user->canApproveTask($t);
+            $t->can_delete = (bool) ($isLeaderOrSuper || $isOwnedOrLedByUser($t));
             return $t;
         });
 

@@ -18,6 +18,7 @@ class OfficialProvinsiRoster
 {
     public const SATKER_CODE = '7400';
     public const STAMP_VERSION = '20261214_v1';
+    public const IPDS_MOVE_STAMP_VERSION = '20261215_v1';
 
     /** Nama grup dummy lama yang harus dihapus dari master_groups saat pembersihan. */
     public const DUMMY_GROUPS = [
@@ -168,16 +169,80 @@ class OfficialProvinsiRoster
 
         try {
             $stamp = storage_path('app/provinsi_7400_roster_' . self::STAMP_VERSION . '.lock');
-            if (is_file($stamp)) {
-                return;
+            if (!is_file($stamp) && Schema::hasTable('users') && Schema::hasTable('users_jabatan')) {
+                self::syncOfficialRoster();
             }
-            if (!Schema::hasTable('users') || !Schema::hasTable('users_jabatan')) {
-                return;
+
+            $ipdsStamp = storage_path('app/move_rian_suci_ipds_' . self::IPDS_MOVE_STAMP_VERSION . '.lock');
+            if (!is_file($ipdsStamp) && Schema::hasTable('groups')) {
+                self::syncRianSuciToIpds();
             }
-            self::syncOfficialRoster();
         } catch (\Throwable $e) {
             // Abaikan bila DB belum siap saat boot/CLI
         }
+    }
+
+    /**
+     * Pindahkan Rian Alfa Nurfalah (340062017) dan Suci Safitriani (340056900)
+     * dari grup 'Bagian Umum' ke grup 'Fungsi IPDS'.
+     */
+    public static function syncRianSuciToIpds(): array
+    {
+        $summary = ['removed_bagian_umum' => 0, 'added_ipds' => 0];
+
+        if (!Schema::hasTable('groups')) {
+            return $summary;
+        }
+
+        $targetNips = ['340062017', '340056900'];
+        $now = now();
+
+        // Hapus Rian & Suci dari Bagian Umum
+        $summary['removed_bagian_umum'] = DB::table('groups')
+            ->whereIn('niplama', $targetNips)
+            ->where('grup', 'Bagian Umum')
+            ->delete();
+
+        // Pastikan master_groups memiliki 'Fungsi IPDS'
+        if (Schema::hasTable('master_groups')) {
+            $existsMaster = DB::table('master_groups')->where('grup', 'Fungsi IPDS')->exists();
+            if (!$existsMaster) {
+                $mgCols = Schema::getColumnListing('master_groups');
+                $mgIns = ['grup' => 'Fungsi IPDS'];
+                if (in_array('created_at', $mgCols, true)) $mgIns['created_at'] = $now;
+                if (in_array('updated_at', $mgCols, true)) $mgIns['updated_at'] = $now;
+                DB::table('master_groups')->insert($mgIns);
+            }
+        }
+
+        // Pastikan Rian & Suci terdaftar di Fungsi IPDS
+        $groupCols = Schema::getColumnListing('groups');
+        foreach ($targetNips as $nip) {
+            $existsIpds = DB::table('groups')
+                ->where('niplama', $nip)
+                ->where('grup', 'Fungsi IPDS')
+                ->exists();
+            if (!$existsIpds) {
+                $gIns = ['niplama' => $nip, 'grup' => 'Fungsi IPDS'];
+                if (in_array('created_at', $groupCols, true)) $gIns['created_at'] = $now;
+                if (in_array('updated_at', $groupCols, true)) $gIns['updated_at'] = $now;
+                DB::table('groups')->insert($gIns);
+                $summary['added_ipds']++;
+            }
+        }
+
+        try {
+            $ipdsStamp = storage_path('app/move_rian_suci_ipds_' . self::IPDS_MOVE_STAMP_VERSION . '.lock');
+            $dir = dirname($ipdsStamp);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+            @file_put_contents($ipdsStamp, 'synced_at=' . date('c') . PHP_EOL);
+        } catch (\Throwable $e) {
+            // abaikan
+        }
+
+        return $summary;
     }
 
     /**

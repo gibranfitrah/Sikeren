@@ -222,8 +222,8 @@
                                             @method('DELETE')
                                             <button type="button" 
                                                     onclick="confirmAction({
-                                                        title: 'Hapus Agenda Rapat',
-                                                        text: 'Apakah anda ingin menghapus agenda rapat ini?',
+                                                        title: 'Hapus Agenda Rapat?',
+                                                        text: 'Apakah Anda yakin ingin menghapus agenda rapat ini? Notifikasi penghapusan akan otomatis dikirim ke PJ/Ketua Tim, Pemimpin, Peserta, Notulis & Dokumentasi.',
                                                         confirmButtonText: 'Ya, Hapus',
                                                         formId: 'form-delete-rapat-{{ $post->id_kegiatan ?? $post->id }}'
                                                     })"

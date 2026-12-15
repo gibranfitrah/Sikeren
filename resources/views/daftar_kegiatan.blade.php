@@ -347,8 +347,8 @@
                                             @method('DELETE')
                                             <button type="button" 
                                                     onclick="confirmAction({
-                                                        title: 'Hapus Kegiatan PST',
-                                                        text: 'Apakah anda ingin menghapus kegiatan PST ini?',
+                                                        title: 'Hapus Kegiatan PST?',
+                                                        text: 'Apakah Anda yakin ingin menghapus kegiatan PST ini? Notifikasi penghapusan akan otomatis dikirim ke pihak terkait.',
                                                         confirmButtonText: 'Ya, Hapus',
                                                         formId: 'form-delete-pst-{{ $pstFirst->id }}'
                                                     })"
@@ -362,7 +362,7 @@
                                         </form>
                                     @else
                                         <button type="button" 
-                                                @click="if(confirm('Apakah anda yakin ingin menghapus / menyembunyikan kegiatan Pelayanan Statistik Terpadu (PST) ini dari daftar?')) { showPstRow = false; }"
+                                                @click="confirmAction({ title: 'Sembunyikan Kegiatan PST?', text: 'Apakah Anda yakin ingin menyembunyikan kegiatan Pelayanan Statistik Terpadu (PST) ini dari daftar?', confirmButtonText: 'Ya, Sembunyikan', onConfirm: () => { showPstRow = false; } })"
                                                 class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 text-xs transition inline-flex items-center gap-1 shadow-2xs cursor-pointer" 
                                                 title="Hapus Kegiatan">
                                             <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -625,8 +625,8 @@
                                                 @method('DELETE')
                                                 <button type="button" 
                                                         onclick="confirmAction({
-                                                            title: 'Hapus Kegiatan',
-                                                            text: 'Apakah anda ingin menghapus kegiatan ini?',
+                                                            title: 'Hapus Kegiatan?',
+                                                            text: 'Apakah Anda yakin ingin menghapus kegiatan ini beserta sub kegiatannya? Notifikasi penghapusan akan otomatis dikirim ke PJ, peserta, dan pihak terkait.',
                                                             confirmButtonText: 'Ya, Hapus',
                                                             formId: 'form-delete-kegiatan-{{ $item->id }}'
                                                         })"

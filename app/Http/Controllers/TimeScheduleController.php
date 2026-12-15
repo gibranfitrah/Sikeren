@@ -53,6 +53,7 @@ class TimeScheduleController extends Controller
             $jam = ($task->start_jam ? substr((string) $task->start_jam, 0, 5) : '08:00')
                 . '–' . ($task->end_jam ? substr((string) $task->end_jam, 0, 5) : 'Selesai') . ' WITA';
             \App\Support\PstRotationHelper::insertNotificationRow(
+                $kepala,
                 (int) $kepala->id,
                 'App\\Notifications\\JadwalPimpinanNotification',
                 [
@@ -60,7 +61,8 @@ class TimeScheduleController extends Controller
                     'pesan' => "Agenda Kepala BPS \"{$task->text}\" pada {$tgl} ({$jam}) di " . ($task->tempat ?: 'Ruang Pimpinan') . " telah {$actionLabel} oleh {$pengisi}.",
                     'url'   => '/time-schedule',
                     'type'  => 'jadwal_pimpinan',
-                ]
+                ],
+                'jadwal_pimpinan'
             );
         } catch (\Throwable $e) {
             // Jangan gagalkan simpan bila notifikasi terkendala
