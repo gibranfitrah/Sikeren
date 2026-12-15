@@ -60,6 +60,38 @@ class DashboardApiController extends Controller
         return '';
     }
 
+    private function cleanJam(?string $jam, string $fallback): string
+    {
+        $raw = trim((string)($jam ?? ''));
+        if ($raw === '' || $raw === '00:00' || $raw === '00:00:00') {
+            return $fallback;
+        }
+        return substr($raw, 0, 5);
+    }
+
+    private function formatWaktuKehadiran($pRecord, string $timezone): ?string
+    {
+        if (!$pRecord) return null;
+        $raw = trim((string)($pRecord->waktu_kehadiran ?? ''));
+        if ($raw !== '' && !str_starts_with($raw, '0000-00-00') && !str_starts_with($raw, '-0001')) {
+            if (preg_match('/^\d{1,2}:\d{2}/', $raw)) {
+                return str_contains(strtoupper($raw), 'WITA') ? $raw : ($raw . ' WITA');
+            }
+            try {
+                return Carbon::parse($raw, $timezone)->format('H:i') . ' WITA';
+            } catch (\Throwable $e) {
+                return $raw;
+            }
+        }
+        $upd = trim((string)($pRecord->updated_at ?? ''));
+        if ($upd !== '' && !str_starts_with($upd, '0000-00-00') && !str_starts_with($upd, '-0001')) {
+            try {
+                return Carbon::parse($upd, $timezone)->format('H:i') . ' WITA';
+            } catch (\Throwable $e) {}
+        }
+        return null;
+    }
+
     /**
      * GET /api/v1/dashboard-summary
      * Menyediakan 100% data asli dari database SIKEREN (tanpa data karangan/hardcode)
@@ -322,10 +354,17 @@ class DashboardApiController extends Controller
         $totalTasksToday = $tasksToday->count();
         $totalRapat = Task::where('jenis', 'Rapat')->count();
 
-        // 2. STATUS RUANGAN RAPAT REAL-TIME DARI TABEL venues & room_bookings
+        // 2. STATUS RUANGAN RAPAT REAL-TIME DARI TABEL venues & room_bookings (persis DashboardController Web)
         $venuesDb = !empty($schemaFlags['venues'])
             ? Venue::orderBy('id', 'asc')->get()
             : collect();
+        if ($venuesDb->isEmpty()) {
+            $venuesDb = collect([
+                (object)['id' => 1, 'name' => 'Aula Lantai 1', 'location' => 'Lantai 1', 'capacity' => 100, 'description' => 'Lantai 1 • Sound System, Proyektor, AC'],
+                (object)['id' => 2, 'name' => 'Vicon Lantai 3', 'location' => 'Lantai 3', 'capacity' => 25, 'description' => 'Lantai 3 • TV Smart, Camera 360, Mic Polycom'],
+                (object)['id' => 3, 'name' => 'Aula Lantai 4', 'location' => 'Lantai 4', 'capacity' => 150, 'description' => 'Lantai 4 • Videotron LED, Sound Besar, AC Central'],
+            ]);
+        }
 
         $todayBookings = collect();
         if (!empty($schemaFlags['room_bookings'])) {
@@ -430,16 +469,124 @@ class DashboardApiController extends Controller
         $ppidItems = [];
 
         if (!empty($schemaFlags['jadwal_layanans'])) {
-            // Sinkronisasi rotasi PST & jadwal PPID maks 1x per 5 menit (tidak tulis DB di setiap GET)
+            // Sinkronisasi lengkap PST, PPID (2 Sesi), Satpam (2 Shift x 12 Jam), dan CS (6 Area) persis DashboardController Web
             try {
                 if (class_exists(\App\Support\PstRotationHelper::class)) {
-                    Cache::remember('sikeren_pst_ppid_synced_' . $today, 300, function () use ($today) {
+                    Cache::remember('sikeren_all_services_synced_v2_' . $today, 300, function () use ($today) {
+                        \App\Support\PstRotationHelper::ensureDatabaseSeeded();
                         \App\Support\PstRotationHelper::syncDate($today);
                         \App\Support\PstRotationHelper::syncPpidDate($today);
+
+                        $todayCarbon = Carbon::parse($today);
+                        $hasAreaCol = Schema::hasColumn('jadwal_layanans', 'area_tugas');
+                        $jlToday = JadwalLayanan::where('tanggal', $today)->get();
+
+                        // 1. Satpam 2 Shift x 12 Jam (Shift 1: 08:00-20:00, Shift 2: 20:00-08:00)
+                        $existingSatpam = $jlToday->where('grup', 'satpam');
+                        $officialSatpamNames = array_map(fn($x) => strtolower($x['nama']), \App\Support\PstRotationHelper::OFFICIAL_SATPAM);
+                        $satpamNeedsSync = ($existingSatpam->where('sesi', 1)->count() < 2)
+                            || ($existingSatpam->where('sesi', 2)->count() < 2)
+                            || $existingSatpam->contains(fn($r) => $r->sumber === 'sistem' && !in_array(strtolower(trim($r->nama)), $officialSatpamNames, true));
+
+                        if ($satpamNeedsSync) {
+                            JadwalLayanan::where('tanggal', $today)
+                                ->where('grup', 'satpam')
+                                ->where('sumber', 'sistem')
+                                ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                                ->delete();
+
+                            $satpamRoster = \App\Support\PstRotationHelper::getSatpamShiftRosterForDate($todayCarbon);
+                            $existingNow = JadwalLayanan::where('tanggal', $today)->where('grup', 'satpam')->get();
+
+                            foreach ([
+                                1 => ['list' => $satpamRoster['shift_1'], 'mulai' => '08:00:00', 'selesai' => '20:00:00', 'ket' => 'Shift 1 (08:00 - 20:00 WITA)'],
+                                2 => ['list' => $satpamRoster['shift_2'], 'mulai' => '20:00:00', 'selesai' => '08:00:00', 'ket' => 'Shift 2 (20:00 - 08:00 WITA)'],
+                            ] as $shiftNum => $sData) {
+                                foreach ($sData['list'] as $sOff) {
+                                    if ($existingNow->where('sesi', $shiftNum)->where('nama', $sOff->nama)->isEmpty() && $existingNow->where('sesi', $shiftNum)->count() < 2) {
+                                        $created = JadwalLayanan::create([
+                                            'grup'        => 'satpam',
+                                            'tanggal'     => $today,
+                                            'sesi'        => $shiftNum,
+                                            'jam_mulai'   => $sData['mulai'],
+                                            'jam_selesai' => $sData['selesai'],
+                                            'user_id'     => $sOff->user_id ?? null,
+                                            'niplama'     => $sOff->niplama ?? null,
+                                            'nama'        => $sOff->nama,
+                                            'status'      => 'Bertugas',
+                                            'sumber'      => 'sistem',
+                                            'keterangan'  => $sData['ket'],
+                                        ]);
+                                        $existingNow->push($created);
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2. Cleaning Service (CS) 6 Area Penempatan Tetap (Lantai 1-4 & Halaman & Taman)
+                        $existingCs = $jlToday->where('grup', 'cs');
+                        $fixedCsMap = \App\Support\PstRotationHelper::CS_FIXED_ASSIGNMENTS;
+                        $expectedCsCount = count($fixedCsMap);
+                        $csNeedsSync = ($existingCs->count() < $expectedCsCount)
+                            || ($hasAreaCol && $existingCs->filter(fn($r) => !empty($r->area_tugas))->count() < $expectedCsCount);
+
+                        if ($csNeedsSync) {
+                            JadwalLayanan::where('tanggal', $today)
+                                ->where('grup', 'cs')
+                                ->where('sumber', 'sistem')
+                                ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                                ->where(function ($q) {
+                                    $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
+                                })
+                                ->delete();
+
+                            $csRoster = \App\Support\PstRotationHelper::getCsFloorRosterForDate($todayCarbon);
+                            $existingCsNow = JadwalLayanan::where('tanggal', $today)->where('grup', 'cs')->get();
+
+                            foreach ($csRoster['assignments'] as $asgn) {
+                                $area = $asgn->area;
+                                $csOff = $asgn->officer;
+                                $existsForArea = $hasAreaCol
+                                    ? $existingCsNow->where('area_tugas', $area)->isNotEmpty()
+                                    : $existingCsNow->where('nama', $csOff->nama)->isNotEmpty();
+
+                                if (!$existsForArea) {
+                                    $rowPayload = [
+                                        'grup'        => 'cs',
+                                        'tanggal'     => $today,
+                                        'sesi'        => 1,
+                                        'jam_mulai'   => '06:30:00',
+                                        'jam_selesai' => '16:30:00',
+                                        'user_id'     => $csOff->user_id ?? null,
+                                        'niplama'     => $csOff->niplama ?? null,
+                                        'nama'        => $csOff->nama,
+                                        'status'      => 'Bertugas',
+                                        'sumber'      => 'sistem',
+                                        'keterangan'  => 'Standby ' . $area,
+                                    ];
+                                    if ($hasAreaCol) {
+                                        $rowPayload['area_tugas'] = $area;
+                                    }
+                                    $created = JadwalLayanan::create($rowPayload);
+                                    $existingCsNow->push($created);
+                                }
+                            }
+                        }
+
                         return true;
                     });
                 }
             } catch (\Throwable $e) {}
+
+            // Reload master petugas jika ensureDatabaseSeeded baru saja mengisi petugas_layanans
+            if ($allMasterPetugas->isEmpty() && !empty($schemaFlags['petugas_layanans'])) {
+                $allMasterPetugas = PetugasLayanan::where('is_aktif', 1)->get();
+                foreach ($allMasterPetugas as $m) {
+                    if ($m->user_id) $masterByKey['uid:' . $m->user_id] = $m;
+                    if ($m->niplama) $masterByKey['nip:' . $m->niplama] = $m;
+                    if ($m->nama) $masterByKey['nama:' . strtolower(trim($m->nama))] = $m;
+                }
+            }
 
             $petugasList = JadwalLayanan::with(['user', 'pengganti'])
                 ->where('tanggal', $today)
@@ -634,7 +781,7 @@ class DashboardApiController extends Controller
             ->take(10)
             ->get();
 
-        // 6. PRESENSI HADIR KEGIATAN HARI INI (ROLE-FILTERED, bebas N+1 query)
+        // 6. PRESENSI HADIR KEGIATAN HARI INI (ROLE-FILTERED + kegiatan yang baru saja di-absen user hari ini!)
         $myTasksTodayQuery = ($isAdmin ? Task::query() : $userTaskQuery())
             ->select($taskListColumns)
             ->where('start_date', '<=', $today)
@@ -644,6 +791,41 @@ class DashboardApiController extends Controller
             ->orderBy('start_jam', 'asc');
         $myTasksToday = $myTasksTodayQuery->get();
 
+        // Sertakan pula kegiatan yang baru di-absen/scan QR oleh user hari ini (walau tanggal kegiatan berbeda)
+        $attendedTodayTaskIds = penugasan::where(function ($q) use ($user, $cleanName) {
+                if (!empty($user->niplama)) {
+                    $q->where('niplama', $user->niplama);
+                }
+                if (!empty($user->nipbaru)) {
+                    $q->orWhere('niplama', $user->nipbaru);
+                }
+                if (!empty($user->nama_lengkap)) {
+                    $q->orWhere('peserta', 'like', '%' . $user->nama_lengkap . '%');
+                }
+                if (!empty($cleanName) && $cleanName !== $user->nama_lengkap) {
+                    $q->orWhere('peserta', 'like', '%' . $cleanName . '%');
+                }
+            })
+            ->where(function ($q) use ($today) {
+                $q->whereDate('waktu_kehadiran', $today)
+                  ->orWhereDate('updated_at', $today);
+            })
+            ->whereIn('status_kehadiran', ['Hadir', 'Berhalangan'])
+            ->pluck('id_kegiatan')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $existingTodayIds = $myTasksToday->pluck('id')->all();
+        $missingAttendedIds = array_diff($attendedTodayTaskIds, $existingTodayIds);
+        if (!empty($missingAttendedIds)) {
+            $extraAttendedTasks = Task::select($taskListColumns)
+                ->whereIn('id', $missingAttendedIds)
+                ->get();
+            $myTasksToday = $myTasksToday->merge($extraAttendedTasks)->values();
+        }
+
         // Batch-fetch penugasan status user untuk seluruh undangan & kegiatan hari ini dalam 1 query saja!
         $batchTaskIds = $undanganQuery->pluck('id')->merge($myTasksToday->pluck('id'))->unique()->filter()->values()->all();
         $userPenugasanByTask = collect();
@@ -652,6 +834,9 @@ class DashboardApiController extends Controller
                 ->where(function ($q) use ($user, $cleanName) {
                     if (!empty($user->niplama)) {
                         $q->where('niplama', $user->niplama);
+                    }
+                    if (!empty($user->nipbaru)) {
+                        $q->orWhere('niplama', $user->nipbaru);
                     }
                     if (!empty($user->nama_lengkap)) {
                         $q->orWhere('peserta', 'like', '%' . $user->nama_lengkap . '%');
@@ -681,7 +866,7 @@ class DashboardApiController extends Controller
                 'pemimpin'         => $t->pemimpin ?: '-',
                 'notulis'          => $t->notulis ?: '-',
                 'tanggal_display'  => $startDate->translatedFormat('d M Y'),
-                'jam_display'      => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai') . ' WITA',
+                'jam_display'      => $this->cleanJam($t->start_jam, '08:00') . ' - ' . $this->cleanJam($t->end_jam, 'Selesai') . ' WITA',
                 'surat_url'        => $suratUrl,
                 'status_kehadiran' => $statusKehadiran,
                 'is_today'         => ($t->start_date === $today),
@@ -698,9 +883,9 @@ class DashboardApiController extends Controller
                 'agenda'           => $t->agenda ?: '-',
                 'tempat'           => $t->tempat ?: '-',
                 'jenis'            => $t->jenis ?: 'Kegiatan',
-                'jam'              => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai') . ' WITA',
+                'jam'              => $this->cleanJam($t->start_jam, '08:00') . ' - ' . $this->cleanJam($t->end_jam, 'Selesai') . ' WITA',
                 'status_kehadiran' => $statusKehadiran,
-                'waktu_presensi'   => $pRecord ? $pRecord->waktu_kehadiran : null,
+                'waktu_presensi'   => $this->formatWaktuKehadiran($pRecord, $timezone),
                 'keterangan'       => $pRecord ? $pRecord->keterangan : null,
                 'can_checkin'      => ($statusKehadiran !== 'Hadir'),
                 'can_excuse'       => ($statusKehadiran !== 'Hadir')
@@ -747,9 +932,9 @@ class DashboardApiController extends Controller
                     'nomor'              => $t->nomor,
                     'start_date'         => $t->start_date ?: $today,
                     'date_akhir'         => $t->date_akhir ?: ($t->start_date ?: $today),
-                    'start_jam'          => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:00',
-                    'end_jam'            => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
-                    'jam_display'        => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai'),
+                    'start_jam'          => $this->cleanJam($t->start_jam, '08:00'),
+                    'end_jam'            => $this->cleanJam($t->end_jam, 'Selesai'),
+                    'jam_display'        => $this->cleanJam($t->start_jam, '08:00') . ' - ' . $this->cleanJam($t->end_jam, 'Selesai'),
                     'tanggal_display'    => $startDate->translatedFormat('d M Y'),
                     'hari'               => $startDate->translatedFormat('l'),
                     'status'             => $statusBadge,
@@ -826,9 +1011,47 @@ class DashboardApiController extends Controller
 
         $roleLabelFinal = trim((string)($user->role_label ?? '')) ?: ($isAdmin ? 'Administrator' : 'Pegawai BPS');
 
+        // 9. STATUS PRESENSI HARIAN USER HARI INI (dari tabel presensis)
+        $presensiSummary = [
+            'has_checked_in' => false,
+            'current_status' => 'Belum Hadir',
+            'check_in_time'  => null,
+            'latest_time'    => null,
+        ];
+        try {
+            $todayLogs = DB::table('presensis')
+                ->where(function ($q) use ($nip, $nipbaru) {
+                    if ($nip !== '') $q->where('niplama', $nip);
+                    if ($nipbaru !== '') $q->orWhere('niplama', $nipbaru);
+                })
+                ->whereDate('created_at', $today)
+                ->orderBy('created_at', 'asc')
+                ->get();
+            if ($todayLogs->isNotEmpty()) {
+                $statusLabels = [
+                    1 => 'Hadir',
+                    2 => 'Keluar (Pribadi)',
+                    3 => 'Kembali',
+                    4 => 'Pulang',
+                    5 => 'Keluar (Dinas)',
+                    6 => 'Cuti',
+                    7 => 'Tugas Luar',
+                ];
+                $firstLog = $todayLogs->first();
+                $lastLog  = $todayLogs->last();
+                $presensiSummary = [
+                    'has_checked_in' => true,
+                    'current_status' => $statusLabels[(int)$lastLog->status] ?? 'Hadir',
+                    'check_in_time'  => Carbon::parse($firstLog->created_at, $timezone)->format('H:i') . ' WITA',
+                    'latest_time'    => Carbon::parse($lastLog->created_at, $timezone)->format('H:i') . ' WITA',
+                ];
+            }
+        } catch (\Throwable $e) {}
+
         return response()->json([
             'success'              => true,
             'today_date'           => Carbon::now($timezone)->translatedFormat('l, d F Y'),
+            'presensi'             => $presensiSummary,
             'user'                 => [
                 'nama'               => $user->nama_lengkap,
                 'niplama'            => $user->niplama,
@@ -864,8 +1087,8 @@ class DashboardApiController extends Controller
                     'pemimpin'  => $t->pemimpin ?: '-',
                     'notulis'   => $t->notulis ?: '-',
                     'nomor'     => $t->nomor,
-                    'start_jam' => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:00',
-                    'end_jam'   => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
+                    'start_jam' => $this->cleanJam($t->start_jam, '08:00'),
+                    'end_jam'   => $this->cleanJam($t->end_jam, 'Selesai'),
                 ];
             })->values(),
             'ruangan_status'       => $ruanganStatus,

@@ -339,9 +339,9 @@ class KegiatanApiController extends Controller
                 'nomor'              => $t->nomor,
                 'start_date'         => $t->start_date,
                 'date_akhir'         => $t->date_akhir ?: $t->start_date,
-                'start_jam'          => $t->start_jam ? substr($t->start_jam, 0, 5) : '08:00',
-                'end_jam'            => $t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai',
-                'jam_display'        => ($t->start_jam ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ($t->end_jam ? substr($t->end_jam, 0, 5) : 'Selesai'),
+                'start_jam'          => (!empty($t->start_jam) && !in_array(trim($t->start_jam), ['00:00', '00:00:00'], true)) ? substr($t->start_jam, 0, 5) : '08:00',
+                'end_jam'            => (!empty($t->end_jam) && !in_array(trim($t->end_jam), ['00:00', '00:00:00'], true)) ? substr($t->end_jam, 0, 5) : 'Selesai',
+                'jam_display'        => ((!empty($t->start_jam) && !in_array(trim($t->start_jam), ['00:00', '00:00:00'], true)) ? substr($t->start_jam, 0, 5) : '08:00') . ' - ' . ((!empty($t->end_jam) && !in_array(trim($t->end_jam), ['00:00', '00:00:00'], true)) ? substr($t->end_jam, 0, 5) : 'Selesai'),
                 'tanggal_display'    => $startDate->translatedFormat('d M Y'),
                 'hari'               => $startDate->translatedFormat('l'),
                 'status'             => $t->status ?: ($isToday ? 'Hari Ini' : ($isUpcoming ? 'Mendatang' : 'Selesai')),
@@ -385,14 +385,37 @@ class KegiatanApiController extends Controller
         // Fetch participants beserta status kehadiran & waktu hadirnya dari penugasans
         $penugasanRows = penugasan::where('id_kegiatan', $id)->get();
         $participantNips = $penugasanRows->pluck('niplama')->filter()->toArray();
-        if ($task->owners) {
-            $ownerNips = array_map('trim', explode(',', $task->owners));
+        if (!empty($task->owners)) {
+            $ownerNips = is_array($task->owners)
+                ? array_map(fn($v) => trim((string)$v), $task->owners)
+                : array_map('trim', explode(',', (string)$task->owners));
             $participantNips = array_unique(array_merge($participantNips, array_filter($ownerNips)));
         }
 
         $usersByNip = !empty($participantNips)
             ? User::whereIn('niplama', $participantNips)->get()->keyBy('niplama')
             : collect();
+
+        $formatWaktu = function ($pr) {
+            $raw = trim((string)($pr->waktu_kehadiran ?? ''));
+            if ($raw !== '' && !str_starts_with($raw, '0000-00-00') && !str_starts_with($raw, '-0001')) {
+                if (preg_match('/^\d{1,2}:\d{2}/', $raw)) {
+                    return str_contains(strtoupper($raw), 'WITA') ? $raw : ($raw . ' WITA');
+                }
+                try {
+                    return Carbon::parse($raw, config('app.timezone', 'Asia/Makassar'))->format('H:i') . ' WITA';
+                } catch (\Throwable $e) {
+                    return $raw;
+                }
+            }
+            $upd = trim((string)($pr->updated_at ?? ''));
+            if ($upd !== '' && !str_starts_with($upd, '0000-00-00') && !str_starts_with($upd, '-0001')) {
+                try {
+                    return Carbon::parse($upd, config('app.timezone', 'Asia/Makassar'))->format('H:i') . ' WITA';
+                } catch (\Throwable $e) {}
+            }
+            return null;
+        };
 
         $participants = [];
         $seenKeys = [];
@@ -410,7 +433,7 @@ class KegiatanApiController extends Controller
                 'niplama'          => $pNip,
                 'foto'             => ($uObj && $uObj->foto) ? url('storage/foto/' . $uObj->foto) : null,
                 'status_kehadiran' => $pr->status_kehadiran ?: 'Terdaftar',
-                'waktu_kehadiran'  => $pr->waktu_kehadiran ?: null,
+                'waktu_kehadiran'  => $formatWaktu($pr),
                 'keterangan'       => $pr->keterangan ?: null,
             ];
         }
@@ -480,7 +503,7 @@ class KegiatanApiController extends Controller
             });
             if ($myP) {
                 $myAttendance = $myP->status_kehadiran ?: 'Terdaftar';
-                $myAttendanceTime = $myP->waktu_kehadiran;
+                $myAttendanceTime = $formatWaktu($myP);
             }
         }
 
@@ -513,8 +536,8 @@ class KegiatanApiController extends Controller
                 'start_formatted'    => $startDateObj->translatedFormat('d F Y'),
                 'end_formatted'      => $endDateObj->translatedFormat('d F Y'),
                 'durasi_hari'        => $durasiHari,
-                'start_jam'          => $task->start_jam ? substr($task->start_jam, 0, 5) : '08:00',
-                'end_jam'            => $task->end_jam ? substr($task->end_jam, 0, 5) : 'Selesai',
+                'start_jam'          => (!empty($task->start_jam) && !in_array(trim($task->start_jam), ['00:00', '00:00:00'], true)) ? substr($task->start_jam, 0, 5) : '08:00',
+                'end_jam'            => (!empty($task->end_jam) && !in_array(trim($task->end_jam), ['00:00', '00:00:00'], true)) ? substr($task->end_jam, 0, 5) : 'Selesai',
                 'progress'           => $overallProgress,
                 'completed_sub'      => $completedSub,
                 'total_sub'          => $totalSub,
