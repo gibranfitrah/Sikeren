@@ -120,11 +120,18 @@ class PresensiMobileController extends Controller
         $timezone = config('app.timezone', 'Asia/Makassar');
         $today = Carbon::now($timezone)->format('Y-m-d');
 
-        // 1. CEK APAKAH QR CODE ADALAH QR KEGIATAN / RAPAT (Semua format resmi Web SIKEREN)
+        // 1. CEK APAKAH QR CODE ADALAH QR KEGIATAN / RAPAT (Semua format resmi Web SIKEREN: ID angka maupun judul/slug)
         $detectedTaskId = null;
+        $detectedTaskSlug = null;
         if (!empty($qrCode)) {
-            if (preg_match('/(?:scan-qr|daftarhadir|daftarkegiatan|qrcode|tiket-qr|cetak-qr|verifikasi-kehadiran)\/(\d+)/i', $qrCode, $matches)) {
-                $detectedTaskId = (int) $matches[1];
+            $cleanPath = parse_url($qrCode, PHP_URL_PATH) ?: $qrCode;
+            if (preg_match('/(?:scan-qr|daftarhadir|daftarkegiatan|detail_kegiatan|qrcode|tiket-qr|cetak-qr|verifikasi-kehadiran)\/([^\/?#]+)/i', $cleanPath, $matches)) {
+                $rawRef = urldecode(trim($matches[1]));
+                if (is_numeric($rawRef)) {
+                    $detectedTaskId = (int) $rawRef;
+                } elseif ($rawRef !== '') {
+                    $detectedTaskSlug = $rawRef;
+                }
             } elseif (preg_match('/(?:SIKEREN:PRESENSI|KEGIATAN):(\d+)/i', $qrCode, $matches)) {
                 $detectedTaskId = (int) $matches[1];
             } elseif (is_numeric($qrCode) && strlen($qrCode) <= 6 && !str_starts_with($qrCode, '7400')) {
@@ -135,13 +142,17 @@ class PresensiMobileController extends Controller
             $detectedTaskId = (int) $request->id_kegiatan;
         }
 
-        if ($detectedTaskId) {
-            $task = Task::find($detectedTaskId);
+        if ($detectedTaskId || $detectedTaskSlug) {
+            $task = $detectedTaskId
+                ? Task::find($detectedTaskId)
+                : Task::where('id', $detectedTaskSlug)->orWhere('text', $detectedTaskSlug)->first();
             if ($task) {
                 $now = Carbon::now($timezone);
+                $nowSql = $now->format('Y-m-d H:i:s');
+                $nowDisplay = $now->format('H:i') . ' WITA';
                 $cleanName = trim(explode(',', (string)($user->nama_lengkap ?? ''))[0]);
 
-                // Pastikan terdaftar di penugasans & tandai HADIR (sinkron dengan Daftar Hadir Web)
+                // Pastikan terdaftar di penugasans & tandai HADIR (100% sinkron dengan Daftar Hadir Web)
                 $penugasan = penugasan::where('id_kegiatan', $task->id)
                     ->where(function ($q) use ($user, $cleanName) {
                         if (!empty($user->niplama)) {
@@ -159,7 +170,23 @@ class PresensiMobileController extends Controller
                     })->first();
 
                 if ($penugasan && strcasecmp((string)($penugasan->status_kehadiran ?? ''), 'Hadir') === 0) {
-                    $waktuLama = $penugasan->waktu_kehadiran ?: $now->format('H:i') . ' WITA';
+                    $rawWaktu = trim((string)($penugasan->waktu_kehadiran ?? ''));
+                    $isCorruptTime = ($rawWaktu === '' || str_starts_with($rawWaktu, '0000-00-00') || str_starts_with($rawWaktu, '-0001'));
+                    if ($isCorruptTime) {
+                        // Perbaiki otomatis record lama yang sempat tersimpan 0000-00-00
+                        $fixTime = (!empty($penugasan->updated_at) && !str_starts_with((string)$penugasan->updated_at, '0000-00-00'))
+                            ? Carbon::parse($penugasan->updated_at, $timezone)
+                            : $now;
+                        $penugasan->waktu_kehadiran = $fixTime->format('Y-m-d H:i:s');
+                        $penugasan->save();
+                        $waktuLama = $fixTime->format('H:i') . ' WITA';
+                    } else {
+                        try {
+                            $waktuLama = Carbon::parse($rawWaktu, $timezone)->format('H:i') . ' WITA';
+                        } catch (\Throwable $e) {
+                            $waktuLama = $rawWaktu;
+                        }
+                    }
                     return response()->json([
                         'success' => true,
                         'type'    => 'kegiatan',
@@ -178,12 +205,21 @@ class PresensiMobileController extends Controller
                 if (!$penugasan) {
                     $penugasan = new penugasan();
                     $penugasan->id_kegiatan = $task->id;
-                    $penugasan->niplama     = $user->niplama;
-                    $penugasan->peserta     = $user->nama_lengkap;
+                    $penugasan->niplama     = $user->niplama ?: ($user->nipbaru ?: (string)$user->id);
+                    $penugasan->peserta     = $user->nama_lengkap ?: ($user->username ?: 'Pegawai BPS');
+                } else {
+                    if (empty($penugasan->niplama) || $penugasan->niplama === '-') {
+                        $penugasan->niplama = $user->niplama ?: ($user->nipbaru ?: (string)$user->id);
+                    }
+                    if (empty($penugasan->peserta) || $penugasan->peserta === '-') {
+                        $penugasan->peserta = $user->nama_lengkap ?: ($user->username ?: 'Pegawai BPS');
+                    }
                 }
 
+                // PENTING: kolom penugasans.waktu_kehadiran bertipe MySQL TIMESTAMP -> wajib format Y-m-d H:i:s (bukan "14:45 WITA"!)
                 $penugasan->status_kehadiran = 'Hadir';
-                $penugasan->waktu_kehadiran  = $now->format('H:i') . ' WITA';
+                $penugasan->waktu_kehadiran  = $nowSql;
+                $penugasan->updated_at       = $nowSql;
                 $penugasan->save();
 
                 // Catat log presensi di tabel presensis
@@ -192,27 +228,27 @@ class PresensiMobileController extends Controller
                         'niplama'    => $user->niplama,
                         'status'     => 1, // Hadir
                         'ket_dinas'  => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
-                        'created_at' => $now
+                        'created_at' => $nowSql
                     ]);
                 } catch (\Throwable $e) {}
 
                 return response()->json([
                     'success' => true,
                     'type'    => 'kegiatan',
-                    'message' => 'Kehadiran pada ' . ($task->jenis ?: 'Kegiatan') . ' "' . $task->text . '" berhasil dicatat sebagai HADIR!',
+                    'message' => 'Kehadiran pada ' . ($task->jenis ?: 'Kegiatan') . ' "' . $task->text . '" berhasil dicatat sebagai HADIR pada pukul ' . $nowDisplay . '!',
                     'data'    => [
-                        'id'            => $task->id,
-                        'judul'         => $task->text,
-                        'jenis'         => $task->jenis ?: 'Kegiatan',
-                        'tempat'        => $task->tempat ?: 'Kantor BPS Sultra',
-                        'status'        => 'Hadir',
-                        'waktu_presensi'=> $now->format('H:i') . ' WITA'
+                        'id'             => $task->id,
+                        'judul'          => $task->text,
+                        'jenis'          => $task->jenis ?: 'Kegiatan',
+                        'tempat'         => $task->tempat ?: 'Kantor BPS Sultra',
+                        'status'         => 'Hadir',
+                        'waktu_presensi' => $nowDisplay
                     ]
                 ]);
             }
             return response()->json([
                 'success' => false,
-                'message' => 'Kegiatan / Rapat dengan ID #' . $detectedTaskId . ' tidak ditemukan di server.'
+                'message' => 'Kegiatan / Rapat dengan ID "' . ($detectedTaskId ?: $detectedTaskSlug) . '" tidak ditemukan di server.'
             ], 404);
         }
 
@@ -478,26 +514,37 @@ class PresensiMobileController extends Controller
                 ]
             ]);
         } else {
-            // Status Hadir
+            // Status Hadir (wajib format Y-m-d H:i:s untuk kolom MySQL TIMESTAMP waktu_kehadiran)
+            $nowSql = $now->format('Y-m-d H:i:s');
+            $nowDisplay = $now->format('H:i') . ' WITA';
+            if (empty($penugasan->niplama) || $penugasan->niplama === '-') {
+                $penugasan->niplama = $user->niplama ?: ($user->nipbaru ?: (string)$user->id);
+            }
+            if (empty($penugasan->peserta) || $penugasan->peserta === '-') {
+                $penugasan->peserta = $user->nama_lengkap ?: ($user->username ?: 'Pegawai BPS');
+            }
             $penugasan->status_kehadiran = 'Hadir';
-            $penugasan->waktu_kehadiran = $now->format('H:i') . ' WITA';
+            $penugasan->waktu_kehadiran = $nowSql;
+            $penugasan->updated_at = $nowSql;
             $penugasan->save();
 
             // Insert log presensi
-            DB::table('presensis')->insert([
-                'niplama'    => $user->niplama,
-                'status'     => 1,
-                'ket_dinas'  => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
-                'created_at' => $now
-            ]);
+            try {
+                DB::table('presensis')->insert([
+                    'niplama'    => $user->niplama,
+                    'status'     => 1,
+                    'ket_dinas'  => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
+                    'created_at' => $nowSql
+                ]);
+            } catch (\Throwable $e) {}
 
             return response()->json([
                 'success' => true,
-                'message' => "Kehadiran pada '{$task->text}' berhasil dicatat sebagai HADIR!",
+                'message' => "Kehadiran pada '{$task->text}' berhasil dicatat sebagai HADIR ({$nowDisplay})!",
                 'data'    => [
                     'id_kegiatan'      => $task->id,
                     'status_kehadiran' => 'Hadir',
-                    'waktu_presensi'   => $now->format('H:i') . ' WITA'
+                    'waktu_presensi'   => $nowDisplay
                 ]
             ]);
         }
@@ -518,6 +565,10 @@ class PresensiMobileController extends Controller
             return response()->json(['success' => false, 'message' => 'Kegiatan atau rapat tidak ditemukan.'], 404);
         }
 
+        $now = Carbon::now(config('app.timezone', 'Asia/Makassar'));
+        $nowSql = $now->format('Y-m-d H:i:s');
+        $nowDisplay = $now->format('H:i') . ' WITA';
+
         $penugasan = penugasan::where('id_kegiatan', $task->id)
             ->where(function($q) use ($user) {
                 $q->where('niplama', $user->niplama)
@@ -527,30 +578,34 @@ class PresensiMobileController extends Controller
         if (!$penugasan) {
             $penugasan = new penugasan();
             $penugasan->id_kegiatan = $task->id;
-            $penugasan->niplama     = $user->niplama;
-            $penugasan->peserta     = $user->nama_lengkap;
-            $penugasan->save();
+            $penugasan->niplama     = $user->niplama ?: ($user->nipbaru ?: (string)$user->id);
+            $penugasan->peserta     = $user->nama_lengkap ?: ($user->username ?: 'Pegawai BPS');
         }
+        $penugasan->status_kehadiran = 'Hadir';
+        $penugasan->waktu_kehadiran  = $nowSql;
+        $penugasan->updated_at       = $nowSql;
+        $penugasan->save();
 
         // Catat log presensi di tabel presensis
-        $now = Carbon::now('Asia/Singapore');
-        DB::table('presensis')->insert([
-            'niplama'    => $user->niplama,
-            'status'     => 1, // Hadir
-            'ket_dinas'  => 'Hadir ' . $task->jenis . ': ' . $task->text,
-            'created_at' => $now
-        ]);
+        try {
+            DB::table('presensis')->insert([
+                'niplama'    => $user->niplama,
+                'status'     => 1, // Hadir
+                'ket_dinas'  => 'Hadir ' . $task->jenis . ': ' . $task->text,
+                'created_at' => $nowSql
+            ]);
+        } catch (\Throwable $e) {}
 
         return response()->json([
             'success' => true,
-            'message' => 'Kehadiran pada ' . $task->jenis . ' "' . $task->text . '" berhasil dicatat sebagai HADIR.',
+            'message' => 'Kehadiran pada ' . $task->jenis . ' "' . $task->text . '" berhasil dicatat sebagai HADIR (' . $nowDisplay . ').',
             'data'    => [
                 'id'             => $task->id,
                 'judul'          => $task->text,
                 'jenis'          => $task->jenis,
                 'tempat'         => $task->tempat,
                 'status'         => 'Hadir',
-                'waktu_presensi' => $now->format('H:i') . ' WITA'
+                'waktu_presensi' => $nowDisplay
             ]
         ]);
     }

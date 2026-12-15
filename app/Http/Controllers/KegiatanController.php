@@ -1130,9 +1130,22 @@ class KegiatanController extends Controller
             }
             $nipbaru = $p->nipbaru ?: '-';
             $status = $p->status_kehadiran ?: 'Belum Hadir';
-            $waktu = ($status !== 'Belum Hadir' && !empty($p->waktu_kehadiran)) 
-                ? \Carbon\Carbon::parse($p->waktu_kehadiran)->format('H:i') . ' WITA' 
-                : null;
+            $rawWaktu = trim((string)($p->waktu_kehadiran ?? ''));
+            $isCorrupt = ($rawWaktu === '' || str_starts_with($rawWaktu, '0000-00-00') || str_starts_with($rawWaktu, '-0001'));
+            $waktu = null;
+            if ($status !== 'Belum Hadir') {
+                if (!$isCorrupt) {
+                    try {
+                        $waktu = \Carbon\Carbon::parse($rawWaktu)->format('H:i') . ' WITA';
+                    } catch (\Throwable $e) {
+                        $waktu = $rawWaktu;
+                    }
+                } elseif (!empty($p->updated_at) && !str_starts_with((string)$p->updated_at, '0000-00-00')) {
+                    try {
+                        $waktu = \Carbon\Carbon::parse($p->updated_at)->format('H:i') . ' WITA';
+                    } catch (\Throwable $e) {}
+                }
+            }
 
             if (!$isTamu) {
                 $seen[] = $nip;
