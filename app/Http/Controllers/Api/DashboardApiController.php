@@ -462,16 +462,124 @@ class DashboardApiController extends Controller
         $ppidItems = [];
 
         if (!empty($schemaFlags['jadwal_layanans'])) {
-            // Sinkronisasi rotasi PST & jadwal PPID maks 1x per 5 menit (tidak tulis DB di setiap GET)
+            // Sinkronisasi lengkap PST, PPID (2 Sesi), Satpam (2 Shift x 12 Jam), dan CS (6 Area) persis DashboardController Web
             try {
                 if (class_exists(\App\Support\PstRotationHelper::class)) {
-                    Cache::remember('sikeren_pst_ppid_synced_' . $today, 300, function () use ($today) {
+                    Cache::remember('sikeren_all_services_synced_v2_' . $today, 300, function () use ($today) {
+                        \App\Support\PstRotationHelper::ensureDatabaseSeeded();
                         \App\Support\PstRotationHelper::syncDate($today);
                         \App\Support\PstRotationHelper::syncPpidDate($today);
+
+                        $todayCarbon = Carbon::parse($today);
+                        $hasAreaCol = Schema::hasColumn('jadwal_layanans', 'area_tugas');
+                        $jlToday = JadwalLayanan::where('tanggal', $today)->get();
+
+                        // 1. Satpam 2 Shift x 12 Jam (Shift 1: 08:00-20:00, Shift 2: 20:00-08:00)
+                        $existingSatpam = $jlToday->where('grup', 'satpam');
+                        $officialSatpamNames = array_map(fn($x) => strtolower($x['nama']), \App\Support\PstRotationHelper::OFFICIAL_SATPAM);
+                        $satpamNeedsSync = ($existingSatpam->where('sesi', 1)->count() < 2)
+                            || ($existingSatpam->where('sesi', 2)->count() < 2)
+                            || $existingSatpam->contains(fn($r) => $r->sumber === 'sistem' && !in_array(strtolower(trim($r->nama)), $officialSatpamNames, true));
+
+                        if ($satpamNeedsSync) {
+                            JadwalLayanan::where('tanggal', $today)
+                                ->where('grup', 'satpam')
+                                ->where('sumber', 'sistem')
+                                ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                                ->delete();
+
+                            $satpamRoster = \App\Support\PstRotationHelper::getSatpamShiftRosterForDate($todayCarbon);
+                            $existingNow = JadwalLayanan::where('tanggal', $today)->where('grup', 'satpam')->get();
+
+                            foreach ([
+                                1 => ['list' => $satpamRoster['shift_1'], 'mulai' => '08:00:00', 'selesai' => '20:00:00', 'ket' => 'Shift 1 (08:00 - 20:00 WITA)'],
+                                2 => ['list' => $satpamRoster['shift_2'], 'mulai' => '20:00:00', 'selesai' => '08:00:00', 'ket' => 'Shift 2 (20:00 - 08:00 WITA)'],
+                            ] as $shiftNum => $sData) {
+                                foreach ($sData['list'] as $sOff) {
+                                    if ($existingNow->where('sesi', $shiftNum)->where('nama', $sOff->nama)->isEmpty() && $existingNow->where('sesi', $shiftNum)->count() < 2) {
+                                        $created = JadwalLayanan::create([
+                                            'grup'        => 'satpam',
+                                            'tanggal'     => $today,
+                                            'sesi'        => $shiftNum,
+                                            'jam_mulai'   => $sData['mulai'],
+                                            'jam_selesai' => $sData['selesai'],
+                                            'user_id'     => $sOff->user_id ?? null,
+                                            'niplama'     => $sOff->niplama ?? null,
+                                            'nama'        => $sOff->nama,
+                                            'status'      => 'Bertugas',
+                                            'sumber'      => 'sistem',
+                                            'keterangan'  => $sData['ket'],
+                                        ]);
+                                        $existingNow->push($created);
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2. Cleaning Service (CS) 6 Area Penempatan Tetap (Lantai 1-4 & Halaman & Taman)
+                        $existingCs = $jlToday->where('grup', 'cs');
+                        $fixedCsMap = \App\Support\PstRotationHelper::CS_FIXED_ASSIGNMENTS;
+                        $expectedCsCount = count($fixedCsMap);
+                        $csNeedsSync = ($existingCs->count() < $expectedCsCount)
+                            || ($hasAreaCol && $existingCs->filter(fn($r) => !empty($r->area_tugas))->count() < $expectedCsCount);
+
+                        if ($csNeedsSync) {
+                            JadwalLayanan::where('tanggal', $today)
+                                ->where('grup', 'cs')
+                                ->where('sumber', 'sistem')
+                                ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                                ->where(function ($q) {
+                                    $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
+                                })
+                                ->delete();
+
+                            $csRoster = \App\Support\PstRotationHelper::getCsFloorRosterForDate($todayCarbon);
+                            $existingCsNow = JadwalLayanan::where('tanggal', $today)->where('grup', 'cs')->get();
+
+                            foreach ($csRoster['assignments'] as $asgn) {
+                                $area = $asgn->area;
+                                $csOff = $asgn->officer;
+                                $existsForArea = $hasAreaCol
+                                    ? $existingCsNow->where('area_tugas', $area)->isNotEmpty()
+                                    : $existingCsNow->where('nama', $csOff->nama)->isNotEmpty();
+
+                                if (!$existsForArea) {
+                                    $rowPayload = [
+                                        'grup'        => 'cs',
+                                        'tanggal'     => $today,
+                                        'sesi'        => 1,
+                                        'jam_mulai'   => '06:30:00',
+                                        'jam_selesai' => '16:30:00',
+                                        'user_id'     => $csOff->user_id ?? null,
+                                        'niplama'     => $csOff->niplama ?? null,
+                                        'nama'        => $csOff->nama,
+                                        'status'      => 'Bertugas',
+                                        'sumber'      => 'sistem',
+                                        'keterangan'  => 'Standby ' . $area,
+                                    ];
+                                    if ($hasAreaCol) {
+                                        $rowPayload['area_tugas'] = $area;
+                                    }
+                                    $created = JadwalLayanan::create($rowPayload);
+                                    $existingCsNow->push($created);
+                                }
+                            }
+                        }
+
                         return true;
                     });
                 }
             } catch (\Throwable $e) {}
+
+            // Reload master petugas jika ensureDatabaseSeeded baru saja mengisi petugas_layanans
+            if ($allMasterPetugas->isEmpty() && !empty($schemaFlags['petugas_layanans'])) {
+                $allMasterPetugas = PetugasLayanan::where('is_aktif', 1)->get();
+                foreach ($allMasterPetugas as $m) {
+                    if ($m->user_id) $masterByKey['uid:' . $m->user_id] = $m;
+                    if ($m->niplama) $masterByKey['nip:' . $m->niplama] = $m;
+                    if ($m->nama) $masterByKey['nama:' . strtolower(trim($m->nama))] = $m;
+                }
+            }
 
             $petugasList = JadwalLayanan::with(['user', 'pengganti'])
                 ->where('tanggal', $today)
