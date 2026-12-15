@@ -8,7 +8,9 @@ use App\Task;
 use App\penugasan;
 use App\User;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class KegiatanApiController extends Controller
 {
@@ -44,10 +46,24 @@ class KegiatanApiController extends Controller
         $type = $request->input('type'); // 'all', 'today', 'upcoming', 'rapat', 'kegiatan', 'history'
         $scope = $request->input('scope', 'auto'); // 'my', 'office', 'auto'
 
-        // Sinkronisasi status kegiatan yang sudah melewati tanggal menjadi 'Selesai' (persis Website)
+        // Sinkronisasi status kegiatan expired maks 1x per 5 menit (hindari full-table UPDATE setiap request)
         if (method_exists(Task::class, 'updateExpiredKegiatanStatus')) {
-            Task::updateExpiredKegiatanStatus();
+            Cache::remember('sikeren_expired_tasks_synced_v1', 300, function () {
+                Task::updateExpiredKegiatanStatus();
+                return true;
+            });
         }
+
+        $schemaFlags = Cache::remember('sikeren_kegiatan_schema_flags_v1', 3600, function () {
+            return [
+                'sub_kegiatans'      => Schema::hasTable('sub_kegiatans'),
+                'groups'             => Schema::hasTable('groups'),
+                'is_jadwal_pimpinan' => Schema::hasColumn('tasks', 'is_jadwal_pimpinan'),
+            ];
+        });
+        $hasSubTable = !empty($schemaFlags['sub_kegiatans']);
+        $hasGroupsTable = !empty($schemaFlags['groups']);
+        $hasJadwalPimpinanCol = !empty($schemaFlags['is_jadwal_pimpinan']);
 
         $nip = trim((string)($user->niplama ?? ''));
         $nipbaru = trim((string)($user->nipbaru ?? ''));
@@ -79,8 +95,10 @@ class KegiatanApiController extends Controller
             ->unique()
             ->toArray();
 
-        $taskIdsFromSub = DB::getSchemaBuilder()->hasTable('sub_kegiatans')
+        // Satu kali query sub_kegiatans untuk allowedTaskIds + peta PJ + anggota tim PJ
+        $mySubs = $hasSubTable
             ? DB::table('sub_kegiatans')
+                ->select(['task_id', 'pj', 'anggota'])
                 ->where(function ($q) use ($nama, $cleanName, $username, $nip, $nipbaru) {
                     if (!empty($nama)) {
                         $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
@@ -98,12 +116,10 @@ class KegiatanApiController extends Controller
                         $q->orWhere('anggota', 'LIKE', '%' . $nipbaru . '%');
                     }
                 })
-                ->pluck('task_id')
-                ->filter()
-                ->unique()
-                ->toArray()
-            : [];
+                ->get()
+            : collect();
 
+        $taskIdsFromSub = $mySubs->pluck('task_id')->filter()->unique()->toArray();
         $allowedTaskIds = array_unique(array_merge($taskIdsFromPenugasan, $taskIdsFromSub));
 
         $userFilter = function ($q) use ($nip, $nipbaru, $nama, $cleanName, $username, $allowedTaskIds) {
@@ -142,44 +158,27 @@ class KegiatanApiController extends Controller
         $agendaRole = method_exists($user, 'getAgendaAccessLevel') ? $user->getAgendaAccessLevel() : ($isAdmin ? 'super_admin' : 'anggota');
         $agendaRoleLabel = method_exists($user, 'getAgendaAccessLabel') ? $user->getAgendaAccessLabel() : '';
         $canViewKepalaBps = in_array($agendaRole, ['super_admin', 'kepala_bps', 'madya'], true);
-        $hasJadwalPimpinanCol = \Illuminate\Support\Facades\Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
 
-        // Peta PJ penunjuk per task_id untuk Anggota (dari sub_kegiatans tempat user ditunjuk sebagai anggota)
+        // Peta PJ penunjuk per task_id untuk Anggota (memakai $mySubs yang sudah dimuat)
         $subPjByTaskId = [];
         $pjMemberNames = [];
         $pjTeams = [];
-        if (DB::getSchemaBuilder()->hasTable('sub_kegiatans')) {
-            $mySubs = DB::table('sub_kegiatans')
-                ->where(function ($q) use ($nama, $username, $nip) {
-                    if (!empty($nama)) {
-                        $q->where('pj', 'LIKE', '%' . $nama . '%')->orWhere('anggota', 'LIKE', '%' . $nama . '%');
-                    }
-                    if (!empty($username)) {
-                        $q->orWhere('pj', $username)->orWhere('anggota', 'LIKE', '%' . $username . '%');
-                    }
-                    if (!empty($nip)) {
-                        $q->orWhere('anggota', 'LIKE', '%' . $nip . '%');
-                    }
-                })
-                ->get();
-
-            foreach ($mySubs as $sk) {
-                if (!empty($sk->task_id) && !empty($sk->pj) && empty($subPjByTaskId[(int)$sk->task_id])) {
-                    $subPjByTaskId[(int)$sk->task_id] = trim((string)$sk->pj);
-                }
-                if ($agendaRole === 'pj' && !empty($sk->pj) && $nama !== '' && stripos($sk->pj, $nama) !== false && !empty($sk->anggota)) {
-                    foreach (preg_split('/[,;\n]+/', (string)$sk->anggota) as $mName) {
-                        $mClean = trim($mName);
-                        if (strlen($mClean) >= 3) {
-                            $pjMemberNames[] = $mClean;
-                        }
+        foreach ($mySubs as $sk) {
+            if (!empty($sk->task_id) && !empty($sk->pj) && empty($subPjByTaskId[(int)$sk->task_id])) {
+                $subPjByTaskId[(int)$sk->task_id] = trim((string)$sk->pj);
+            }
+            if ($agendaRole === 'pj' && !empty($sk->pj) && $nama !== '' && stripos($sk->pj, $nama) !== false && !empty($sk->anggota)) {
+                foreach (preg_split('/[,;\n]+/', (string)$sk->anggota) as $mName) {
+                    $mClean = trim($mName);
+                    if (strlen($mClean) >= 3) {
+                        $pjMemberNames[] = $mClean;
                     }
                 }
             }
-            $pjMemberNames = array_values(array_unique($pjMemberNames));
         }
+        $pjMemberNames = array_values(array_unique($pjMemberNames));
 
-        if ($agendaRole === 'pj' && !empty($nip) && DB::getSchemaBuilder()->hasTable('groups')) {
+        if ($agendaRole === 'pj' && !empty($nip) && $hasGroupsTable) {
             $pjTeams = DB::table('groups')->where('niplama', $nip)->pluck('grup')
                 ->filter()
                 ->map(fn($g) => trim((string)$g))
@@ -188,12 +187,22 @@ class KegiatanApiController extends Controller
                 ->all();
         }
 
+        $selectCols = [
+            'id', 'text', 'agenda', 'tempat', 'pemimpin', 'notulis', 'tim',
+            'penanggung_jawab', 'dibuat_oleh', 'id_user', 'jenis', 'jenis_kegiatan',
+            'nomor', 'start_date', 'date_akhir', 'start_jam', 'end_jam',
+            'status', 'notulen_selesai', 'progress', 'surat',
+        ];
+        if ($hasJadwalPimpinanCol) {
+            $selectCols[] = 'is_jadwal_pimpinan';
+        }
+
         if ($canViewKepalaBps) {
             // Super Admin, Kepala BPS (Pak Hadi), dan Pegawai Madya melihat seluruh agenda BPS
-            $baseQuery = Task::with('creator');
+            $baseQuery = Task::select($selectCols)->with('creator:id,nama_lengkap');
         } elseif ($agendaRole === 'pj') {
             // PJ melihat jadwal dirinya + yang dibuatnya + tim yang diampunya + anggota di bawah tanggung jawabnya
-            $baseQuery = Task::with('creator')->where(function ($q) use ($userFilter, $user, $nama, $pjTeams, $pjMemberNames) {
+            $baseQuery = Task::select($selectCols)->with('creator:id,nama_lengkap')->where(function ($q) use ($userFilter, $user, $nama, $pjTeams, $pjMemberNames) {
                 $q->where($userFilter);
                 if (!empty($user->id)) {
                     $q->orWhere('id_user', $user->id);
@@ -224,7 +233,7 @@ class KegiatanApiController extends Controller
             });
         } else {
             // Anggota: HANYA jadwalnya sendiri (tanpa Jadwal Pimpinan)
-            $baseQuery = Task::with('creator')->where($userFilter);
+            $baseQuery = Task::select($selectCols)->with('creator:id,nama_lengkap')->where($userFilter);
             $baseQuery->where(function ($q) use ($hasJadwalPimpinanCol) {
                 $q->whereNull('jenis')->orWhere('jenis', '!=', 'Jadwal Pimpinan');
                 if ($hasJadwalPimpinanCol) {
@@ -257,53 +266,48 @@ class KegiatanApiController extends Controller
             });
         }
 
-        // Calculate statistics
-        $allTasks = (clone $baseQuery)->get();
+        // Cukup 1x query DB (tidak double-query clone + get) — hitung statistik & filter tab di memori
+        $allTasks = $baseQuery->orderBy('start_date', 'desc')
+                              ->orderBy('id', 'desc')
+                              ->get();
+
         $totalToday = $allTasks->filter(function ($t) use ($today) {
-            return $t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : true);
+            return !empty($t->start_date) && $t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : $t->start_date === $today);
         })->count();
 
         $totalUpcoming = $allTasks->filter(function ($t) use ($today) {
-            return $t->start_date > $today;
+            return !empty($t->start_date) && $t->start_date > $today;
         })->count();
 
         $totalRapat = $allTasks->filter(fn($t) => strtolower((string)($t->jenis ?? '')) === 'rapat')->count();
         $totalKegiatan = $allTasks->filter(fn($t) => strtolower((string)($t->jenis ?? '')) !== 'rapat')->count();
 
-        // Apply tab filters (sinkron dengan logika status selesai Website)
+        // Filter tab di memori (0 query DB tambahan!)
+        $filteredTasks = $allTasks;
         if ($type === 'today') {
-            $baseQuery->where('start_date', '<=', $today)
-                      ->where(function($q) use ($today) {
-                          $q->where('date_akhir', '>=', $today)
-                            ->orWhereNull('date_akhir');
-                      });
+            $filteredTasks = $allTasks->filter(function ($t) use ($today) {
+                return !empty($t->start_date) && $t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : $t->start_date === $today);
+            });
         } elseif ($type === 'upcoming') {
-            $baseQuery->where('start_date', '>', $today);
+            $filteredTasks = $allTasks->filter(fn($t) => !empty($t->start_date) && $t->start_date > $today);
         } elseif ($type === 'history') {
-            $baseQuery->where(function ($q) use ($today) {
-                $q->whereRaw('LOWER(status) = ?', ['selesai'])
-                  ->orWhere('notulen_selesai', 1)
-                  ->orWhere('progress', '>=', 100)
-                  ->orWhere(function ($sub) use ($today) {
-                      $sub->whereNotNull('date_akhir')->where('date_akhir', '<', $today);
-                  })
-                  ->orWhere(function ($sub) use ($today) {
-                      $sub->whereNull('date_akhir')->whereNotNull('start_date')->where('start_date', '<', $today);
-                  });
+            $filteredTasks = $allTasks->filter(function ($t) use ($today) {
+                return strtolower((string)($t->status ?? '')) === 'selesai'
+                    || (int)($t->notulen_selesai ?? 0) === 1
+                    || (int)($t->progress ?? 0) >= 100
+                    || (!empty($t->date_akhir) && $t->date_akhir < $today)
+                    || (empty($t->date_akhir) && !empty($t->start_date) && $t->start_date < $today);
             });
         } elseif ($type === 'rapat') {
-            $baseQuery->where('jenis', 'Rapat');
+            $filteredTasks = $allTasks->filter(fn($t) => strtolower((string)($t->jenis ?? '')) === 'rapat');
         } elseif ($type === 'kegiatan') {
-            $baseQuery->where(function ($q) {
-                $q->whereNull('jenis')->orWhere('jenis', '!=', 'Rapat');
-            });
+            $filteredTasks = $allTasks->filter(fn($t) => strtolower((string)($t->jenis ?? '')) !== 'rapat');
         }
 
-        $tasks = $baseQuery->orderBy('start_date', 'desc')
-                           ->orderBy('id', 'desc')
-                           ->get();
+        // Batasi maksimal 200 item terbaru di daftar agar respons ringan & cepat di HP
+        $tasks = $filteredTasks->take(200)->values();
 
-        // Format tasks
+        // Format tasks (tanpa blob notulen besar di list; notulen lengkap dimuat di /kegiatan/{id})
         $formatted = $tasks->map(function ($t) use ($today, $subPjByTaskId, $hasJadwalPimpinanCol) {
             $startDate = !empty($t->start_date) ? Carbon::parse($t->start_date) : Carbon::now();
 
@@ -343,7 +347,7 @@ class KegiatanApiController extends Controller
                 'status'             => $t->status ?: ($isToday ? 'Hari Ini' : ($isUpcoming ? 'Mendatang' : 'Selesai')),
                 'is_today'           => $isToday,
                 'is_upcoming'        => $isUpcoming,
-                'notulen'            => $t->notulen,
+                'notulen'            => null,
                 'surat'              => $t->surat,
             ];
         });
