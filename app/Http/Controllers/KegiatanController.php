@@ -40,9 +40,9 @@ class KegiatanController extends Controller
         $a = Session::get('key');
         $b = Session::get('key2');
 
+        $provIdsKeg = $peserta->pluck('id')->all();
         $groups        = group::join('users', 'users.niplama', 'groups.niplama')
-            ->where('users.username', '!=', 'admin')
-            ->where('users.nama_lengkap', '!=', 'Administrator')
+            ->whereIn('users.id', $provIdsKeg)
             ->get();
         $master_groups = master_group::all();
 
@@ -78,7 +78,10 @@ class KegiatanController extends Controller
         $a = Session::get('key');
         $b = Session::get('key2');
 
-        $groups        = group::join('users', 'users.niplama', 'groups.niplama')->get();
+        $provIdsPenug = $peserta->pluck('id')->all();
+        $groups        = group::join('users', 'users.niplama', 'groups.niplama')
+            ->whereIn('users.id', $provIdsPenug)
+            ->get();
         $master_groups = master_group::all();
 
         try {

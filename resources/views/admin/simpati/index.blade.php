@@ -97,6 +97,17 @@
                     </svg>
                     <span x-text="isSyncing ? 'Menyinkronkan...' : 'Sinkronkan Sesuai SATKER'"></span>
                 </button>
+                @if(\App\Support\SimpatiRoles::isSuperAdmin(\App\Support\SsoAuth::user()))
+                <button @click="resetAndSyncProvinsi()"
+                        :disabled="isTesting || isSyncing || isSaving"
+                        title="Reset pegawai lama/Kab-Kota dan sinkronkan murni pegawai Provinsi (7400) dari API SIMPATI"
+                        class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition flex items-center gap-2 shadow-lg shadow-amber-600/30 disabled:opacity-50">
+                    <svg x-show="!isSyncing" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                    <span x-text="isSyncing ? 'Memproses...' : 'Reset & Sync Provinsi (7400)'"></span>
+                </button>
+                @endif
             </div>
         </div>
     </div>
@@ -1365,6 +1376,53 @@ function simpatiManager() {
                 }
             } catch (err) {
                 this.showAlert('error', 'Gagal Memproses Sinkronisasi', err.message, true);
+            } finally {
+                this.isSyncing = false;
+            }
+        },
+
+        async resetAndSyncProvinsi() {
+            const ok = confirm(
+                'RESET & SINKRONISASI PENUH PEGAWAI PROVINSI (7400)\n\n' +
+                'Tindakan ini akan:\n' +
+                '1. Mengambil data pegawai resmi BPS Provinsi Sulawesi Tenggara (7400) langsung dari API SIMPATI.\n' +
+                '2. Membersihkan / menonaktifkan seluruh pegawai Kabupaten/Kota dan pegawai lama yang tidak ada di API SIMPATI (7400).\n\n' +
+                'Pastikan Base URL & API Key SIMPATI resmi sudah terisi benar. Lanjutkan?'
+            );
+            if (!ok) {
+                return;
+            }
+            this.isSyncing = true;
+            try {
+                const res = await fetch("{{ route('simpati.reset_sync') }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        base_url: this.form.base_url,
+                        api_key: this.form.api_key,
+                        id_satker: '7400'
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    this.connectionStatus = 'online';
+                    this.selectedSatker = '7400';
+                    this.showAlert('success', 'Reset & Sinkronisasi Provinsi (7400) Berhasil!', data.message || 'Data pegawai Provinsi telah direset penuh dari API SIMPATI.', false);
+                    setTimeout(() => {
+                        const u = new URL(window.location.href);
+                        u.searchParams.set('satker', '7400');
+                        window.location.href = u.toString();
+                    }, 1800);
+                } else {
+                    this.showAlert('error', 'Reset & Sinkronisasi Dibatalkan', data.message || 'Gagal mengambil data dari API SIMPATI.', true);
+                }
+            } catch (err) {
+                this.showAlert('error', 'Gagal Memproses Reset & Sinkronisasi', err.message, true);
             } finally {
                 this.isSyncing = false;
             }

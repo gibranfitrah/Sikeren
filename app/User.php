@@ -296,9 +296,10 @@ class User extends Authenticatable
 
     public static function getEligiblePstOfficers()
     {
-        return self::whereNotNull('niplama')
-            ->where('niplama', '!=', '-')
-            ->where('niplama', '!=', '')
+        return self::bpsStaff()
+            ->whereNotNull('users.niplama')
+            ->where('users.niplama', '!=', '-')
+            ->where('users.niplama', '!=', '')
             ->get()
             ->filter(function ($u) {
                 return !$u->isAdmin() && !$u->isPimpinan();
@@ -440,22 +441,77 @@ class User extends Authenticatable
         return $this->hasMany(SimpatiAdminRole::class);
     }
 
+    /** Kode satker resmi BPS Provinsi Sulawesi Tenggara. */
+    public const PROVINSI_SATKER_CODE = '7400';
+
+    /** Cache per-request apakah tabel users_jabatan memiliki pegawai aktif satker 7400. */
+    protected static ?bool $hasActiveProvinsiJabatan = null;
+    protected static ?bool $hasJabatanDeletedAt = null;
+
     /**
-     * Scope query untuk mengambil seluruh Pegawai BPS (non-admin)
+     * Reset cache internal filter satker Provinsi (dipanggil setelah reset/sync SIMPATI).
+     */
+    public static function clearProvinsiFilterCache(): void
+    {
+        self::$hasActiveProvinsiJabatan = null;
+        self::$hasJabatanDeletedAt = null;
+    }
+
+    /**
+     * Scope query untuk mengambil seluruh Pegawai BPS (lintas satker, tanpa akun Administrator).
+     */
+    public function scopeAllBpsStaff($query)
+    {
+        return $query->whereNotNull('users.nama_lengkap')
+                     ->where('users.nama_lengkap', '!=', '')
+                     ->where(function ($q) {
+                         $q->whereNull('users.username')->orWhere('users.username', '!=', 'admin');
+                     })
+                     ->where(function ($q) {
+                         $q->whereNull('users.nama_lengkap')->orWhere('users.nama_lengkap', '!=', 'Administrator');
+                     })
+                     ->where(function ($q) {
+                         $q->whereNull('users.email')->orWhere('users.email', 'not like', '%admin%');
+                     });
+    }
+
+    /**
+     * Scope query untuk mengambil khusus Pegawai AKTIF BPS Provinsi Sulawesi Tenggara (id_satker = 7400).
+     * Otomatis menyaring keluar pegawai Kabupaten/Kota (7401–7472), purnatugas, dan pegawai pindah satker.
      */
     public function scopeBpsStaff($query)
     {
-        return $query->whereNotNull('nama_lengkap')
-                     ->where('nama_lengkap', '!=', '')
-                     ->where(function ($q) {
-                         $q->whereNull('username')->orWhere('username', '!=', 'admin');
-                     })
-                     ->where(function ($q) {
-                         $q->whereNull('nama_lengkap')->orWhere('nama_lengkap', '!=', 'Administrator');
-                     })
-                     ->where(function ($q) {
-                         $q->whereNull('email')->orWhere('email', 'not like', '%admin%');
-                     });
+        \App\Support\OfficialProvinsiRoster::ensureSynced();
+
+        $query = $this->scopeAllBpsStaff($query);
+
+        try {
+            if (self::$hasActiveProvinsiJabatan === null) {
+                self::$hasActiveProvinsiJabatan = \Illuminate\Support\Facades\Schema::hasTable('users_jabatan')
+                    && \DB::table('users_jabatan')
+                        ->where('id_satker', self::PROVINSI_SATKER_CODE)
+                        ->where('is_active', 1)
+                        ->exists();
+                self::$hasJabatanDeletedAt = self::$hasActiveProvinsiJabatan
+                    && \Illuminate\Support\Facades\Schema::hasColumn('users_jabatan', 'deleted_at');
+            }
+
+            if (self::$hasActiveProvinsiJabatan) {
+                $deletedClause = self::$hasJabatanDeletedAt ? ' AND uj_m.deleted_at IS NULL' : '';
+                $query->whereExists(function ($sub) use ($deletedClause) {
+                    $sub->select(\DB::raw(1))
+                        ->from('users_jabatan as uj_prov')
+                        ->whereColumn('uj_prov.id_users', 'users.id')
+                        ->where('uj_prov.id_satker', self::PROVINSI_SATKER_CODE)
+                        ->where('uj_prov.is_active', 1)
+                        ->whereRaw('uj_prov.id = (SELECT MAX(uj_m.id) FROM users_jabatan uj_m WHERE uj_m.id_users = users.id' . $deletedClause . ')');
+                });
+            }
+        } catch (\Throwable $e) {
+            // Fallback aman bila tabel users_jabatan belum tersedia
+        }
+
+        return $query;
     }
 
     /**

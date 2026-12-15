@@ -37,15 +37,10 @@ class SimpatiUpacaraController extends Controller
 
         $jadwals = $query->orderBy('tanggal', 'desc')->get();
 
-        // Ambil daftar pegawai yang sesuai wilayah satker
-        $pegawaiQuery = User::whereNotNull('nama_lengkap')->where('nama_lengkap', '!=', '');
-        if ($wilayah && $wilayah !== 'all') {
-            $pegawaiQuery->where(function ($q) use ($wilayah) {
-                $q->where('kabkot_asal', $wilayah)
-                  ->orWhereNull('kabkot_asal');
-            });
-        }
-        $daftarPegawai = $pegawaiQuery->orderBy('nama_lengkap', 'asc')->get();
+        // Ambil daftar pegawai aktif BPS Provinsi (7400) untuk Upacara
+        $daftarPegawai = User::bpsStaff()
+            ->orderBy('users.nama_lengkap', 'asc')
+            ->get();
 
         // Ambil kandidat Pembina Upacara (Kepala, KPU, Pejabat Madya)
         $pembinaCandidates = User::join('groups', 'groups.niplama', '=', 'users.niplama')
@@ -167,14 +162,9 @@ class SimpatiUpacaraController extends Controller
             return $pembinaCounts[$u->nama_lengkap] ?? 0;
         })->first();
 
-        // Ambil Seluruh Pegawai untuk rotasi Pemimpin & Petugas Lain
-        $pegawaiList = User::whereNotNull('nama_lengkap')
-            ->where('nama_lengkap', '!=', '')
-            ->where(function ($q) use ($wilayah) {
-                if ($wilayah && $wilayah !== 'all') {
-                    $q->where('kabkot_asal', $wilayah)->orWhereNull('kabkot_asal');
-                }
-            })
+        // Ambil Seluruh Pegawai aktif BPS Provinsi (7400) untuk rotasi Pemimpin & Petugas Lain
+        $pegawaiList = User::bpsStaff()
+            ->orderBy('users.nama_lengkap', 'asc')
             ->get();
 
         // Ambil counter total petugas tahun ini agar rotasi adil merata

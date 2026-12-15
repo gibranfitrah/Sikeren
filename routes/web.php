@@ -238,6 +238,7 @@ Route::post('/kegiatan/{id}/status', [\App\Http\Controllers\KegiatanController::
     Route::post('/admin/simpati/config', [\App\Http\Controllers\SimpatiController::class, 'updateConfig'])->name('simpati.update_config');
     Route::get('/admin/simpati/test', [\App\Http\Controllers\SimpatiController::class, 'testConnection'])->name('simpati.test');
     Route::post('/admin/simpati/sync', [\App\Http\Controllers\SimpatiController::class, 'syncData'])->name('simpati.sync');
+    Route::post('/admin/simpati/reset-sync', [\App\Http\Controllers\SimpatiController::class, 'resetAndSync'])->name('simpati.reset_sync');
     Route::post('/admin/simpati/sync-mock', [\App\Http\Controllers\SimpatiController::class, 'syncMockData'])->name('simpati.sync_mock');
     Route::get('/admin/simpati/qr-nametag/{id}', [\App\Http\Controllers\SimpatiController::class, 'qrNametag'])->name('simpati.qr_nametag');
     Route::post('/admin/simpati/pegawai/{id}/update', [\App\Http\Controllers\SimpatiController::class, 'updatePegawai'])->name('simpati.pegawai.update');

@@ -38,6 +38,7 @@ class SimpatiController extends Controller
     public function index(Request $request)
     {
         $this->authorizeAccess();
+        \App\Support\OfficialProvinsiRoster::ensureSynced();
 
         $baseUrl = config('services.simpati.base_url', 'http://127.0.0.1:3000');
         $apiKey  = config('services.simpati.api_key', 'si-ke-ren74_K9xM2pL8vR5wQ1zY4tN7bC0jF3hG6dS8aE1uW4iO9qX2zV5mP0');
@@ -53,15 +54,19 @@ class SimpatiController extends Controller
 
         $syncedPegawai = $this->getFilteredPegawai($selectedSatker, $satkerMap);
 
-        // Mengambil seluruh Tim Kerja dari master_groups (Database Tim)
-        $syncedTims = DB::table('master_groups')->get();
+        // Mengambil seluruh Tim Kerja Provinsi (hanya anggota aktif BPS Provinsi 7400)
+        $provinsiUserIds = User::bpsStaff()->pluck('users.id')->all();
+        $syncedTims = DB::table('master_groups')->orderBy('grup', 'asc')->get();
         foreach ($syncedTims as $tim) {
             $tim->members = DB::table('groups')
                 ->join('users', 'groups.niplama', '=', 'users.niplama')
                 ->where('groups.grup', $tim->grup)
+                ->whereIn('users.id', $provinsiUserIds)
                 ->select('users.nama_lengkap', 'users.niplama', 'users.id')
+                ->orderBy('users.nama_lengkap', 'asc')
                 ->get();
         }
+        $syncedTims = $syncedTims->filter(fn ($t) => $t->members->count() > 0)->values();
 
         // Statistik
         $totalPegawai     = $syncedPegawai->count();
@@ -156,8 +161,9 @@ class SimpatiController extends Controller
      */
     protected function getFilteredPegawai(string $selectedSatker, array $satkerMap)
     {
-        $pegawaiQuery = User::bpsStaff()
-            ->leftJoin(DB::raw('(SELECT uj1.* FROM users_jabatan uj1 INNER JOIN (SELECT id_users, MAX(id) as max_id FROM users_jabatan GROUP BY id_users) uj2 ON uj1.id = uj2.max_id) as latest_jabatan'), 'users.id', '=', 'latest_jabatan.id_users')
+        $deletedClause = Schema::hasColumn('users_jabatan', 'deleted_at') ? ' WHERE deleted_at IS NULL' : '';
+        $pegawaiQuery = User::allBpsStaff()
+            ->leftJoin(DB::raw('(SELECT uj1.* FROM users_jabatan uj1 INNER JOIN (SELECT id_users, MAX(id) as max_id FROM users_jabatan' . $deletedClause . ' GROUP BY id_users) uj2 ON uj1.id = uj2.max_id) as latest_jabatan'), 'users.id', '=', 'latest_jabatan.id_users')
             ->select(
                 'users.id',
                 'users.nama_lengkap',
@@ -168,11 +174,15 @@ class SimpatiController extends Controller
                 'users.token_id',
                 'latest_jabatan.nm_jabatan',
                 'latest_jabatan.id_satker',
-                'latest_jabatan.is_pindahsatker'
+                'latest_jabatan.is_pindahsatker',
+                'latest_jabatan.is_active'
             );
 
         if ($selectedSatker !== 'all') {
-            $pegawaiQuery->where('latest_jabatan.id_satker', $selectedSatker);
+            $pegawaiQuery->where('latest_jabatan.id_satker', $selectedSatker)
+                         ->where('latest_jabatan.is_active', 1);
+        } else {
+            $pegawaiQuery->where('latest_jabatan.is_active', 1);
         }
 
         $syncedPegawai = $pegawaiQuery->orderBy('users.nama_lengkap', 'asc')->get();
@@ -209,7 +219,12 @@ class SimpatiController extends Controller
         }
 
         $syncedPegawai = $this->getFilteredPegawai($selectedSatker, $satkerMap);
-        $totalTimKerja = DB::table('master_groups')->count();
+        $provIdsFilter = User::bpsStaff()->pluck('users.id')->all();
+        $totalTimKerja = DB::table('groups')
+            ->join('users', 'groups.niplama', '=', 'users.niplama')
+            ->whereIn('users.id', $provIdsFilter)
+            ->distinct('groups.grup')
+            ->count('groups.grup');
 
         $pegawai = $syncedPegawai->map(function ($p) {
             return [
@@ -308,6 +323,31 @@ class SimpatiController extends Controller
 
         $idSatker = $request->input('id_satker');
         $result   = $this->simpatiService->syncAll($idSatker);
+        return response()->json($result);
+    }
+
+    /**
+     * AJAX Reset & Sinkronisasi Penuh Pegawai Provinsi (7400) dari API SIMPATI.
+     * Membersihkan pegawai Kab/Kota & pegawai lama yang tidak ada di API SIMPATI 7400.
+     */
+    public function resetAndSync(Request $request)
+    {
+        $user = \App\Support\SsoAuth::user();
+        abort_unless($user && \App\Support\SimpatiRoles::isSuperAdmin($user), 403, 'Hanya Super Admin yang dapat melakukan Reset & Sinkronisasi Penuh dari API SIMPATI.');
+
+        if ($request->filled('base_url') && $request->filled('api_key')) {
+            $this->simpatiService->setConfig(
+                $request->input('base_url'),
+                $request->input('api_key')
+            );
+        }
+
+        $targetSatker = trim((string) $request->input('id_satker', User::PROVINSI_SATKER_CODE));
+        if ($targetSatker === '' || $targetSatker === 'all') {
+            $targetSatker = User::PROVINSI_SATKER_CODE;
+        }
+
+        $result = $this->simpatiService->resetAndSyncFromSimpati($targetSatker, true);
         return response()->json($result);
     }
 

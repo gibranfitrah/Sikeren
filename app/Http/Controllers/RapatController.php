@@ -49,12 +49,13 @@ class RapatController extends Controller
             ]);
         }
 
-        // 4. Pengelompokan Peserta per Divisi/Kelompok (Hanya Pegawai BPS)
+        // 4. Pengelompokan Peserta per Divisi/Kelompok (Khusus Pegawai Aktif BPS Provinsi 7400)
+        $provIdsRapat = $peserta->pluck('id')->all();
         $groups = DB::table('groups')
             ->join('users', 'users.niplama', '=', 'groups.niplama')
-            ->where('users.username', '!=', 'admin')
-            ->where('users.nama_lengkap', '!=', 'Administrator')
+            ->whereIn('users.id', $provIdsRapat)
             ->select('groups.grup', 'users.*')
+            ->orderBy('users.nama_lengkap', 'asc')
             ->get();
 
         $master_groups = DB::table('master_groups')->get();

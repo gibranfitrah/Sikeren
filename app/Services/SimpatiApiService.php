@@ -190,7 +190,16 @@ class SimpatiApiService
             }
 
             $json = $response->json();
-            return $json['data'] ?? [];
+            if (isset($json['data']) && is_array($json['data'])) {
+                return $json['data'];
+            }
+            if (isset($json['pegawai']) && is_array($json['pegawai'])) {
+                return $json['pegawai'];
+            }
+            if (is_array($json) && array_is_list($json)) {
+                return $json;
+            }
+            return [];
         } catch (Exception $e) {
             throw new Exception($this->formatErrorMessage($e, '/api/public/pegawai'));
         }
@@ -244,7 +253,16 @@ class SimpatiApiService
             }
 
             $json = $response->json();
-            return $json['tims'] ?? [];
+            if (isset($json['tims']) && is_array($json['tims'])) {
+                return $json['tims'];
+            }
+            if (isset($json['data']) && is_array($json['data'])) {
+                return $json['data'];
+            }
+            if (is_array($json) && array_is_list($json)) {
+                return $json;
+            }
+            return [];
         } catch (Exception $e) {
             throw new Exception($this->formatErrorMessage($e, '/api/public/tim-kerja'));
         }
@@ -289,13 +307,16 @@ class SimpatiApiService
         // 1. Sinkronisasi Data Pegawai -> users & users_jabatan (dengan deteksi Pindah SATKER)
         foreach ($pegawaiList as $item) {
             try {
-                $niplama  = trim($item['niplama'] ?? '');
-                $nipbaru  = trim($item['nipbaru'] ?? '');
-                $email    = trim($item['email'] ?? '');
-                $nama     = trim($item['nama_lengkap'] ?? '');
-                $jabatan  = trim($item['nm_jabatan'] ?? '');
-                $idSatker = $item['id_satker'] ?? null;
-                $nmSatker = $item['nm_satker'] ?? null;
+                $niplama  = trim((string) ($item['niplama'] ?? $item['nip_lama'] ?? $item['nip'] ?? ''));
+                $nipbaru  = trim((string) ($item['nipbaru'] ?? $item['nip_baru'] ?? ''));
+                $email    = trim((string) ($item['email'] ?? ''));
+                $nama     = trim((string) ($item['nama_lengkap'] ?? $item['nama'] ?? $item['name'] ?? ''));
+                $jabatan  = trim((string) ($item['nm_jabatan'] ?? $item['jabatan'] ?? ''));
+                $idSatker = $item['id_satker'] ?? $item['satker_id'] ?? $item['kode_satker'] ?? null;
+                $nmSatker = $item['nm_satker'] ?? $item['nama_satker'] ?? null;
+                if ($idSatker === null && $targetSatker !== null && $targetSatker !== '' && $targetSatker !== 'all') {
+                    $idSatker = $targetSatker;
+                }
 
                 if (empty($niplama) && empty($email) && empty($nama)) {
                     continue;
@@ -332,9 +353,21 @@ class SimpatiApiService
 
                     if (!$user->isAdmin()) {
                         $user->nama_lengkap = $nama ?: $user->nama_lengkap;
-                        $user->niplama      = $niplama ?: $user->niplama;
-                        $user->nipbaru      = $nipbaru ?: $user->nipbaru;
-                        if (!empty($email)) {
+                        if (!empty($niplama) && $user->niplama !== $niplama) {
+                            $dupLama = User::where('niplama', $niplama)->where('id', '!=', $user->id)->first();
+                            if ($dupLama) {
+                                DB::table('users')->where('id', $dupLama->id)->update(['niplama' => 'D' . $dupLama->id]);
+                            }
+                            $user->niplama = $niplama;
+                        }
+                        if (!empty($nipbaru) && $user->nipbaru !== $nipbaru) {
+                            $dupBaru = User::where('nipbaru', $nipbaru)->where('id', '!=', $user->id)->first();
+                            if ($dupBaru) {
+                                DB::table('users')->where('id', $dupBaru->id)->update(['nipbaru' => 'DUP_' . $dupBaru->id]);
+                            }
+                            $user->nipbaru = $nipbaru;
+                        }
+                        if (!empty($email) && $user->email !== $email && !User::where('email', $email)->where('id', '!=', $user->id)->exists()) {
                             $user->email = $email;
                         }
                         if (empty($user->token_id)) {
@@ -540,6 +573,207 @@ class SimpatiApiService
             return $this->syncFromPayload($pegawaiList, $timList, $idSatker);
         } catch (Exception $e) {
             Log::error('SIMPATI live sync failed: ' . $e->getMessage());
+            return [
+                'success' => false,
+                'message' => $e->getMessage(),
+                'errors'  => [$e->getMessage()],
+            ];
+        }
+    }
+
+    /**
+     * RESET & SINKRONISASI PENUH PEGAWAI PROVINSI (7400) DARI API SIMPATI.
+     * - Menarik daftar pegawai resmi Satker Provinsi (7400) & Tim Kerja dari SIMPATI API.
+     * - Membatalkan operasi secara aman jika API gagal / mengembalikan data kosong.
+     * - Memastikan seluruh pegawai non-Provinsi / Kab-Kota / pegawai lama yang tidak ada di API SIMPATI 7400
+     *   dinonaktifkan (is_active = 0) dan dibersihkan dari daftar pegawai aktif Provinsi, tim kerja, serta tabel users (bila aman).
+     */
+    public function resetAndSyncFromSimpati(string $targetSatker = '7400', bool $pruneNonMatchingUsers = true): array
+    {
+        $targetSatker = trim($targetSatker) ?: User::PROVINSI_SATKER_CODE;
+
+        try {
+            $rawPegawai = $this->getPegawai($targetSatker);
+            $rawTims    = [];
+            try {
+                $rawTims = $this->getTimKerja($targetSatker);
+            } catch (Exception $e) {
+                Log::warning('SIMPATI resetAndSync: tim-kerja endpoint skipped: ' . $e->getMessage());
+            }
+
+            // Filter ketat hanya pegawai dengan id_satker == $targetSatker (jika field id_satker tersedia)
+            $pegawaiList = array_values(array_filter($rawPegawai, function ($p) use ($targetSatker) {
+                $sat = trim((string) ($p['id_satker'] ?? $p['satker_id'] ?? $p['kode_satker'] ?? ''));
+                return $sat === '' || $sat === $targetSatker;
+            }));
+
+            if (count($pegawaiList) === 0) {
+                return [
+                    'success' => false,
+                    'message' => "API SIMPATI tidak mengembalikan data pegawai untuk Satker {$targetSatker} (0 data). Reset dibatalkan demi keamanan data yang sudah ada.",
+                    'errors'  => ["0 data pegawai dari API SIMPATI ({$this->baseUrl})."],
+                ];
+            }
+
+            // Pastikan tiap item memiliki id_satker = $targetSatker
+            foreach ($pegawaiList as &$pItem) {
+                $pItem['id_satker'] = $targetSatker;
+                if (empty($pItem['nm_satker']) && $targetSatker === '7400') {
+                    $pItem['nm_satker'] = 'BPS Provinsi Sulawesi Tenggara';
+                }
+            }
+            unset($pItem);
+
+            // Reset tim kerja sebelum mengisi ulang jika payload tim dari SIMPATI tersedia
+            $timList = array_values(array_filter($rawTims, function ($t) use ($targetSatker) {
+                $sat = trim((string) ($t['id_satker'] ?? $t['satker_id'] ?? ''));
+                return $sat === '' || $sat === $targetSatker;
+            }));
+            if (count($timList) > 0 && Schema::hasTable('groups')) {
+                DB::table('groups')->delete();
+            }
+
+            // 1. Sinkronkan seluruh pegawai & tim resmi dari API SIMPATI
+            $summary = $this->syncFromPayload($pegawaiList, $timList, $targetSatker);
+            if (empty($summary['success'])) {
+                return $summary;
+            }
+
+            // 2. Kumpulkan seluruh ID & NIP pegawai resmi yang berasal dari API SIMPATI Satker 7400
+            $syncedNips = [];
+            $syncedNipBarus = [];
+            $syncedEmails = [];
+            foreach ($pegawaiList as $p) {
+                $n1 = trim((string) ($p['niplama'] ?? $p['nip_lama'] ?? $p['nip'] ?? ''));
+                $n2 = trim((string) ($p['nipbaru'] ?? $p['nip_baru'] ?? ''));
+                $em = strtolower(trim((string) ($p['email'] ?? '')));
+                if ($n1 !== '') $syncedNips[] = $n1;
+                if ($n2 !== '') $syncedNipBarus[] = $n2;
+                if ($em !== '') $syncedEmails[] = $em;
+            }
+
+            $syncedUsers = User::where(function ($q) use ($syncedNips, $syncedNipBarus, $syncedEmails) {
+                if (!empty($syncedNips)) {
+                    $q->orWhereIn('niplama', $syncedNips);
+                }
+                if (!empty($syncedNipBarus)) {
+                    $q->orWhereIn('nipbaru', $syncedNipBarus);
+                }
+                if (!empty($syncedEmails)) {
+                    $q->orWhereIn(DB::raw('LOWER(email)'), $syncedEmails);
+                }
+            })->get(['id', 'niplama']);
+
+            $syncedUserIds = $syncedUsers->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $syncedAllNips = array_values(array_unique(array_filter(array_merge(
+                $syncedNips,
+                $syncedUsers->pluck('niplama')->all()
+            ))));
+
+            // Pastikan seluruh pegawai hasil sync 7400 memiliki tepat 1 jabatan aktif (terbaru) = 7400
+            $ujCols = Schema::hasTable('users_jabatan') ? Schema::getColumnListing('users_jabatan') : [];
+            if (!empty($syncedUserIds) && !empty($ujCols)) {
+                foreach ($syncedUserIds as $uid) {
+                    $latestId = DB::table('users_jabatan')
+                        ->where('id_users', $uid)
+                        ->orderBy('id', 'desc')
+                        ->value('id');
+                    if ($latestId) {
+                        if (in_array('is_active', $ujCols)) {
+                            DB::table('users_jabatan')
+                                ->where('id_users', $uid)
+                                ->where('id', '!=', $latestId)
+                                ->update(['is_active' => 0]);
+                        }
+                        $upd = ['id_satker' => $targetSatker];
+                        if (in_array('is_active', $ujCols)) $upd['is_active'] = 1;
+                        if (in_array('is_pindahsatker', $ujCols)) $upd['is_pindahsatker'] = 0;
+                        DB::table('users_jabatan')->where('id', $latestId)->update($upd);
+                    }
+                }
+            }
+
+            // 3. Cari seluruh user lama / Kab-Kota yang TIDAK termasuk pegawai Provinsi dari API SIMPATI
+            $nonProvUsers = User::allBpsStaff()
+                ->when(!empty($syncedUserIds), fn ($q) => $q->whereNotIn('users.id', $syncedUserIds))
+                ->get(['users.id', 'users.niplama', 'users.nama_lengkap']);
+
+            $nonProvIds  = $nonProvUsers->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $nonProvNips = $nonProvUsers->pluck('niplama')->filter()->values()->all();
+
+            $deactivatedCount = 0;
+            $deletedCount     = 0;
+
+            if (!empty($nonProvIds)) {
+                // Nonaktifkan seluruh users_jabatan milik pegawai non-Provinsi agar 100% tidak muncul di Provinsi
+                if (!empty($ujCols)) {
+                    $deactPayload = [];
+                    if (in_array('is_active', $ujCols)) {
+                        $deactPayload['is_active'] = 0;
+                    }
+                    if (in_array('updated_at', $ujCols)) {
+                        $deactPayload['updated_at'] = now();
+                    }
+                    if (!empty($deactPayload)) {
+                        DB::table('users_jabatan')
+                            ->whereIn('id_users', $nonProvIds)
+                            ->update($deactPayload);
+                    }
+                    if (in_array('is_pindahsatker', $ujCols)) {
+                        DB::table('users_jabatan')
+                            ->whereIn('id_users', $nonProvIds)
+                            ->where('id_satker', $targetSatker)
+                            ->update(['is_pindahsatker' => 1]);
+                    }
+                }
+                $deactivatedCount = count($nonProvIds);
+
+                // Bersihkan keanggotaan tim kerja (groups) milik pegawai non-Provinsi
+                if (!empty($nonProvNips) && Schema::hasTable('groups')) {
+                    DB::table('groups')->whereIn('niplama', $nonProvNips)->delete();
+                }
+
+                // Pertahankan penuh seluruh data Petugas Layanan (PST, PPID, Satpam, CS) & Role Admin!
+                // Opsional: hapus baris users Kab/Kota yang tidak memegang role admin / petugas layanan dan tidak terikat FK aktif
+                if ($pruneNonMatchingUsers) {
+                    $protectedAdminIds = Schema::hasTable('simpati_admin_roles')
+                        ? DB::table('simpati_admin_roles')->pluck('user_id')->map(fn ($id) => (int) $id)->all()
+                        : [];
+                    $protectedPetugasIds = Schema::hasTable('petugas_layanans')
+                        ? DB::table('petugas_layanans')->whereNotNull('user_id')->pluck('user_id')->map(fn ($id) => (int) $id)->all()
+                        : [];
+                    $protectedIds = array_values(array_unique(array_merge($protectedAdminIds, $protectedPetugasIds)));
+
+                    foreach ($nonProvIds as $npId) {
+                        if (in_array($npId, $protectedIds, true)) {
+                            continue;
+                        }
+                        try {
+                            if (Schema::hasTable('users_jabatan')) {
+                                DB::table('users_jabatan')->where('id_users', $npId)->delete();
+                            }
+                            DB::table('users')->where('id', $npId)->delete();
+                            $deletedCount++;
+                        } catch (\Throwable $e) {
+                            // Jika masih terikat data historis (presensi/penugasan), tetap aman tersimpan sebagai non-aktif (is_active = 0)
+                        }
+                    }
+                }
+            }
+
+            User::clearProvinsiFilterCache();
+
+            $summary['reset_mode']           = true;
+            $summary['non_prov_deactivated'] = $deactivatedCount;
+            $summary['non_prov_deleted']     = $deletedCount;
+            $summary['active_prov_total']    = count($syncedUserIds);
+            $summary['message'] = "Reset & sinkronisasi Provinsi ({$targetSatker}) dari API SIMPATI selesai! "
+                . count($syncedUserIds) . " pegawai Provinsi aktif disinkronkan, "
+                . "{$deactivatedCount} pegawai non-Provinsi/Kab-Kota dibersihkan ({$deletedCount} dihapus permanen, sisanya dinonaktifkan aman).";
+
+            return $summary;
+        } catch (Exception $e) {
+            Log::error('SIMPATI reset & sync failed: ' . $e->getMessage());
             return [
                 'success' => false,
                 'message' => $e->getMessage(),
