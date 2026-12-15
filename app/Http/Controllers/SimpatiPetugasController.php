@@ -146,7 +146,7 @@ class SimpatiPetugasController extends Controller
             }
 
             $petugasList = $query->paginate($perPage)->withQueryString();
-            if ($tab === 'pst' && $petugasList->isEmpty() && class_exists(\App\Support\PstRotationHelper::class)) {
+            if ($tab === 'pst' && $q === '' && $petugasList->isEmpty() && class_exists(\App\Support\PstRotationHelper::class)) {
                 $all53 = collect(\App\Support\PstRotationHelper::getAll53Officers());
                 $currentPage = \Illuminate\Pagination\Paginator::resolveCurrentPage();
                 $petugasList = new \Illuminate\Pagination\LengthAwarePaginator(

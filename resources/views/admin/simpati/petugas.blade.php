@@ -246,8 +246,12 @@
                                 $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
                                     ? \App\Support\PstRotationHelper::isOfficialFrontliner($petugas->niplama ?? '', $petugas->nama ?? '')
                                     : ((($petugas->is_frontliner ?? false) || ($petugas->kategori_petugas ?? '') === 'frontliner'));
-                                $dutyToday = $todayDuties->get($petugas->user_id) 
-                                    ?: ($todayDuties->get($petugas->niplama) ?: $todayDuties->get($petugas->nama));
+                                $petugasUid  = $petugas->user_id ?? null;
+                                $petugasNip  = $petugas->niplama ?? null;
+                                $petugasNama = $petugas->nama ?? null;
+                                $dutyToday = ($petugasUid !== null ? $todayDuties->get($petugasUid) : null)
+                                    ?: ($petugasNip ? $todayDuties->get($petugasNip) : null)
+                                    ?: ($petugasNama ? $todayDuties->get($petugasNama) : null);
                             @endphp
                             <tr class="hover:bg-gray-50/70 transition-colors {{ $isFrontliner ? 'bg-purple-50/20' : '' }} {{ $petugas->is_aktif ? '' : 'opacity-60' }}">
                                 <td class="px-4 py-3.5 text-center">
