@@ -149,13 +149,16 @@ class DashboardController extends Controller
             if ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan)) {
                 return true;
             }
+            $ownersText = is_array($task->owners)
+                ? implode(' ', array_map(fn($v) => is_scalar($v) ? (string)$v : json_encode($v), $task->owners))
+                : (string)($task->owners ?? '');
             $haystack = strtolower(
-                ($task->tim ?? '') . ' ' .
-                ($task->penanggung_jawab ?? '') . ' ' .
-                ($task->pemimpin ?? '') . ' ' .
-                ($task->owners ?? '') . ' ' .
-                ($task->text ?? '') . ' ' .
-                ($task->agenda ?? '')
+                (string)($task->tim ?? '') . ' ' .
+                (string)($task->penanggung_jawab ?? '') . ' ' .
+                (string)($task->pemimpin ?? '') . ' ' .
+                $ownersText . ' ' .
+                (string)($task->text ?? '') . ' ' .
+                (string)($task->agenda ?? '')
             );
             return str_contains($haystack, 'kepala bps')
                 || str_contains($haystack, '340013332')
@@ -192,7 +195,10 @@ class DashboardController extends Controller
                     }
                 }
                 if (!empty($pjMemberNames)) {
-                    $taskPeople = strtolower(($task->owners ?? '') . ' ' . ($task->penanggung_jawab ?? '') . ' ' . ($task->pemimpin ?? '') . ' ' . ($task->notulis ?? ''));
+                    $ownersStr = is_array($task->owners)
+                        ? implode(' ', array_map(fn($v) => is_scalar($v) ? (string)$v : json_encode($v), $task->owners))
+                        : (string)($task->owners ?? '');
+                    $taskPeople = strtolower($ownersStr . ' ' . (string)($task->penanggung_jawab ?? '') . ' ' . (string)($task->pemimpin ?? '') . ' ' . (string)($task->notulis ?? ''));
                     foreach ($pjMemberNames as $mLow) {
                         if (str_contains($taskPeople, $mLow)) {
                             return true;

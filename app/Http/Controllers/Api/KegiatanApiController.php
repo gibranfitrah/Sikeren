@@ -385,8 +385,10 @@ class KegiatanApiController extends Controller
         // Fetch participants beserta status kehadiran & waktu hadirnya dari penugasans
         $penugasanRows = penugasan::where('id_kegiatan', $id)->get();
         $participantNips = $penugasanRows->pluck('niplama')->filter()->toArray();
-        if ($task->owners) {
-            $ownerNips = array_map('trim', explode(',', $task->owners));
+        if (!empty($task->owners)) {
+            $ownerNips = is_array($task->owners)
+                ? array_map(fn($v) => trim((string)$v), $task->owners)
+                : array_map('trim', explode(',', (string)$task->owners));
             $participantNips = array_unique(array_merge($participantNips, array_filter($ownerNips)));
         }
 
