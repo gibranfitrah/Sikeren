@@ -326,21 +326,25 @@ class SsoController extends Controller
         $safeToken = htmlspecialchars($token, ENT_QUOTES, 'UTF-8');
         $deepLink = 'sikeren://sso-callback?token=' . rawurlencode($token);
         $safeDeepLink = htmlspecialchars($deepLink, ENT_QUOTES, 'UTF-8');
+        $jsDeepLink = json_encode($deepLink);
 
         $html = '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<meta http-equiv="refresh" content="0;url=' . $safeDeepLink . '">'
             . '<title>Login SSO BPS Berhasil</title>'
             . '<style>body{font-family:system-ui,-apple-system,sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;}'
             . '.card{background:#fff;border:1px solid #E2E8F0;border-radius:20px;padding:28px 24px;max-width:360px;width:100%;text-align:center;box-shadow:0 8px 24px rgba(15,23,42,.08);}'
             . '.badge{display:inline-flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:16px;background:#DCFCE7;color:#15803D;font-size:28px;font-weight:800;margin-bottom:14px;}'
             . 'h1{font-size:18px;margin:0 0 8px;color:#002B6A;}p{font-size:13px;color:#475569;margin:0 0 18px;line-height:1.5;}'
-            . 'a.btn{display:inline-block;background:#002B6A;color:#fff;text-decoration:none;font-weight:700;font-size:13px;padding:12px 20px;border-radius:12px;}</style>'
+            . 'a.btn{display:inline-block;background:#002B6A;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:14px 24px;border-radius:14px;width:100%;box-sizing:border-box;}</style>'
             . '</head><body><div class="card" data-sikeren-token="' . $safeToken . '">'
             . '<div class="badge">&#10003;</div>'
             . '<h1>Login SSO BPS Berhasil</h1>'
-            . '<p>Sedang menghubungkan akun pegawai Anda ke aplikasi SIKEREN Mobile...</p>'
-            . '<a class="btn" href="' . $safeDeepLink . '">Buka Aplikasi SIKEREN</a>'
-            . '</div></body></html>';
+            . '<p>Otomatis kembali ke aplikasi SIKEREN Mobile. Jika belum berpindah, tekan tombol di bawah ini.</p>'
+            . '<a class="btn" id="openAppBtn" href="' . $safeDeepLink . '">Buka Aplikasi SIKEREN</a>'
+            . '</div>'
+            . '<script>setTimeout(function(){ window.location.href = ' . $jsDeepLink . '; }, 150);</script>'
+            . '</body></html>';
 
         return response($html, 200)->header('Content-Type', 'text/html; charset=utf-8');
     }
