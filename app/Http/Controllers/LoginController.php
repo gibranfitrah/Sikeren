@@ -80,7 +80,7 @@ class LoginController extends Controller
         if (empty($loginInput) || empty($password)) {
             $pesan = 'Nama / Email / Username dan Password tidak boleh kosong.';
             Session::flash('error', $pesan);
-            return redirect('/?err=' . urlencode($pesan))->withInput($request->except('password'));
+            return redirect('/login?err=' . urlencode($pesan))->withInput($request->except('password'));
         }
 
         try {
@@ -283,7 +283,7 @@ class LoginController extends Controller
                 return response()->json(['success' => false, 'error' => $pesan], 500);
             }
             Session::flash('error', $pesan);
-            return redirect('/?err=' . urlencode($pesan))->withInput($request->except('password'))->with('error', $pesan);
+            return redirect('/login?err=' . urlencode($pesan))->withInput($request->except('password'))->with('error', $pesan);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Error pada actionlogin: ' . $e->getMessage());
             $pesan = 'Terjadi kesalahan sistem saat login: ' . $e->getMessage();
@@ -291,7 +291,7 @@ class LoginController extends Controller
                 return response()->json(['success' => false, 'error' => $pesan], 500);
             }
             Session::flash('error', $pesan);
-            return redirect('/?err=' . urlencode($pesan))->withInput($request->except('password'))->with('error', $pesan);
+            return redirect('/login?err=' . urlencode($pesan))->withInput($request->except('password'))->with('error', $pesan);
         }
 
         $pesanGagal = 'Nama/Email atau Password Salah. Silakan coba lagi.';
@@ -299,7 +299,7 @@ class LoginController extends Controller
             return response()->json(['success' => false, 'error' => $pesanGagal], 422);
         }
         Session::flash('error', $pesanGagal);
-        return redirect('/?err=' . urlencode($pesanGagal))->withInput($request->except('password'))->with('error', $pesanGagal);
+        return redirect('/login?err=' . urlencode($pesanGagal))->withInput($request->except('password'))->with('error', $pesanGagal);
     }
 
     public function actionlogout(Request $request)

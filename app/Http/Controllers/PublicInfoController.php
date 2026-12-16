@@ -17,6 +17,24 @@ use Illuminate\Support\Facades\Schema;
 class PublicInfoController extends Controller
 {
     /**
+     * Halaman depan utama (/).
+     * Jika pegawai sudah login -> langsung arahkan ke Dashboard.
+     * Jika belum login (publik / tamu / pegawai baru membuka) -> tampilkan Portal Informasi Publik.
+     */
+    public function home(Request $request)
+    {
+        try {
+            if (\Illuminate\Support\Facades\Auth::check() || SsoController::isLoggedIn()) {
+                return redirect('/dashboard');
+            }
+        } catch (\Throwable $e) {
+            // Jika pengecekan sesi gagal, tetap tampilkan halaman publik
+        }
+
+        return $this->index($request);
+    }
+
+    /**
      * Halaman Informasi Publik SIKEREN BPS Provinsi Sulawesi Tenggara
      * Dapat diakses langsung oleh publik/tamu/layar lobi tanpa proses login.
      */

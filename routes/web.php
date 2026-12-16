@@ -44,7 +44,7 @@ Route::get('/', function () {
 Route::get('/absen-kantor', [PresensiController::class, 'showForm'])->name('absen.form');
 Route::get('/check-new-qr', [PresensiController::class, 'checkForNewQRCode'])->name('qr.check');
 
-Route::get('/', [LoginController::class, 'login']);
+Route::get('/', [\App\Http\Controllers\PublicInfoController::class, 'home'])->name('home');
 Route::get('/publik', [\App\Http\Controllers\PublicInfoController::class, 'index'])->name('publik.index');
 Route::get('/info-publik', [\App\Http\Controllers\PublicInfoController::class, 'index'])->name('publik.info');
 Route::get('/login', [LoginController::class, 'login'])->name('login');
