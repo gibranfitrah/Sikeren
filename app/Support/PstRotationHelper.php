@@ -2440,6 +2440,26 @@ class PstRotationHelper
     }
 
     /**
+     * Cek apakah user boleh melihat halaman & tombol QR Code Kehadiran PST:
+     * 1) Petugas PST yang sedang bertugas hari ini (utama atau pengganti aktif)
+     * 2) Super Admin, Kepala BPS, atau Pegawai Ahli Madya (untuk pemantauan & cetak QR)
+     */
+    public static function canViewPstQrPage(?User $user, ?string $dateStr = null): bool
+    {
+        if (!$user) {
+            return false;
+        }
+        if (class_exists(SimpatiRoles::class) && SimpatiRoles::isSuperAdmin($user)) {
+            return true;
+        }
+        if ((method_exists($user, 'isKepalaBps') && $user->isKepalaBps())
+            || (method_exists($user, 'isPegawaiMadya') && $user->isPegawaiMadya())) {
+            return true;
+        }
+        return self::findUserPstDutyToday($user, $dateStr) !== null;
+    }
+
+    /**
      * Normalisasi label status tampilan petugas PST agar status awal yang belum scan QR
      * selalu tampil sebagai 'Belum Mengisi Absen'.
      */

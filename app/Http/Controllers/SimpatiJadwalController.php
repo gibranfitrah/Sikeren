@@ -1494,10 +1494,13 @@ class SimpatiJadwalController extends Controller
         $myDuty = class_exists(\App\Support\PstRotationHelper::class)
             ? \App\Support\PstRotationHelper::findUserPstDutyToday($currentUser, $today)
             : null;
+        $canViewPstQr = class_exists(\App\Support\PstRotationHelper::class)
+            ? \App\Support\PstRotationHelper::canViewPstQrPage($currentUser, $today)
+            : ($myDuty !== null);
 
-        if (!$myDuty) {
+        if (!$canViewPstQr) {
             return redirect()->route('dashboard')
-                ->with('error', 'Akses ditolak: Halaman QR Code Kehadiran PST hanya tersedia bagi petugas PST yang sedang bertugas hari ini.');
+                ->with('error', 'Akses ditolak: Halaman QR Code Kehadiran PST hanya tersedia bagi petugas PST yang bertugas hari ini, Kepala BPS, Pegawai Madya, dan Super Admin.');
         }
 
         $qrRow = null;

@@ -24,7 +24,7 @@
         <div>
             <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-[11px] font-bold border border-white/25">
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Khusus Petugas PST Bertugas Hari Ini
+                {{ $myDuty ? 'Petugas PST Bertugas Hari Ini' : 'Mode Pemantauan (Pimpinan / Madya / Super Admin)' }}
             </span>
             <h2 class="text-xl sm:text-2xl font-black mt-2">QR Code Kehadiran Petugas PST</h2>
             <p class="text-xs sm:text-sm text-blue-100 mt-1">

@@ -45,17 +45,21 @@
 
 
             @php
-                $myPstDutyToday = (\App\Support\SsoAuth::check() && class_exists(\App\Support\PstRotationHelper::class))
-                    ? \App\Support\PstRotationHelper::findUserPstDutyToday(\App\Support\SsoAuth::user(), $today ?? null)
+                $authDashUser = \App\Support\SsoAuth::user();
+                $myPstDutyToday = ($authDashUser && class_exists(\App\Support\PstRotationHelper::class))
+                    ? \App\Support\PstRotationHelper::findUserPstDutyToday($authDashUser, $today ?? null)
                     : null;
+                $canShowPstQrBtn = ($authDashUser && class_exists(\App\Support\PstRotationHelper::class))
+                    ? \App\Support\PstRotationHelper::canViewPstQrPage($authDashUser, $today ?? null)
+                    : ($myPstDutyToday !== null);
             @endphp
             <div class="flex items-center gap-2 flex-wrap">
-                @if($myPstDutyToday)
+                @if($canShowPstQrBtn)
                     <a href="{{ route('pst.qr.page') }}"
                        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl border border-emerald-600 shadow-xs transition"
-                       title="Buka Halaman QR Code Kehadiran PST (Khusus Petugas PST Bertugas Hari Ini)">
+                       title="{{ $myPstDutyToday ? 'Buka Halaman Absen QR Code Kehadiran PST Anda' : 'Pantau & Cetak QR Code Kehadiran PST Hari Ini' }}">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
-                        <span>Absen QR Code PST</span>
+                        <span>{{ $myPstDutyToday ? 'Absen QR Code PST' : 'QR Code PST' }}</span>
                     </a>
                 @endif
                 @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
