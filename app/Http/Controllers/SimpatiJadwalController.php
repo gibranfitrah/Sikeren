@@ -1592,23 +1592,21 @@ class SimpatiJadwalController extends Controller
 
         $namaAktif = !empty($jadwal->pengganti_nama) ? $jadwal->pengganti_nama : $jadwal->nama;
         $sesiNum = $jadwal->sesi ?: 1;
+        $alreadyHadir = in_array(strtolower((string) ($jadwal->status ?? '')), ['hadir', 'selesai'], true);
 
-        if (in_array(strtolower((string) ($jadwal->status ?? '')), ['hadir', 'selesai'], true)) {
-            return redirect()->route('simpati.pst.qr')
-                ->with('success', "Anda ({$namaAktif}) sudah tercatat HADIR pada piket PST Sesi {$sesiNum} hari ini.");
+        if (!$alreadyHadir) {
+            $jadwal->status = 'Hadir';
+            if (Schema::hasColumn('jadwal_layanans', 'absen_masuk_at') && empty($jadwal->absen_masuk_at)) {
+                $jadwal->absen_masuk_at = $nowWita;
+            }
+            $ketNote = 'Hadir via Scan QR PST' . ($qrCodeUsed !== '' ? " ({$qrCodeUsed})" : '') . ' pukul ' . $nowWita->format('H:i') . ' WITA';
+            $jadwal->keterangan = !empty($jadwal->pengganti_nama)
+                ? ("Digantikan oleh {$jadwal->pengganti_nama} • {$ketNote}")
+                : $ketNote;
+            $jadwal->save();
         }
 
-        $jadwal->status = 'Hadir';
-        if (Schema::hasColumn('jadwal_layanans', 'absen_masuk_at') && empty($jadwal->absen_masuk_at)) {
-            $jadwal->absen_masuk_at = $nowWita;
-        }
-        $ketNote = 'Hadir via Scan QR PST' . ($qrCodeUsed !== '' ? " ({$qrCodeUsed})" : '') . ' pukul ' . $nowWita->format('H:i') . ' WITA';
-        $jadwal->keterangan = !empty($jadwal->pengganti_nama)
-            ? ("Digantikan oleh {$jadwal->pengganti_nama} • {$ketNote}")
-            : $ketNote;
-        $jadwal->save();
-
-        // Catat log terpisah ke tabel presensis dengan id_kegiatan & jenis_presensi='pst'
+        // Pastikan log terpisah tercatat di tabel presensis dengan id_kegiatan & jenis_presensi='pst' (anti-duplikat)
         try {
             $nipPst = trim((string) ($user->niplama ?? $jadwal->niplama ?? ''));
             if ($nipPst !== '' && Schema::hasTable('presensis') && Schema::hasColumn('presensis', 'id_kegiatan')) {
@@ -1637,8 +1635,13 @@ class SimpatiJadwalController extends Controller
             // abaikan
         }
 
+        if ($alreadyHadir) {
+            return redirect()->route('simpati.pst.qr')
+                ->with('success', "Anda ({$namaAktif}) sudah tercatat HADIR pada piket PST Sesi {$sesiNum} hari ini (ID PST: {$jadwal->id}).");
+        }
+
         return redirect()->route('simpati.pst.qr')
-            ->with('success', "Kehadiran Petugas PST Sesi {$sesiNum} ({$namaAktif}) berhasil dicatat otomatis via Scan QR pukul " . $nowWita->format('H:i') . ' WITA!');
+            ->with('success', "Kehadiran Petugas PST Sesi {$sesiNum} ({$namaAktif}) berhasil dicatat otomatis via Scan QR pukul " . $nowWita->format('H:i') . " WITA (ID PST: {$jadwal->id})!");
     }
 
     /**

@@ -923,6 +923,36 @@ public function switchAccount(Request $request)
             ]);
         }
 
+        if ($status === 'Hadir' && $canonicalNip !== '' && $canonicalNip !== '-') {
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('presensis') && \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'id_kegiatan')) {
+                    $hasJenisCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'jenis_presensi');
+                    $jenisLog = strtolower((string) ($task->jenis ?? '')) === 'rapat' ? 'rapat' : 'kegiatan';
+                    $dupQ = DB::table('presensis')
+                        ->where('niplama', $canonicalNip)
+                        ->where('id_kegiatan', (int) $task->id);
+                    if ($hasJenisCol) {
+                        $dupQ->where('jenis_presensi', $jenisLog);
+                    }
+                    if (!$dupQ->exists()) {
+                        $pRow = [
+                            'niplama'     => $canonicalNip,
+                            'status'      => 1,
+                            'id_kegiatan' => (int) $task->id,
+                            'ket_dinas'   => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
+                            'created_at'  => ($waktu ?: \Carbon\Carbon::now('Asia/Makassar'))->format('Y-m-d H:i:s'),
+                        ];
+                        if ($hasJenisCol) {
+                            $pRow['jenis_presensi'] = $jenisLog;
+                        }
+                        DB::table('presensis')->insert($pRow);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // abaikan
+            }
+        }
+
         $attendance = self::buildRapatAttendance($task, (int) $task->id);
         return response()->json([
             'success' => true,

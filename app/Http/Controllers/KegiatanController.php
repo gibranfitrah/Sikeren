@@ -1874,6 +1874,36 @@ class KegiatanController extends Controller
             ]);
         }
 
+        // Sinkronkan log kehadiran ke tabel presensis dengan id_kegiatan & jenis_presensi
+        try {
+            $nipVerif = trim((string) ($targetUser->niplama ?? ''));
+            if ($nipVerif !== '' && $nipVerif !== '-' && \Illuminate\Support\Facades\Schema::hasTable('presensis') && \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'id_kegiatan')) {
+                $hasJenisCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'jenis_presensi');
+                $jenisLog = strtolower((string) ($task->jenis ?? '')) === 'rapat' ? 'rapat' : 'kegiatan';
+                $dupQ = DB::table('presensis')
+                    ->where('niplama', $nipVerif)
+                    ->where('id_kegiatan', (int) $task->id);
+                if ($hasJenisCol) {
+                    $dupQ->where('jenis_presensi', $jenisLog);
+                }
+                if (!$dupQ->exists()) {
+                    $pRow = [
+                        'niplama'     => $nipVerif,
+                        'status'      => 1,
+                        'id_kegiatan' => (int) $task->id,
+                        'ket_dinas'   => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
+                        'created_at'  => $waktuNowWita->format('Y-m-d H:i:s'),
+                    ];
+                    if ($hasJenisCol) {
+                        $pRow['jenis_presensi'] = $jenisLog;
+                    }
+                    DB::table('presensis')->insert($pRow);
+                }
+            }
+        } catch (\Throwable $e) {
+            // abaikan
+        }
+
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
                 'success'   => true,
@@ -1971,6 +2001,38 @@ class KegiatanController extends Controller
         }
         $penugasan->waktu_kehadiran = ($status === 'Hadir' || $status === 'Ada Kegiatan Lain') ? now() : null;
         $penugasan->save();
+
+        // Catat juga ke tabel presensis dengan id_kegiatan & jenis_presensi='pst' bila status Hadir
+        if ($status === 'Hadir') {
+            try {
+                $nipKonf = trim((string) ($penugasan->niplama ?: ($currentUser->niplama ?? '')));
+                $kegIdKonf = (int) ($penugasan->id_kegiatan ?: ($task ? $task->id : 0));
+                if ($nipKonf !== '' && $nipKonf !== '-' && $kegIdKonf > 0 && \Illuminate\Support\Facades\Schema::hasTable('presensis') && \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'id_kegiatan')) {
+                    $hasJenisCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'jenis_presensi');
+                    $dupQ = DB::table('presensis')
+                        ->where('niplama', $nipKonf)
+                        ->where('id_kegiatan', $kegIdKonf);
+                    if ($hasJenisCol) {
+                        $dupQ->where('jenis_presensi', 'pst');
+                    }
+                    if (!$dupQ->exists()) {
+                        $pRow = [
+                            'niplama'     => $nipKonf,
+                            'status'      => 1,
+                            'id_kegiatan' => $kegIdKonf,
+                            'ket_dinas'   => 'Hadir Petugas PST: ' . ($task ? $task->text : 'Layanan PST'),
+                            'created_at'  => \Carbon\Carbon::now('Asia/Makassar')->format('Y-m-d H:i:s'),
+                        ];
+                        if ($hasJenisCol) {
+                            $pRow['jenis_presensi'] = 'pst';
+                        }
+                        DB::table('presensis')->insert($pRow);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // abaikan
+            }
+        }
 
         // Kirim notifikasi ke PJ Task jika konfirmasi dilakukan oleh petugas bersangkutan
         if ($task && !empty($task->penanggung_jawab)) {
