@@ -4,30 +4,71 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Carbon\Carbon;
 
 class PresensiApiController extends Controller
 {
-    public function today()
+    /**
+     * Filter query builder agar hanya mengambil baris Presensi Harian Kantor
+     * (tidak tercampur dengan presensi Rapat / Kegiatan / PST).
+     */
+    protected function applyHarianScope($query, bool $hasIdKegiatan, bool $hasJenisPresensi)
     {
-        // Set timezone Asia/Singapore
+        if ($hasIdKegiatan) {
+            $query->whereNull('presensis.id_kegiatan');
+        }
+        if ($hasJenisPresensi) {
+            $query->where(function ($q) {
+                $q->whereNull('presensis.jenis_presensi')
+                  ->orWhere('presensis.jenis_presensi', '')
+                  ->orWhere('presensis.jenis_presensi', 'harian');
+            });
+        }
+        return $query;
+    }
+
+    public function today(Request $request)
+    {
+        // Set timezone Asia/Singapore (WITA)
         $today = Carbon::now('Asia/Singapore')->format('Y-m-d');
+        $hasIdKegiatan = Schema::hasColumn('presensis', 'id_kegiatan');
+        $hasJenisPresensi = Schema::hasColumn('presensis', 'jenis_presensi');
 
-        // Fetch rows where date(created_at) = today
-        $rows = DB::table('presensis')
-            ->whereDate('created_at', $today)
-            ->get();
+        $query = DB::table('presensis')->whereDate('created_at', $today);
 
-        // Return JSON
+        $jenisFilter = strtolower(trim((string) $request->query('jenis_presensi', '')));
+        if ($jenisFilter === 'harian') {
+            $this->applyHarianScope($query, $hasIdKegiatan, $hasJenisPresensi);
+        } elseif ($jenisFilter !== '' && $jenisFilter !== 'all' && $hasJenisPresensi) {
+            $query->where('jenis_presensi', $jenisFilter);
+        }
+
+        if ($request->filled('id_kegiatan') && $hasIdKegiatan) {
+            $query->where('id_kegiatan', (int) $request->query('id_kegiatan'));
+        }
+
+        $rows = $query->orderBy('created_at', 'asc')->get();
+
         return response()->json($rows, 200, [], JSON_UNESCAPED_UNICODE);
     }
     
     public function fullToday()
     {
-        // Asia/Singapore timezone (sama seperti PHP Anda)
+        // Asia/Singapore timezone (WITA)
         $today = Carbon::now('Asia/Singapore')->format('Y-m-d');
+        $hasIdKegiatan = Schema::hasColumn('presensis', 'id_kegiatan');
+        $hasJenisPresensi = Schema::hasColumn('presensis', 'jenis_presensi');
 
-        // Query sama seperti PHP Anda
+        $extraJoinFilter = '';
+        if ($hasIdKegiatan) {
+            $extraJoinFilter .= ' AND presensis.id_kegiatan IS NULL';
+        }
+        if ($hasJenisPresensi) {
+            $extraJoinFilter .= " AND (presensis.jenis_presensi IS NULL OR presensis.jenis_presensi = '' OR presensis.jenis_presensi = 'harian')";
+        }
+
+        // Hanya gabungkan presensi harian kantor agar jam masuk/pulang harian tidak tercampur kegiatan/rapat/PST
         $sql = "
             SELECT 
                 users.nama_lengkap AS user_name, 
@@ -58,6 +99,7 @@ class PresensiApiController extends Controller
             LEFT JOIN presensis 
                 ON users.niplama = presensis.niplama 
                 AND DATE(presensis.created_at) = ?
+                {$extraJoinFilter}
             WHERE users_status.id_status IN (1, 2, 3, 4, 31, 32)
             ORDER BY presensis.created_at ASC
         ";
@@ -72,23 +114,78 @@ class PresensiApiController extends Controller
     {
         // Validate input
         $request->validate([
-            'niplama' => 'required',
-            'status'  => 'required|integer',
-            'ket_dinas' => 'nullable|string'
+            'niplama'        => 'required',
+            'status'         => 'required|integer',
+            'ket_dinas'      => 'nullable|string',
+            'id_kegiatan'    => 'nullable|integer',
+            'jenis_presensi' => 'nullable|string|max:30',
         ]);
 
-        $niplama = $request->niplama;
-        $status  = (int) $request->status;
+        $niplama   = $request->niplama;
+        $status    = (int) $request->status;
         $ket_dinas = $request->ket_dinas;
 
-        $today = Carbon::now('Asia/Singapore')->format('Y-m-d');
+        $idKegiatan = $request->filled('id_kegiatan') ? (int) $request->input('id_kegiatan') : null;
+        $rawJenis   = strtolower(trim((string) $request->input('jenis_presensi', '')));
+        if ($rawJenis === '') {
+            $rawJenis = $idKegiatan ? 'kegiatan' : 'harian';
+        }
+        $isActivityPresensi = ($idKegiatan !== null) || ($rawJenis !== 'harian');
 
-        // Check if status 1 exists today
-        $status1Exists = DB::table('presensis')
+        $today = Carbon::now('Asia/Singapore')->format('Y-m-d');
+        $hasIdKegiatan = Schema::hasColumn('presensis', 'id_kegiatan');
+        $hasJenisPresensi = Schema::hasColumn('presensis', 'jenis_presensi');
+
+        // 1. JIKA PRESENSI UNTUK KEGIATAN / RAPAT / PST (Terpisah dari Presensi Harian Kantor!)
+        // Pegawai yang sudah presensi harian masuk pagi TETAP BISA presensi rapat, PST, atau kegiatan lain.
+        if ($isActivityPresensi) {
+            if ($hasIdKegiatan && $idKegiatan !== null) {
+                $dupQuery = DB::table('presensis')
+                    ->where('niplama', $niplama)
+                    ->where('id_kegiatan', $idKegiatan)
+                    ->whereDate('created_at', $today);
+                if ($hasJenisPresensi) {
+                    $dupQuery->where('jenis_presensi', $rawJenis);
+                }
+                if ($dupQuery->exists()) {
+                    return response()->json([
+                        "success" => false,
+                        "message" => "Anda sudah tercatat hadir pada kegiatan ini (ID: {$idKegiatan}) hari ini."
+                    ]);
+                }
+            }
+
+            $created_at = Carbon::now('Asia/Singapore');
+            $insertPayload = [
+                'niplama'    => $niplama,
+                'status'     => $status ?: 1,
+                'ket_dinas'  => $ket_dinas,
+                'created_at' => $created_at,
+            ];
+            if ($hasIdKegiatan) {
+                $insertPayload['id_kegiatan'] = $idKegiatan;
+            }
+            if ($hasJenisPresensi) {
+                $insertPayload['jenis_presensi'] = $rawJenis;
+            }
+
+            DB::table('presensis')->insert($insertPayload);
+
+            return response()->json([
+                "success"        => true,
+                "message"        => "Presensi {$rawJenis} berhasil disimpan.",
+                "id_kegiatan"    => $idKegiatan,
+                "jenis_presensi" => $rawJenis,
+            ]);
+        }
+
+        // 2. PRESENSI HARIAN KANTOR (Hanya cek duplikasi & urutan pada baris presensi harian saja!)
+        $status1Query = DB::table('presensis')
             ->where('niplama', $niplama)
             ->where('status', 1)
-            ->whereDate('created_at', $today)
-            ->exists();
+            ->whereDate('created_at', $today);
+        $this->applyHarianScope($status1Query, $hasIdKegiatan, $hasJenisPresensi);
+        $status1Exists = $status1Query->exists();
 
         if ($status1Exists && $status == 1) {
             return response()->json([
@@ -97,11 +194,12 @@ class PresensiApiController extends Controller
             ]);
         }
 
-        // Check if any entry exists today
-        $hasTodayEntry = DB::table('presensis')
+        // Check if any daily entry exists today
+        $hasTodayQuery = DB::table('presensis')
             ->where('niplama', $niplama)
-            ->whereDate('created_at', $today)
-            ->exists();
+            ->whereDate('created_at', $today);
+        $this->applyHarianScope($hasTodayQuery, $hasIdKegiatan, $hasJenisPresensi);
+        $hasTodayEntry = $hasTodayQuery->exists();
 
         if (!$hasTodayEntry && $status != 1) {
             return response()->json([
@@ -110,12 +208,12 @@ class PresensiApiController extends Controller
             ]);
         }
 
-        // Get latest status for today
-        $latest = DB::table('presensis')
+        // Get latest daily status for today
+        $latestQuery = DB::table('presensis')
             ->where('niplama', $niplama)
-            ->whereDate('created_at', $today)
-            ->orderByDesc('created_at')
-            ->first();
+            ->whereDate('created_at', $today);
+        $this->applyHarianScope($latestQuery, $hasIdKegiatan, $hasJenisPresensi);
+        $latest = $latestQuery->orderByDesc('created_at')->first();
 
         if ($latest) {
             $latest_status = (int) $latest->status;
@@ -147,19 +245,28 @@ class PresensiApiController extends Controller
             }
         }
 
-        // Insert new record
+        // Insert new daily record
         $created_at = Carbon::now('Asia/Singapore');
+        $insertPayload = [
+            'niplama'    => $niplama,
+            'status'     => $status,
+            'ket_dinas'  => $ket_dinas,
+            'created_at' => $created_at,
+        ];
+        if ($hasIdKegiatan) {
+            $insertPayload['id_kegiatan'] = null;
+        }
+        if ($hasJenisPresensi) {
+            $insertPayload['jenis_presensi'] = 'harian';
+        }
 
-        DB::table('presensis')->insert([
-            'niplama'   => $niplama,
-            'status'    => $status,
-            'ket_dinas' => $ket_dinas,
-            'created_at'=> $created_at,
-        ]);
+        DB::table('presensis')->insert($insertPayload);
 
         return response()->json([
-            "success" => true,
-            "message" => "Data saved successfully"
+            "success"        => true,
+            "message"        => "Data saved successfully",
+            "id_kegiatan"    => null,
+            "jenis_presensi" => "harian",
         ]);
     }
     

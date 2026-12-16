@@ -1561,6 +1561,45 @@ class SimpatiJadwalController extends Controller
             : $ketNote;
         $jadwal->save();
 
+        // Catat juga log kehadiran PST ke tabel presensis dengan id_kegiatan & jenis_presensi='pst'
+        // (terpisah dari presensi harian kantor sehingga tidak bentrok walau sudah presensi masuk pagi)
+        try {
+            $nipPst = trim((string) ($jadwal->niplama ?? ''));
+            if (!empty($jadwal->pengganti_user_id)) {
+                $pengU = \App\User::find($jadwal->pengganti_user_id);
+                if ($pengU && !empty($pengU->niplama)) {
+                    $nipPst = trim((string) $pengU->niplama);
+                }
+            } elseif ($nipPst === '' && !empty($user->niplama)) {
+                $nipPst = trim((string) $user->niplama);
+            }
+
+            if ($nipPst !== '' && Schema::hasTable('presensis') && Schema::hasColumn('presensis', 'id_kegiatan')) {
+                $hasJenisCol = Schema::hasColumn('presensis', 'jenis_presensi');
+                $dupQ = DB::table('presensis')
+                    ->where('niplama', $nipPst)
+                    ->where('id_kegiatan', (int) $jadwal->id);
+                if ($hasJenisCol) {
+                    $dupQ->where('jenis_presensi', 'pst');
+                }
+                if (!$dupQ->exists()) {
+                    $pRow = [
+                        'niplama'     => $nipPst,
+                        'status'      => 1,
+                        'id_kegiatan' => (int) $jadwal->id,
+                        'ket_dinas'   => 'Hadir Petugas PST Sesi ' . ($jadwal->sesi ?: 1) . ($qrCodeUsed !== '' ? " ({$qrCodeUsed})" : ''),
+                        'created_at'  => Carbon::now('Asia/Makassar')->format('Y-m-d H:i:s'),
+                    ];
+                    if ($hasJenisCol) {
+                        $pRow['jenis_presensi'] = 'pst';
+                    }
+                    DB::table('presensis')->insert($pRow);
+                }
+            }
+        } catch (\Throwable $e) {
+            // abaikan agar check-in PST utama tetap sukses
+        }
+
         return redirect()->back()->with('success', "Kehadiran petugas PST ({$namaAktif}) berhasil dicatat sebagai Hadir!");
     }
 

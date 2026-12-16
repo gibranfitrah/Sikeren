@@ -137,13 +137,20 @@ $lastIdSatker = DB::table('users_jabatan')
     ->orderBy('id', 'desc') 
     ->value('id_satker');
     
+    $hasIdKegCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'id_kegiatan');
+    $hasJenisCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'jenis_presensi');
+
     $report = presensi::join('users', 'presensis.niplama', '=', 'users.niplama')
     ->join(DB::raw('(SELECT id_users, id_satker FROM users_jabatan uj1 
                     WHERE uj1.id = (SELECT MAX(id) FROM users_jabatan uj2 WHERE uj1.id_users = uj2.id_users)
                     ) as latest_jabatan'), 'users.id', '=', 'latest_jabatan.id_users') 
     ->select('presensis.*', 'users.nama_lengkap')
     ->whereDate('presensis.created_at', $selectedDate)
-    ->where('latest_jabatan.id_satker', $lastIdSatker) 
+    ->where('latest_jabatan.id_satker', $lastIdSatker)
+    ->when($hasIdKegCol, fn($q) => $q->whereNull('presensis.id_kegiatan'))
+    ->when($hasJenisCol, fn($q) => $q->where(function($sub) {
+        $sub->whereNull('presensis.jenis_presensi')->orWhere('presensis.jenis_presensi', '')->orWhere('presensis.jenis_presensi', 'harian');
+    }))
     ->get();
     
     
@@ -191,7 +198,10 @@ public function index_rekap(Request $request)
         ->where('id_satker', $lastIdSatker)
         ->pluck('nama_lengkap', 'niplama');
 
-    // Get presensi data for the selected month
+    $hasIdKegCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'id_kegiatan');
+    $hasJenisCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'jenis_presensi');
+
+    // Get daily office presensi data for the selected month (tidak tercampur presensi kegiatan/rapat/PST)
     $presensis = DB::table('presensis')
         ->join('users', 'users.niplama', '=', 'presensis.niplama')
         ->joinSub($latestSatkerSubquery, 'latest', function ($join) {
@@ -206,7 +216,11 @@ public function index_rekap(Request $request)
         ->select('users.niplama', 'presensis.status', 'presensis.created_at')
         ->whereBetween('presensis.created_at', [$startOfMonth, $endOfMonth])
         ->where('users_jabatan.id_satker', $lastIdSatker)
-        ->whereIn('users_status.id_status', [1, 2, 3,4, 31, 32]) 
+        ->whereIn('users_status.id_status', [1, 2, 3,4, 31, 32])
+        ->when($hasIdKegCol, fn($q) => $q->whereNull('presensis.id_kegiatan'))
+        ->when($hasJenisCol, fn($q) => $q->where(function($sub) {
+            $sub->whereNull('presensis.jenis_presensi')->orWhere('presensis.jenis_presensi', '')->orWhere('presensis.jenis_presensi', 'harian');
+        }))
         ->get();
 
     // Create an array to organize data by `niplama` and date
@@ -273,6 +287,10 @@ $lastIdSatker = DB::table('users_jabatan')
     $latestStatuses = DB::table('presensis')
         ->select('niplama', DB::raw('MAX(created_at) as latest_created_at'))
         ->whereDate('created_at', $selectedMonth)
+        ->when($hasIdKegCol, fn($q) => $q->whereNull('id_kegiatan'))
+        ->when($hasJenisCol, fn($q) => $q->where(function($sub) {
+            $sub->whereNull('jenis_presensi')->orWhere('jenis_presensi', '')->orWhere('jenis_presensi', 'harian');
+        }))
         ->groupBy('niplama');
     
     $statuses = DB::table('users')
@@ -440,9 +458,16 @@ $lastIdSatker = DB::table('users_jabatan')
         ->select('users.id', 'users.nama_lengkap', 'users.niplama')
         ->get();
 
+    $hasIdKegColQr = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'id_kegiatan');
+    $hasJenisColQr = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'jenis_presensi');
+
     $latestStatuses = DB::table('presensis')
         ->select('niplama', DB::raw('MAX(created_at) as latest_created_at'))
         ->whereDate('created_at', $selectedDate)
+        ->when($hasIdKegColQr, fn($q) => $q->whereNull('id_kegiatan'))
+        ->when($hasJenisColQr, fn($q) => $q->where(function($sub) {
+            $sub->whereNull('jenis_presensi')->orWhere('jenis_presensi', '')->orWhere('jenis_presensi', 'harian');
+        }))
         ->groupBy('niplama');
         
     
@@ -591,6 +616,10 @@ $statuses = DB::table('users')
 $allPresensis = DB::table('presensis')
     ->whereIn('status', [1, 2, 3, 4])
     ->whereDate('created_at', $selectedDate)
+    ->when($hasIdKegColQr, fn($q) => $q->whereNull('id_kegiatan'))
+    ->when($hasJenisColQr, fn($q) => $q->where(function($sub) {
+        $sub->whereNull('jenis_presensi')->orWhere('jenis_presensi', '')->orWhere('jenis_presensi', 'harian');
+    }))
     ->orderBy('niplama')
     ->orderBy('created_at')
     ->get();

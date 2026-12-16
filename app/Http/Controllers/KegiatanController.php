@@ -1031,6 +1031,43 @@ class KegiatanController extends Controller
 
         // Notifikasi ke PJ / Ketua Tim jika peserta presensi (khususnya jika Ada Agenda Lain / Tidak Hadir / Hadir)
         $task = is_numeric($idKegiatan) ? Task::find($idKegiatan) : Task::where('id', $idKegiatan)->orWhere('text', $idKegiatan)->first();
+
+        // Sinkronkan juga log kehadiran ke tabel presensis dengan id_kegiatan & jenis_presensi
+        // (terpisah penuh dari presensi harian kantor agar tidak bentrok)
+        if ($statusKehadiran === 'Hadir' && !empty($niplama) && $niplama !== '-' && $task) {
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('presensis')) {
+                    $hasIdCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'id_kegiatan');
+                    $hasJenisCol = \Illuminate\Support\Facades\Schema::hasColumn('presensis', 'jenis_presensi');
+                    $jenisLog = strtolower((string) ($task->jenis ?? '')) === 'rapat' ? 'rapat' : 'kegiatan';
+
+                    if ($hasIdCol) {
+                        $dupQ = DB::table('presensis')
+                            ->where('niplama', $niplama)
+                            ->where('id_kegiatan', (int) $task->id);
+                        if ($hasJenisCol) {
+                            $dupQ->where('jenis_presensi', $jenisLog);
+                        }
+                        if (!$dupQ->exists()) {
+                            $pRow = [
+                                'niplama'     => $niplama,
+                                'status'      => 1,
+                                'id_kegiatan' => (int) $task->id,
+                                'ket_dinas'   => 'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
+                                'created_at'  => $waktuKehadiran ? $waktuKehadiran->format('Y-m-d H:i:s') : now(),
+                            ];
+                            if ($hasJenisCol) {
+                                $pRow['jenis_presensi'] = $jenisLog;
+                            }
+                            DB::table('presensis')->insert($pRow);
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Jangan gagalkan presensi rapat bila log presensis terkendala
+            }
+        }
+
         if ($task) {
             $pjName = $task->penanggung_jawab ?? $task->pemimpin;
             if ($pjName) {
