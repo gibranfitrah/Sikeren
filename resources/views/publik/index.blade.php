@@ -123,24 +123,75 @@
             border-radius: 1.35rem;
         }
 
+        /* Explicit Vertical Rhythm & Stacks (tidak bergantung class Tailwind yang belum terbuild) */
+        .pub-main {
+            display: flex;
+            flex-direction: column;
+            gap: 1.75rem;
+            padding-top: 1.75rem;
+            padding-bottom: 2.5rem;
+        }
+        @media (min-width: 1024px) {
+            .pub-main {
+                gap: 2rem;
+                padding-top: 2rem;
+                padding-bottom: 3rem;
+            }
+        }
+        .pub-stack-lg {
+            display: flex;
+            flex-direction: column;
+            gap: 1.35rem;
+        }
+        .pub-stack-md {
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+        }
+        .pub-stack-sm {
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+        }
+        .pub-scroll-section {
+            scroll-margin-top: 5.5rem;
+        }
+        .pub-hero-pad {
+            padding: 1.5rem;
+        }
+        @media (min-width: 640px) {
+            .pub-hero-pad { padding: 2rem 2.25rem; }
+        }
+        @media (min-width: 1024px) {
+            .pub-hero-pad { padding: 2.35rem 2.65rem; }
+        }
+        .pub-btn-glass {
+            background: rgba(255, 255, 255, 0.14);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            color: #FFFFFF;
+        }
+        .pub-btn-glass:hover {
+            background: rgba(255, 255, 255, 0.24);
+        }
+
         /* Explicit Responsive Grids */
         .pub-kpi-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.875rem;
+            gap: 1rem;
         }
         @media (min-width: 1024px) {
-            .pub-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+            .pub-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.25rem; }
         }
 
         .pub-grid-main {
             display: grid;
             grid-template-columns: minmax(0, 1fr);
-            gap: 1.25rem;
+            gap: 1.5rem;
             align-items: stretch;
         }
         @media (min-width: 1024px) {
-            .pub-grid-main { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.5rem; }
+            .pub-grid-main { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.65rem; }
         }
 
         .pub-grid-2 {
@@ -149,22 +200,22 @@
             gap: 1rem;
         }
         @media (min-width: 768px) {
-            .pub-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .pub-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.15rem; }
         }
 
         .pub-grid-3 {
             display: grid;
             grid-template-columns: minmax(0, 1fr);
-            gap: 1rem;
+            gap: 1.25rem;
         }
         @media (min-width: 768px) {
-            .pub-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .pub-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
         }
 
         .pub-cs-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.625rem;
+            gap: 0.75rem;
         }
         @media (min-width: 640px) {
             .pub-cs-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -296,9 +347,9 @@
             </nav>
 
             {{-- Action Buttons --}}
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2.5">
                 <button type="button" onclick="openTamuModal()"
-                        class="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/20 text-xs font-bold transition inline-flex items-center gap-1.5 cursor-pointer">
+                        class="pub-btn-glass px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 cursor-pointer">
                     <svg class="w-3.5 h-3.5 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
                     <span class="hidden sm:inline">Presensi Tamu</span>
                     <span class="sm:hidden">Tamu</span>
@@ -315,12 +366,12 @@
     {{-- =================================================================
          MAIN CONTENT
     ================================================================== --}}
-    <main class="pub-container py-6 sm:py-8 space-y-7 flex-1">
+    <main class="pub-container pub-main flex-1">
 
         {{-- =============================================================
              2. EDITORIAL HERO BANNER + GLASS DRESS CODE & LIVE CLOCK CARD
         ============================================================== --}}
-        <section class="pub-hero p-6 sm:p-8 lg:p-9 text-white">
+        <section class="pub-hero pub-hero-pad text-white">
             <div class="pub-hero-orb-1"></div>
             <div class="pub-hero-orb-2"></div>
 
@@ -367,7 +418,7 @@
                             <span>&rarr;</span>
                         </a>
                         <button type="button" onclick="openTamuModal()"
-                                class="px-5 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/25 text-xs sm:text-sm font-bold transition inline-flex items-center gap-2 cursor-pointer">
+                                class="pub-btn-glass px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition inline-flex items-center gap-2 cursor-pointer">
                             <svg class="w-4 h-4 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                             <span>Isi Presensi Tamu Luar</span>
                         </button>
@@ -470,8 +521,8 @@
         {{-- =============================================================
              4. MAKLUMAT PELAYANAN / PAPAN NARASI RESMI
         ============================================================== --}}
-        <section class="rounded-2xl p-4 sm:p-5 border border-blue-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-3.5 shadow-2xs"
-                 style="background: linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 55%, #F0F9FF 100%);">
+        <section class="rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-4 shadow-xs"
+                 style="padding: 1.25rem 1.5rem; background: linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 55%, #F0F9FF 100%);">
             <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
             </div>
@@ -484,7 +535,7 @@
         {{-- =============================================================
              5. PETUGAS PELAYANAN PUBLIK HARI INI (PST, PPID, SATPAM, CS)
         ============================================================== --}}
-        <section id="pelayanan" class="pub-grid-main scroll-mt-24">
+        <section id="pelayanan" class="pub-grid-main pub-scroll-section">
             {{-- Kiri (7/12): Petugas PST & PPID --}}
             <div class="pub-card p-5 sm:p-6 space-y-5 flex flex-col justify-between">
                 <div class="space-y-5">
@@ -609,7 +660,7 @@
             </div>
 
             {{-- Kanan (5/12): Satpam & Cleaning Service --}}
-            <div class="space-y-5 flex flex-col">
+            <div class="pub-stack-lg">
                 {{-- Satpam --}}
                 <div class="pub-card p-5 space-y-3.5">
                     <div class="flex items-center gap-2.5 pb-3 border-b border-slate-100">
@@ -686,7 +737,7 @@
         ============================================================== --}}
         <section class="pub-grid-main">
             {{-- Agenda & Rapat --}}
-            <div id="agenda" class="pub-card p-5 sm:p-6 space-y-4 scroll-mt-24">
+            <div id="agenda" class="pub-card p-5 sm:p-6 pub-stack-md pub-scroll-section">
                 <div class="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
                     <div class="flex items-center gap-3">
                         <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
@@ -750,7 +801,7 @@
             </div>
 
             {{-- Status Ruangan Pertemuan --}}
-            <div id="ruangan" class="pub-card p-5 sm:p-6 space-y-4 scroll-mt-24">
+            <div id="ruangan" class="pub-card p-5 sm:p-6 pub-stack-md pub-scroll-section">
                 <div class="flex items-center gap-3 pb-3.5 border-b border-slate-100">
                     <div class="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shadow-xs shrink-0">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
@@ -805,7 +856,7 @@
         {{-- =============================================================
              7. INFORMASI KUNJUNGAN, JAM LAYANAN & AKSES CEPAT (UNTUK PUBLIK & PEGAWAI)
         ============================================================== --}}
-        <section id="informasi" class="pub-card p-5 sm:p-6 scroll-mt-24">
+        <section id="informasi" class="pub-card p-5 sm:p-6 pub-scroll-section">
             <div class="pub-grid-3">
                 <div class="flex items-start gap-3">
                     <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 border border-blue-100 flex items-center justify-center shrink-0">
