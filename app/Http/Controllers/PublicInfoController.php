@@ -164,12 +164,15 @@ class PublicInfoController extends Controller
         }
 
         // 5. Papan Narasi & Maklumat Pelayanan (sinkron dengan Dashboard)
-        $papanNarasi = class_exists(PapanNarasiHelper::class)
-            ? PapanNarasiHelper::getEffective()
-            : [
-                'judul' => 'Maklumat Pelayanan BPS Provinsi Sulawesi Tenggara',
-                'isi'   => 'Dengan ini kami menyatakan sanggup menyelenggarakan pelayanan statistik dan informasi publik sesuai standar pelayanan yang telah ditetapkan secara profesional, integritas, dan amanah.',
-            ];
+        $rawNarasi = class_exists(PapanNarasiHelper::class)
+            ? PapanNarasiHelper::get()
+            : [];
+        $papanNarasi = [
+            'judul'  => trim((string) ($rawNarasi['maklumat_judul'] ?? '')) ?: 'Maklumat Pelayanan BPS Provinsi Sulawesi Tenggara',
+            'isi'    => trim((string) ($rawNarasi['maklumat_teks'] ?? '')) ?: 'Dengan ini kami menyatakan sanggup menyelenggarakan pelayanan statistik dan informasi publik sesuai standar pelayanan yang telah ditetapkan secara profesional, integritas, dan amanah.',
+            'lokasi' => trim((string) ($rawNarasi['maklumat_lokasi'] ?? '')),
+            'visi'   => trim((string) ($rawNarasi['visi_judul'] ?? '')),
+        ];
 
         return view('publik.index', compact(
             'today',
