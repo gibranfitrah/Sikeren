@@ -109,8 +109,8 @@
         </div>
     </div>
 
-    {{-- FILTER BAR: PILIH ORANG & PILIH TIM --}}
-    <div class="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs">
+    {{-- FILTER BAR: PILIH ORANG, PILIH TIM & JENIS AGENDA --}}
+    <div class="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {{-- Filter Orang / Pegawai --}}
             <div>
@@ -142,33 +142,47 @@
                 </select>
             </div>
 
-            {{-- Legend Info --}}
-            <div class="flex flex-col justify-end">
-                <div class="flex items-center gap-3 text-xs flex-wrap py-2">
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded-full bg-indigo-600 inline-block"></span>
-                        <span class="text-gray-600 font-medium">Rapat</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded-full bg-sky-600 inline-block"></span>
-                        <span class="text-gray-600 font-medium">Kegiatan</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span>
-                        <span class="text-gray-600 font-medium">Sub Kegiatan</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span>
-                        <span class="text-gray-600 font-medium">Selesai</span>
-                    </div>
-                    @if($isSuperAdmin ?? false)
-                        <div class="flex items-center gap-1.5">
-                            <span class="w-3 h-3 rounded-full inline-block" style="background-color: #7c3aed;"></span>
-                            <span class="font-bold" style="color: #6d28d9;">Jadwal Pimpinan (Super Admin)</span>
-                        </div>
+            {{-- Filter Jenis Agenda --}}
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                    Filter Jenis Agenda:
+                </label>
+                <select id="filterJenisSelect" onchange="refreshCalendarEvents()" class="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 font-medium">
+                    <option value="">-- Semua Jenis Agenda --</option>
+                    @if(($isSuperAdmin ?? false) || ($canInputPimpinan ?? false))
+                        <option value="pimpinan">Khusus Agenda Kepala BPS</option>
                     @endif
-                </div>
+                    <option value="rapat">Rapat</option>
+                    <option value="kegiatan">Kegiatan</option>
+                    <option value="sub">Sub Kegiatan</option>
+                </select>
             </div>
+        </div>
+
+        {{-- Legend Info --}}
+        <div class="flex items-center gap-3.5 text-xs flex-wrap pt-2 border-t border-gray-100">
+            <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-indigo-600 inline-block"></span>
+                <span class="text-gray-600 font-medium">Rapat</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-sky-600 inline-block"></span>
+                <span class="text-gray-600 font-medium">Kegiatan</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span>
+                <span class="text-gray-600 font-medium">Sub Kegiatan</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span>
+                <span class="text-gray-600 font-medium">Selesai</span>
+            </div>
+            @if(($isSuperAdmin ?? false) || ($canInputPimpinan ?? false))
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3 h-3 rounded-full inline-block" style="background-color: #7c3aed;"></span>
+                    <span class="font-bold" style="color: #6d28d9;">Agenda Kepala BPS</span>
+                </div>
+            @endif
         </div>
     </div>
 
@@ -191,7 +205,9 @@ var calendarInstance = null;
 function getEventSourceUrl() {
     var person = document.getElementById('filterPersonSelect').value;
     var team = document.getElementById('filterTeamSelect').value;
-    var url = '{{ route("time-schedule.events") }}?person=' + encodeURIComponent(person) + '&team=' + encodeURIComponent(team);
+    var jenisEl = document.getElementById('filterJenisSelect');
+    var jenis = jenisEl ? jenisEl.value : '';
+    var url = '{{ route("time-schedule.events") }}?person=' + encodeURIComponent(person) + '&team=' + encodeURIComponent(team) + '&jenis=' + encodeURIComponent(jenis);
     return url;
 }
 
@@ -207,6 +223,8 @@ document.addEventListener('DOMContentLoaded', function() {
     calendarInstance = new FullCalendar.Calendar(calendarEl, {
         locale: 'id',
         initialView: 'dayGridMonth',
+        dayMaxEvents: 4,
+        moreLinkText: function(n) { return '+' + n + ' lainnya'; },
         headerToolbar: {
             left: 'prev,next today',
             center: 'title',

@@ -95,6 +95,7 @@ class TimeScheduleController extends Controller
             'selectedTeam',
             'defaultView',
             'isSuperAdmin',
+            'isSekretaris',
             'canInputPimpinan',
             'defaultPengisi',
             'notifications',
@@ -257,6 +258,7 @@ class TimeScheduleController extends Controller
         $canViewPimpinan = $canMonitorAll || $isSuperAdmin || $this->canInputJadwalPimpinan($user);
         $person = $request->input('person');
         $team = $request->input('team');
+        $jenisFilter = strtolower(trim((string) $request->input('jenis', '')));
 
         $events = [];
 
@@ -306,23 +308,39 @@ class TimeScheduleController extends Controller
                 $diffDays = Carbon::parse($startDate)->diffInDays(Carbon::parse($rawEndDate)) + 1;
             } catch (\Exception $e) {}
 
-            // Perbaikan rentang tanggal: kegiatan tanggal 1 hanya muncul di tanggal 1 (tidak memanjang ke tanggal 2)
+            $isJadwalPimpinan = ($task->jenis === 'Jadwal Pimpinan') || ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan));
+            $isRapat = ($task->jenis === 'Rapat');
+
+            // Filter berdasarkan jenis agenda jika dipilih user
+            if ($jenisFilter === 'pimpinan' && !$isJadwalPimpinan) {
+                continue;
+            } elseif ($jenisFilter === 'rapat' && !$isRapat) {
+                continue;
+            } elseif ($jenisFilter === 'kegiatan' && ($isRapat || $isJadwalPimpinan)) {
+                continue;
+            } elseif ($jenisFilter === 'sub') {
+                continue;
+            }
+
+            // PENTING: Kegiatan jangka panjang / proyek tahunan (mis. 01 Jan 2026 s.d. 31 Des 2026, durasi > 14 hari)
+            // TIDAK boleh merentang terus menerus ke bulan-bulan berikutnya (Desember dll).
+            // Tampilkan hanya pada tanggal/bulan mulainya saja agar kalender bulan aktif tetap bersih & akurat.
+            $displayEndDate = ($diffDays > 14) ? $startDate : $rawEndDate;
+            $displayDiffDays = ($diffDays > 14) ? 1 : $diffDays;
+
             $hasTime = !empty($task->start_jam);
             $startJamStr = $hasTime ? substr((string)$task->start_jam, 0, 5) : null;
             $endJamStr   = !empty($task->end_jam) ? substr((string)$task->end_jam, 0, 5) : ($hasTime ? '16:00' : null);
 
-            if ($hasTime && $diffDays === 1) {
+            if ($hasTime && $displayDiffDays === 1) {
                 $fcStart  = $startDate . 'T' . $startJamStr . ':00';
-                $fcEnd    = $rawEndDate . 'T' . $endJamStr . ':00';
+                $fcEnd    = $displayEndDate . 'T' . $endJamStr . ':00';
                 $fcAllDay = false;
             } else {
                 $fcStart  = $startDate;
-                $fcEnd    = Carbon::parse($rawEndDate)->addDay()->format('Y-m-d');
+                $fcEnd    = Carbon::parse($displayEndDate)->addDay()->format('Y-m-d');
                 $fcAllDay = true;
             }
-
-            $isJadwalPimpinan = ($task->jenis === 'Jadwal Pimpinan') || ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan));
-            $isRapat = ($task->jenis === 'Rapat');
 
             if ($isJadwalPimpinan) {
                 $bgColor = '#7c3aed';
@@ -372,7 +390,11 @@ class TimeScheduleController extends Controller
             ];
         }
 
-        // 2. Fetch Sub-Kegiatans
+        // 2. Fetch Sub-Kegiatans (lewati jika filter jenis bukan '' dan bukan 'sub')
+        if ($jenisFilter !== '' && $jenisFilter !== 'sub') {
+            return response()->json($events);
+        }
+
         $subQuery = SubKegiatan::with('task');
 
         if (!empty($team)) {
@@ -417,7 +439,14 @@ class TimeScheduleController extends Controller
             if ($rawEnd < $startDate) {
                 $rawEnd = $startDate;
             }
-            $endDate = Carbon::parse($rawEnd)->addDay()->format('Y-m-d');
+            $subDiffDays = 1;
+            try {
+                $subDiffDays = Carbon::parse($startDate)->diffInDays(Carbon::parse($rawEnd)) + 1;
+            } catch (\Exception $e) {}
+
+            // Sub kegiatan jangka panjang (> 14 hari) hanya tampil di tanggal/bulan mulainya agar tidak memenuhi bulan berikutnya
+            $displaySubEnd = ($subDiffDays > 14) ? $startDate : $rawEnd;
+            $endDate = Carbon::parse($displaySubEnd)->addDay()->format('Y-m-d');
 
             $bgColor = ($sub->status === 'Selesai') ? '#10b981' : '#f59e0b';
 
