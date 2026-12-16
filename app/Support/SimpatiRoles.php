@@ -516,4 +516,32 @@ class SimpatiRoles
     {
         return self::isSuperAdmin($user);
     }
+
+    /**
+     * Tentukan halaman awal (beranda) Admin sesuai role spesifik yang dipegang,
+     * agar setiap Admin langsung masuk ke bidang tugasnya sendiri dan tidak menyentuh bidang lain.
+     */
+    public static function homeUrlForAdmin(?User $user): string
+    {
+        if ($user === null) {
+            return route('dashboard');
+        }
+        if (self::isSuperAdmin($user)) {
+            return route('simpati.dashboard');
+        }
+        $manageable = self::manageableGrups($user);
+        if (!empty($manageable)) {
+            return route('simpati.jadwal.index', ['grup' => $manageable[0]]);
+        }
+        if (self::canManageSdm($user)) {
+            return route('admin.pakaian.index');
+        }
+        if (self::canManageRuangan($user) || self::canManageZoom($user)) {
+            return route('booking-ruangan.index');
+        }
+        if (self::isSekretaris($user)) {
+            return route('time-schedule.index');
+        }
+        return route('dashboard');
+    }
 }

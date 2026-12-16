@@ -27,8 +27,8 @@ class SimpatiController extends Controller
     protected function authorizeAccess()
     {
         $user = \App\Support\SsoAuth::user();
-        if (!$user || !$user->canAccessSimpati()) {
-            abort(403, 'Akses terbatas! Menu Integrasi SIMPATI hanya dapat diakses oleh Administrator dan Ketua Tim / PJ yang ditunjuk.');
+        if (!$user || !\App\Support\SimpatiRoles::isSuperAdmin($user)) {
+            abort(403, 'Akses terbatas! Menu Integrasi SIMPATI khusus untuk Super Admin.');
         }
     }
 
@@ -37,6 +37,11 @@ class SimpatiController extends Controller
      */
     public function index(Request $request)
     {
+        $user = \App\Support\SsoAuth::user();
+        if ($user && $user->canAccessSimpati() && !\App\Support\SimpatiRoles::isSuperAdmin($user)) {
+            return redirect(\App\Support\SimpatiRoles::homeUrlForAdmin($user))
+                ->with('error', 'Menu Integrasi SIMPATI hanya untuk Super Admin. Anda diarahkan ke halaman bidang tugas Anda.');
+        }
         $this->authorizeAccess();
         \App\Support\OfficialProvinsiRoster::ensureSynced();
 

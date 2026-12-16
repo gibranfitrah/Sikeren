@@ -21,7 +21,11 @@ class SimpatiUpacaraController extends Controller
     public function index(Request $request)
     {
         $user = \App\Support\SsoAuth::user();
-        abort_unless($user && $user->canAccessSimpati(), 403, 'Akses terbatas untuk pengelolaan Petugas Upacara.');
+        if ($user && $user->canAccessSimpati() && !SimpatiRoles::canManageSdm($user)) {
+            return redirect(SimpatiRoles::homeUrlForAdmin($user))
+                ->with('error', 'Halaman Petugas Upacara khusus untuk Admin SDM dan Super Admin.');
+        }
+        abort_unless($user && SimpatiRoles::canManageSdm($user), 403, 'Akses terbatas: Pengelolaan Petugas Upacara hanya untuk Super Admin dan Admin SDM.');
 
         $tahun = (int) $request->input('tahun', now()->year);
         $bulan = $request->input('bulan', now()->month);
@@ -232,7 +236,7 @@ class SimpatiUpacaraController extends Controller
     public function rekap(Request $request)
     {
         $user = \App\Support\SsoAuth::user();
-        abort_unless($user && $user->canAccessSimpati(), 403);
+        abort_unless($user && SimpatiRoles::canManageSdm($user), 403, 'Akses terbatas: Halaman Petugas Upacara hanya untuk Super Admin dan Admin SDM.');
 
         $tahun = (int) $request->input('tahun', now()->year);
         $wilayah = $request->input('wilayah', $user->kabkot_asal ?: '7400');

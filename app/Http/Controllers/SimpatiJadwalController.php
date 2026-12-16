@@ -27,11 +27,24 @@ class SimpatiJadwalController extends Controller
     {
         $user = $this->authorizeSimpati();
 
+        $isSuper     = SimpatiRoles::isSuperAdmin($user);
         $manageable  = SimpatiRoles::manageableGrups($user);
-        $defaultGrup = (!SimpatiRoles::isSuperAdmin($user) && count($manageable) > 0) ? $manageable[0] : 'pst';
-        $grups = array_keys(SimpatiRoles::GRUPS);
+
+        // Strict isolation: Admin yang tidak membawahi grup layanan (mis. Admin SDM, Ruangan, Zoom, Sekretaris)
+        // langsung diarahkan ke halaman bidangnya sendiri dan tidak bisa membuka jadwal grup lain.
+        if (!$isSuper && empty($manageable)) {
+            return redirect(SimpatiRoles::homeUrlForAdmin($user))
+                ->with('error', 'Halaman Kelola Jadwal Layanan bukan bagian dari role admin Anda. Anda diarahkan langsung ke bidang tugas Anda.');
+        }
+
+        $defaultGrup = (!$isSuper && count($manageable) > 0) ? $manageable[0] : 'pst';
+        $grups = $isSuper ? array_keys(SimpatiRoles::GRUPS) : $manageable;
         $grup  = $request->query('grup', $defaultGrup);
         if (!in_array($grup, $grups, true)) {
+            if (!$isSuper) {
+                return redirect()->route('simpati.jadwal.index', ['grup' => $defaultGrup, 'bulan' => $request->query('bulan')])
+                    ->with('error', 'Akses dibatasi: Anda hanya dapat mengelola jadwal ' . implode(' & ', array_map([SimpatiRoles::class, 'grupLabel'], $manageable)) . '.');
+            }
             $grup = $defaultGrup;
         }
 
@@ -1125,6 +1138,13 @@ class SimpatiJadwalController extends Controller
     public function rekap(Request $request)
     {
         $user = $this->authorizeSimpati();
+        $isSuper = SimpatiRoles::isSuperAdmin($user);
+        $manageable = SimpatiRoles::manageableGrups($user);
+
+        if (!$isSuper && empty($manageable)) {
+            return redirect(SimpatiRoles::homeUrlForAdmin($user))
+                ->with('error', 'Halaman Rekap Kehadiran Layanan bukan bagian dari role admin Anda.');
+        }
 
         $periode = $request->query('periode', 'bulanan');
         if (!in_array($periode, ['bulanan', 'tahunan'], true)) {
@@ -1144,7 +1164,15 @@ class SimpatiJadwalController extends Controller
         $tahun = ($periode === 'tahunan') ? $tahunInput : $tahunBulan;
 
         $firstDay = Carbon::create($tahun, $bulan, 1);
-        $grupFilter = $request->query('grup', 'semua');
+        $allowedGrupsMap = $isSuper
+            ? SimpatiRoles::GRUPS
+            : array_intersect_key(SimpatiRoles::GRUPS, array_flip($manageable));
+
+        $defaultGrupFilter = $isSuper ? 'semua' : $manageable[0];
+        $grupFilter = $request->query('grup', $defaultGrupFilter);
+        if (!$isSuper && !in_array($grupFilter, $manageable, true)) {
+            $grupFilter = $manageable[0];
+        }
 
         $built = $this->buildRekapData($periode, $tahun, $bulan, $grupFilter);
 
@@ -1159,7 +1187,8 @@ class SimpatiJadwalController extends Controller
             'periodeLabel'     => $built['periodeLabel'],
             'bulanLabel'       => $built['periodeLabel'],
             'grupFilter'       => $grupFilter,
-            'grups'            => SimpatiRoles::GRUPS,
+            'grups'            => $allowedGrupsMap,
+            'isSuperAdmin'     => $isSuper,
             'prevBulan'        => $firstDay->copy()->subMonthNoOverflow()->format('Y-m'),
             'nextBulan'        => $firstDay->copy()->addMonthNoOverflow()->format('Y-m'),
             'availableYears'   => range((int) date('Y') - 2, (int) date('Y') + 2),
@@ -1332,7 +1361,13 @@ class SimpatiJadwalController extends Controller
      */
     public function exportPusatExcel(Request $request)
     {
-        $this->authorizeSimpati();
+        $user = $this->authorizeSimpati();
+        $isSuper = SimpatiRoles::isSuperAdmin($user);
+        $manageable = SimpatiRoles::manageableGrups($user);
+
+        if (!$isSuper && empty($manageable)) {
+            abort(403, 'Akses ditolak: Ekspor rekap layanan hanya untuk Super Admin atau Admin layanan terkait.');
+        }
 
         $periode = $request->query('periode', 'bulanan');
         if (!in_array($periode, ['bulanan', 'tahunan'], true)) {
@@ -1345,7 +1380,10 @@ class SimpatiJadwalController extends Controller
         [$tahunBulan, $bulan] = array_map('intval', explode('-', $bulanInput));
         $tahunInput = (int) $request->query('tahun', $tahunBulan);
         $tahun = ($periode === 'tahunan') ? $tahunInput : $tahunBulan;
-        $grupFilter = $request->query('grup', 'semua');
+        $grupFilter = $request->query('grup', $isSuper ? 'semua' : $manageable[0]);
+        if (!$isSuper && !in_array($grupFilter, $manageable, true)) {
+            $grupFilter = $manageable[0];
+        }
 
         $built = $this->buildRekapData($periode, $tahun, $bulan, $grupFilter);
         $kodeSatker = '7400';

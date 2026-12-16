@@ -62,10 +62,14 @@
                         <span>{{ $myPstDutyToday ? 'Absen QR Code PST' : 'QR Code PST' }}</span>
                     </a>
                 @endif
-                @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
-                    <a href="{{ route('simpati.jadwal.index') }}" 
+                @php
+                    $isSuperDash = $authDashUser && \App\Support\SimpatiRoles::isSuperAdmin($authDashUser);
+                    $manageableDashGrups = $authDashUser ? \App\Support\SimpatiRoles::manageableGrups($authDashUser) : [];
+                @endphp
+                @if($isSuperDash || !empty($manageableDashGrups))
+                    <a href="{{ $isSuperDash ? route('simpati.jadwal.index') : route('simpati.jadwal.index', ['grup' => $manageableDashGrups[0]]) }}" 
                        class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl border border-blue-200 transition">
-                        <span>Kelola Jadwal (Admin) &rarr;</span>
+                        <span>Kelola Jadwal ({{ $isSuperDash ? 'Admin' : strtoupper($manageableDashGrups[0]) }}) &rarr;</span>
                     </a>
                 @endif
             </div>

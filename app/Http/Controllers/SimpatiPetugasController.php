@@ -21,19 +21,37 @@ class SimpatiPetugasController extends Controller
     {
         $user = $this->authorizeSimpati();
 
+        $isSuper    = SimpatiRoles::isSuperAdmin($user);
         $manageable = SimpatiRoles::manageableGrups($user);
-        $defaultTab = (!SimpatiRoles::isSuperAdmin($user) && count($manageable) > 0) ? $manageable[0] : 'pst';
+
+        // Strict isolation: Admin yang tidak membawahi grup petugas (mis. Admin SDM, Ruangan, Zoom, Sekretaris)
+        // langsung diarahkan ke halaman bidang tugasnya sendiri.
+        if (!$isSuper && empty($manageable)) {
+            return redirect(SimpatiRoles::homeUrlForAdmin($user))
+                ->with('error', 'Halaman Kelola Petugas Layanan bukan bagian dari role admin Anda. Anda diarahkan langsung ke bidang tugas Anda.');
+        }
+
+        $defaultTab = (!$isSuper && count($manageable) > 0) ? $manageable[0] : 'pst';
         $tab    = $request->query('tab', $defaultTab);
         $q      = trim((string) $request->query('q', ''));
         $status = $request->query('status', '');
         $tim    = $request->query('tim', '');
 
-        $tabs = array_merge(['pst', 'semua'], array_keys(SimpatiRoles::GRUPS));
+        $tabs = $isSuper
+            ? array_merge(['pst', 'semua'], array_keys(SimpatiRoles::GRUPS))
+            : $manageable;
+
         if (!in_array($tab, $tabs, true)) {
+            if (!$isSuper) {
+                return redirect()->route('simpati.petugas.index', ['tab' => $defaultTab])
+                    ->with('error', 'Akses dibatasi: Anda hanya dapat mengelola petugas ' . implode(' & ', array_map([SimpatiRoles::class, 'grupLabel'], $manageable)) . '.');
+            }
             $tab = $defaultTab;
         }
 
-        $grups       = SimpatiRoles::GRUPS;
+        $grups = $isSuper
+            ? SimpatiRoles::GRUPS
+            : array_intersect_key(SimpatiRoles::GRUPS, array_flip($manageable));
 
         // Auto-seed & pastikan 53 Petugas PST lengkap terdaftar di database
         if (class_exists(\App\Support\PstRotationHelper::class)) {

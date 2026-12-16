@@ -90,7 +90,9 @@
                 <div>
                     <label class="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5">Filter Peran / Grup</label>
                     <select name="grup" class="px-3.5 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none bg-white">
-                        <option value="semua">Semua Peran / Grup</option>
+                        @if(!empty($isSuperAdmin))
+                            <option value="semua" {{ $grupFilter === 'semua' ? 'selected' : '' }}>Semua Peran / Grup</option>
+                        @endif
                         @foreach($grups as $k => $v)
                             <option value="{{ $k }}" {{ $grupFilter === $k ? 'selected' : '' }}>{{ $v }}</option>
                         @endforeach

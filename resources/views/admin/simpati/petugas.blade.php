@@ -14,18 +14,25 @@
 
     @include('admin.simpati._nav')
 
-    {{-- BARIS ATAS: Tabs Grup Utama (Petugas PST, Semua Pegawai, PPID, Satpam, CS) --}}
+    {{-- BARIS ATAS: Tabs Grup Utama (Hanya tampilkan grup sesuai hak akses role admin) --}}
+    @php
+        $isSuperTab = \App\Support\SsoAuth::check() && \App\Support\SimpatiRoles::isSuperAdmin(\App\Support\SsoAuth::user());
+    @endphp
     <div class="flex flex-wrap gap-2 mb-4">
+        @if($isSuperTab || array_key_exists('pst', $grups))
         <a href="{{ route('simpati.petugas.index', ['tab' => 'pst']) }}"
            class="px-4 py-2.5 rounded-xl text-xs font-bold transition {{ $tab === 'pst' ? 'bg-slate-900 text-white shadow-lg ring-2 ring-blue-500' : 'bg-white text-gray-500 border border-gray-200 hover:border-slate-300' }}">
             Petugas PST (Database)
             <span class="ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] {{ $tab === 'pst' ? 'bg-white/20' : 'bg-gray-100' }}">{{ $tabCounts['pst'] ?? 53 }}</span>
         </a>
+        @endif
+        @if($isSuperTab)
         <a href="{{ route('simpati.petugas.index', ['tab' => 'semua']) }}"
            class="px-4 py-2.5 rounded-xl text-xs font-bold transition {{ $tab === 'semua' ? 'bg-slate-900 text-white shadow-lg ring-2 ring-blue-500' : 'bg-white text-gray-500 border border-gray-200 hover:border-slate-300' }}">
             Semua Pegawai
             <span class="ml-1.5 px-1.5 py-0.5 rounded-md text-[10px] {{ $tab === 'semua' ? 'bg-white/20' : 'bg-gray-100' }}">{{ number_format($tabCounts['semua'] ?? 0) }}</span>
         </a>
+        @endif
         @foreach($grups as $grup => $label)
             @if($grup !== 'pst')
                 <a href="{{ route('simpati.petugas.index', ['tab' => $grup]) }}"

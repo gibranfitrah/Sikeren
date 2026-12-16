@@ -20,6 +20,11 @@ class SimpatiDashboardController extends Controller
         $user = \App\Support\SsoAuth::user();
         abort_unless($user && $user->canAccessSimpati(), 403, 'Akses terbatas! Halaman ini hanya untuk Administrator, Ketua Tim/PJ, dan role admin SIMPATI.');
 
+        // Non-Super Admin langsung diarahkan ke halaman bidang tugasnya sendiri
+        if (!\App\Support\SimpatiRoles::isSuperAdmin($user)) {
+            return redirect(\App\Support\SimpatiRoles::homeUrlForAdmin($user));
+        }
+
         if (class_exists(\App\Support\PstRotationHelper::class)) {
             $todayWita = now('Asia/Makassar')->toDateString();
             \App\Support\PstRotationHelper::ensureDatabaseSeeded();
