@@ -259,11 +259,76 @@ class TimeScheduleController extends Controller
         $person = $request->input('person');
         $team = $request->input('team');
         $jenisFilter = strtolower(trim((string) $request->input('jenis', '')));
+        $hasJadwalPimpinanCol = Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
+
+        // Helper aman konversi array/object ke string (mis. Task->owners)
+        $asFlatText = function ($val): string {
+            if (is_array($val)) {
+                return implode(' ', array_map(fn ($item) => is_scalar($item) ? (string) $item : (string) json_encode($item), $val));
+            }
+            if (is_object($val)) {
+                return (string) json_encode($val);
+            }
+            return (string) ($val ?? '');
+        };
+
+        $matchesKepalaBpsText = function (string $haystack): bool {
+            $low = strtolower($haystack);
+            return str_contains($low, 'kepala bps')
+                || str_contains($low, '340013332')
+                || str_contains($low, '197004161992111001')
+                || str_contains($low, '340012043')
+                || str_contains($low, 'hadi susanto')
+                || str_contains($low, 'pak hadi')
+                || str_contains($low, 'pimpinan');
+        };
+
+        $isKepalaBpsTask = function ($task) use ($hasJadwalPimpinanCol, $asFlatText, $matchesKepalaBpsText): bool {
+            if (strtolower(trim($asFlatText($task->jenis ?? ''))) === 'jadwal pimpinan') {
+                return true;
+            }
+            if ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan)) {
+                return true;
+            }
+            $haystack = $asFlatText($task->tim ?? '') . ' '
+                . $asFlatText($task->penanggung_jawab ?? '') . ' '
+                . $asFlatText($task->pemimpin ?? '') . ' '
+                . $asFlatText($task->notulis ?? '') . ' '
+                . $asFlatText($task->owners ?? '') . ' '
+                . $asFlatText($task->text ?? '') . ' '
+                . $asFlatText($task->agenda ?? '');
+            if ($matchesKepalaBpsText($haystack)) {
+                return true;
+            }
+            if ($task->relationLoaded('penugasans') && $task->penugasans->isNotEmpty()) {
+                foreach ($task->penugasans as $pen) {
+                    if ($matchesKepalaBpsText(($pen->niplama ?? '') . ' ' . ($pen->peserta ?? ''))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        $isKepalaBpsSub = function ($sub) use ($asFlatText, $matchesKepalaBpsText, $isKepalaBpsTask): bool {
+            $haystack = $asFlatText($sub->pj ?? '') . ' '
+                . $asFlatText($sub->anggota ?? '') . ' '
+                . $asFlatText($sub->nama_sub ?? '') . ' '
+                . $asFlatText($sub->tim ?? '');
+            if ($matchesKepalaBpsText($haystack)) {
+                return true;
+            }
+            return $sub->task && $isKepalaBpsTask($sub->task);
+        };
+
+        // Jika filter person dipilih, cari juga niplama/nipbaru user tsb agar cocok dengan owners/penugasans
+        $personUser = !empty($person) ? User::findByIdentifier($person) : null;
+        $personNip  = $personUser ? trim((string) ($personUser->niplama ?? '')) : '';
+        $personClean = !empty($person) ? trim(explode(',', (string) $person)[0]) : '';
 
         $events = [];
 
         // 1. Fetch Tasks (Rapat, Kegiatan, dan Jadwal Pimpinan untuk Super Admin, Sekretaris, Madya & Kepala BPS)
-        $hasJadwalPimpinanCol = Schema::hasColumn('tasks', 'is_jadwal_pimpinan');
         $tasksQuery = Task::with(['creator', 'penugasans', 'subKegiatans']);
 
         // Jadwal Pimpinan hanya terlihat oleh Super Admin, Sekretaris Pimpinan (Masdiana), & Pimpinan
@@ -283,12 +348,29 @@ class TimeScheduleController extends Controller
         }
 
         if (!empty($person)) {
-            $tasksQuery->where(function($q) use ($person) {
+            $tasksQuery->where(function($q) use ($person, $personNip, $personClean) {
                 $q->where('pemimpin', 'LIKE', '%' . $person . '%')
                   ->orWhere('penanggung_jawab', 'LIKE', '%' . $person . '%')
                   ->orWhere('notulis', 'LIKE', '%' . $person . '%')
                   ->orWhere('tim_dokumentasi', 'LIKE', '%' . $person . '%')
                   ->orWhere('owners', 'LIKE', '%' . $person . '%');
+                if ($personClean !== '' && $personClean !== $person) {
+                    $q->orWhere('pemimpin', 'LIKE', '%' . $personClean . '%')
+                      ->orWhere('penanggung_jawab', 'LIKE', '%' . $personClean . '%')
+                      ->orWhere('owners', 'LIKE', '%' . $personClean . '%');
+                }
+                if ($personNip !== '') {
+                    $q->orWhere('owners', 'LIKE', '%' . $personNip . '%');
+                }
+                $q->orWhereHas('penugasans', function ($pq) use ($person, $personNip, $personClean) {
+                    $pq->where('peserta', 'LIKE', '%' . $person . '%');
+                    if ($personClean !== '' && $personClean !== $person) {
+                        $pq->orWhere('peserta', 'LIKE', '%' . $personClean . '%');
+                    }
+                    if ($personNip !== '') {
+                        $pq->orWhere('niplama', $personNip);
+                    }
+                });
             });
         }
 
@@ -298,8 +380,24 @@ class TimeScheduleController extends Controller
         }
 
         foreach ($tasks as $task) {
-            $startDate = $task->start_date ? Carbon::parse($task->start_date)->format('Y-m-d') : Carbon::today()->format('Y-m-d');
-            $rawEndDate = $task->date_akhir ? Carbon::parse($task->date_akhir)->format('Y-m-d') : $startDate;
+            $rawStartStr = trim((string) ($task->start_date ?? ''));
+            $rawEndStr   = trim((string) ($task->date_akhir ?? ''));
+            $isInvalidDate = fn ($d) => ($d === '' || str_starts_with($d, '0000-00-00') || str_starts_with($d, '-0001'));
+
+            try {
+                if (!$isInvalidDate($rawStartStr)) {
+                    $startDate = Carbon::parse($rawStartStr)->format('Y-m-d');
+                } elseif (!$isInvalidDate($rawEndStr)) {
+                    $startDate = Carbon::parse($rawEndStr)->format('Y-m-d');
+                } elseif (!empty($task->created_at)) {
+                    $startDate = Carbon::parse($task->created_at)->format('Y-m-d');
+                } else {
+                    continue;
+                }
+                $rawEndDate = !$isInvalidDate($rawEndStr) ? Carbon::parse($rawEndStr)->format('Y-m-d') : $startDate;
+            } catch (\Throwable $e) {
+                continue;
+            }
             if ($rawEndDate < $startDate) {
                 $rawEndDate = $startDate;
             }
@@ -308,25 +406,26 @@ class TimeScheduleController extends Controller
                 $diffDays = Carbon::parse($startDate)->diffInDays(Carbon::parse($rawEndDate)) + 1;
             } catch (\Exception $e) {}
 
-            $isJadwalPimpinan = ($task->jenis === 'Jadwal Pimpinan') || ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan));
-            $isRapat = ($task->jenis === 'Rapat');
+            $isManualJadwalPimpinan = ($task->jenis === 'Jadwal Pimpinan') || ($hasJadwalPimpinanCol && !empty($task->is_jadwal_pimpinan));
+            $isAgendaKepalaBps = $isKepalaBpsTask($task);
+            $isRapat = (strtolower(trim((string) ($task->jenis ?? ''))) === 'rapat');
 
             // Filter berdasarkan jenis agenda jika dipilih user
-            if ($jenisFilter === 'pimpinan' && !$isJadwalPimpinan) {
+            if ($jenisFilter === 'pimpinan' && !$isAgendaKepalaBps) {
                 continue;
             } elseif ($jenisFilter === 'rapat' && !$isRapat) {
                 continue;
-            } elseif ($jenisFilter === 'kegiatan' && ($isRapat || $isJadwalPimpinan)) {
+            } elseif ($jenisFilter === 'kegiatan' && ($isRapat || $isManualJadwalPimpinan)) {
                 continue;
             } elseif ($jenisFilter === 'sub') {
                 continue;
             }
 
-            // PENTING: Kegiatan jangka panjang / proyek tahunan (mis. 01 Jan 2026 s.d. 31 Des 2026, durasi > 14 hari)
-            // TIDAK boleh merentang terus menerus ke bulan-bulan berikutnya (Desember dll).
-            // Tampilkan hanya pada tanggal/bulan mulainya saja agar kalender bulan aktif tetap bersih & akurat.
-            $displayEndDate = ($diffDays > 14) ? $startDate : $rawEndDate;
-            $displayDiffDays = ($diffDays > 14) ? 1 : $diffDays;
+            // PENTING: Proyek tahunan/jangka panjang (mis. 01 Jan 2026 s.d. 31 Des 2026, durasi > 60 hari)
+            // TIDAK boleh merentang memenuhi bulan-bulan lain — tampilkan pada tanggal/bulan mulainya saja.
+            // Kegiatan/Rapat normal (1–60 hari) tampil utuh sesuai tanggal & bulan pelaksanaannya.
+            $displayEndDate = ($diffDays > 60) ? $startDate : $rawEndDate;
+            $displayDiffDays = ($diffDays > 60) ? 1 : $diffDays;
 
             $hasTime = !empty($task->start_jam);
             $startJamStr = $hasTime ? substr((string)$task->start_jam, 0, 5) : null;
@@ -342,9 +441,12 @@ class TimeScheduleController extends Controller
                 $fcAllDay = true;
             }
 
-            if ($isJadwalPimpinan) {
+            if ($isManualJadwalPimpinan) {
                 $bgColor = '#7c3aed';
-                $prefix = '[Jadwal Pimpinan] ';
+                $prefix = '[Agenda Kepala BPS] ';
+            } elseif ($isAgendaKepalaBps && $jenisFilter === 'pimpinan') {
+                $bgColor = '#7c3aed';
+                $prefix = $isRapat ? '[Kepala BPS • Rapat] ' : '[Kepala BPS • Kegiatan] ';
             } elseif ($isRapat) {
                 $bgColor = '#6366f1';
                 $prefix = '[Rapat] ';
@@ -363,7 +465,7 @@ class TimeScheduleController extends Controller
                 'start'           => $fcStart,
                 'end'             => $fcEnd,
                 'allDay'          => $fcAllDay,
-                'url'             => $isJadwalPimpinan ? '' : url('/daftarkegiatan/' . $task->id),
+                'url'             => $isManualJadwalPimpinan ? '' : url('/daftarkegiatan/' . $task->id),
                 'backgroundColor' => $bgColor,
                 'borderColor'     => $bgColor,
                 'textColor'       => '#ffffff',
@@ -371,8 +473,8 @@ class TimeScheduleController extends Controller
                     'task_id'            => $task->id,
                     'raw_title'          => $task->text,
                     'agenda'             => $task->agenda ?: $task->text,
-                    'type'               => $isJadwalPimpinan ? 'Jadwal Pimpinan' : ($task->jenis ?: 'Kegiatan'),
-                    'is_jadwal_pimpinan' => $isJadwalPimpinan,
+                    'type'               => $isManualJadwalPimpinan ? 'Agenda Kepala BPS' : ($isAgendaKepalaBps ? ('Agenda Kepala BPS (' . ($task->jenis ?: 'Kegiatan') . ')') : ($task->jenis ?: 'Kegiatan')),
+                    'is_jadwal_pimpinan' => $isManualJadwalPimpinan,
                     'start_date'         => $startDate,
                     'date_akhir'         => $rawEndDate,
                     'start_jam'          => $startJamStr ?: '08:00',
@@ -390,21 +492,28 @@ class TimeScheduleController extends Controller
             ];
         }
 
-        // 2. Fetch Sub-Kegiatans (lewati jika filter jenis bukan '' dan bukan 'sub')
-        if ($jenisFilter !== '' && $jenisFilter !== 'sub') {
+        // 2. Fetch Sub-Kegiatans (ikut tampil saat Semua Jenis, Sub Kegiatan, ATAU Khusus Agenda Kepala BPS!)
+        if ($jenisFilter !== '' && $jenisFilter !== 'sub' && $jenisFilter !== 'pimpinan') {
             return response()->json($events);
         }
 
-        $subQuery = SubKegiatan::with('task');
+        $subQuery = SubKegiatan::with(['task.penugasans']);
 
         if (!empty($team)) {
             $subQuery->where('tim', $team);
         }
 
         if (!empty($person)) {
-            $subQuery->where(function($q) use ($person) {
+            $subQuery->where(function($q) use ($person, $personNip, $personClean) {
                 $q->where('pj', 'LIKE', '%' . $person . '%')
                   ->orWhere('anggota', 'LIKE', '%' . $person . '%');
+                if ($personClean !== '' && $personClean !== $person) {
+                    $q->orWhere('pj', 'LIKE', '%' . $personClean . '%')
+                      ->orWhere('anggota', 'LIKE', '%' . $personClean . '%');
+                }
+                if ($personNip !== '') {
+                    $q->orWhere('anggota', 'LIKE', '%' . $personNip . '%');
+                }
             });
         }
 
@@ -434,8 +543,28 @@ class TimeScheduleController extends Controller
         }
 
         foreach ($subs as $sub) {
-            $startDate = $sub->start_date ? Carbon::parse($sub->start_date)->format('Y-m-d') : Carbon::today()->format('Y-m-d');
-            $rawEnd = $sub->end_date ? Carbon::parse($sub->end_date)->format('Y-m-d') : $startDate;
+            $isSubKepalaBps = $isKepalaBpsSub($sub);
+            if ($jenisFilter === 'pimpinan' && !$isSubKepalaBps) {
+                continue;
+            }
+
+            $rawSubStart = trim((string) ($sub->start_date ?? ''));
+            $rawSubEnd   = trim((string) ($sub->end_date ?? ''));
+            $isInvalidSub = fn ($d) => ($d === '' || str_starts_with($d, '0000-00-00') || str_starts_with($d, '-0001'));
+            try {
+                if (!$isInvalidSub($rawSubStart)) {
+                    $startDate = Carbon::parse($rawSubStart)->format('Y-m-d');
+                } elseif (!$isInvalidSub($rawSubEnd)) {
+                    $startDate = Carbon::parse($rawSubEnd)->format('Y-m-d');
+                } elseif (!empty($sub->created_at)) {
+                    $startDate = Carbon::parse($sub->created_at)->format('Y-m-d');
+                } else {
+                    continue;
+                }
+                $rawEnd = !$isInvalidSub($rawSubEnd) ? Carbon::parse($rawSubEnd)->format('Y-m-d') : $startDate;
+            } catch (\Throwable $e) {
+                continue;
+            }
             if ($rawEnd < $startDate) {
                 $rawEnd = $startDate;
             }
@@ -444,15 +573,18 @@ class TimeScheduleController extends Controller
                 $subDiffDays = Carbon::parse($startDate)->diffInDays(Carbon::parse($rawEnd)) + 1;
             } catch (\Exception $e) {}
 
-            // Sub kegiatan jangka panjang (> 14 hari) hanya tampil di tanggal/bulan mulainya agar tidak memenuhi bulan berikutnya
-            $displaySubEnd = ($subDiffDays > 14) ? $startDate : $rawEnd;
+            // Sub kegiatan jangka panjang/tahunan (> 60 hari) hanya tampil di tanggal/bulan mulainya agar tidak memenuhi bulan berikutnya
+            $displaySubEnd = ($subDiffDays > 60) ? $startDate : $rawEnd;
             $endDate = Carbon::parse($displaySubEnd)->addDay()->format('Y-m-d');
 
-            $bgColor = ($sub->status === 'Selesai') ? '#10b981' : '#f59e0b';
+            $bgColor = ($jenisFilter === 'pimpinan' && $isSubKepalaBps)
+                ? '#7c3aed'
+                : (($sub->status === 'Selesai') ? '#10b981' : '#f59e0b');
+            $subTitlePrefix = ($jenisFilter === 'pimpinan' && $isSubKepalaBps) ? '[Kepala BPS • Sub] ' : '[Sub] ';
 
             $events[] = [
                 'id'              => 'sub_' . $sub->id,
-                'title'           => '[Sub] ' . $sub->nama_sub,
+                'title'           => $subTitlePrefix . $sub->nama_sub,
                 'start'           => $startDate,
                 'end'             => $endDate,
                 'allDay'          => true,
@@ -462,7 +594,7 @@ class TimeScheduleController extends Controller
                 'textColor'       => '#ffffff',
                 'extendedProps'   => [
                     'raw_title'   => $sub->nama_sub,
-                    'type'        => 'Sub Kegiatan',
+                    'type'        => $isSubKepalaBps ? 'Agenda Kepala BPS (Sub Kegiatan)' : 'Sub Kegiatan',
                     'pj'          => $sub->pj ?? '-',
                     'dibuat_oleh' => $sub->pj ?? '-',
                     'tim'         => $sub->tim ?? '-',
