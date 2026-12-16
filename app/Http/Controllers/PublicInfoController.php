@@ -52,17 +52,22 @@ class PublicInfoController extends Controller
         $pstSesi2 = collect();
         $ppidSesi1 = null;
         $ppidSesi2 = null;
+        $satpamShift2Kemarin = collect();
         $satpamShift1 = collect();
         $satpamShift2 = collect();
         $csRoster = collect();
         $satpamOpCarbon = PstRotationHelper::getSatpamOperationalDate($nowWita);
         $satpamOpDateStr = $satpamOpCarbon->toDateString();
         $satpamOpLabel = $satpamOpCarbon->copy()->locale('id')->translatedFormat('l, d F Y');
+        $satpamPrevCarbon = $satpamOpCarbon->copy()->subDay();
+        $satpamPrevDateStr = $satpamPrevCarbon->toDateString();
+        $satpamPrevLabel = $satpamPrevCarbon->copy()->locale('id')->translatedFormat('d M Y');
 
         if (Schema::hasTable('jadwal_layanans')) {
             PstRotationHelper::ensureDatabaseSeeded();
             PstRotationHelper::syncDate($today);
             PstRotationHelper::syncPpidDate($today);
+            PstRotationHelper::syncSatpamDate($satpamPrevDateStr);
             PstRotationHelper::syncSatpamDate($satpamOpDateStr);
 
             $pstRows = JadwalLayanan::where('grup', 'pst')
@@ -92,6 +97,11 @@ class PublicInfoController extends Controller
             $ppidSesi1 = $ppidRows->first(fn($r) => (int) ($r->sesi ?: 1) === 1);
             $ppidSesi2 = $ppidRows->first(fn($r) => (int) ($r->sesi ?: 1) === 2);
 
+            $satpamShift2Kemarin = JadwalLayanan::where('grup', 'satpam')
+                ->where('tanggal', $satpamPrevDateStr)
+                ->where('sesi', 2)
+                ->orderBy('id')
+                ->get();
             $satpamRows = JadwalLayanan::where('grup', 'satpam')
                 ->where('tanggal', $satpamOpDateStr)
                 ->orderBy('sesi')
@@ -209,9 +219,11 @@ class PublicInfoController extends Controller
             'pstSesi2',
             'ppidSesi1',
             'ppidSesi2',
+            'satpamShift2Kemarin',
             'satpamShift1',
             'satpamShift2',
             'satpamOpLabel',
+            'satpamPrevLabel',
             'satpamOpDateStr',
             'csRoster',
             'agendaHariIni',

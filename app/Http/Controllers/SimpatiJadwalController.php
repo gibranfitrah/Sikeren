@@ -778,7 +778,7 @@ class SimpatiJadwalController extends Controller
         }
         [$tahun, $bulan] = array_map('intval', explode('-', $bulanInput));
 
-        // Khusus Satpam: 3 petugas per sesi bergiliran (Shift 1: 08:00-20:00, Shift 2: 20:00-08:00) setiap hari (termasuk akhir pekan)
+        // Khusus Satpam: 2 petugas per sesi bergiliran (Shift 1: 08:00-20:00, Shift 2: 20:00-08:00) setiap hari (termasuk akhir pekan)
         if ($grup === 'satpam') {
             $targetMonth = Carbon::create($tahun, $bulan, 1);
             $createdTotal = 0;
@@ -788,7 +788,7 @@ class SimpatiJadwalController extends Controller
             }
             return $this->backWithSuccess(
                 $request,
-                "Berhasil generate jadwal Satpam bulan {$targetMonth->locale('id')->translatedFormat('F Y')} ({$createdTotal} penugasan, 3 petugas per shift bergiliran, pergantian hari pukul 08:00 WITA)."
+                "Berhasil generate jadwal Satpam bulan {$targetMonth->locale('id')->translatedFormat('F Y')} ({$createdTotal} penugasan, 2 petugas per shift bergiliran, pergantian hari pukul 08:00 WITA)."
             );
         }
 

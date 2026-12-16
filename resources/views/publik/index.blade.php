@@ -586,7 +586,7 @@
                 <div class="min-w-0">
                     <span class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Ruang Pertemuan</span>
                     <p class="text-xl font-black text-slate-900 leading-tight mt-0.5">{{ $availableRoomsCount }}/{{ $totalRoomsCount }} <span class="text-xs font-semibold text-slate-500">Tersedia</span></p>
-                    <span class="text-[10.5px] text-amber-700 font-semibold">Satpam: {{ $satpamShift1->count() + $satpamShift2->count() }} Org</span>
+                    <span class="text-[10.5px] text-amber-700 font-semibold">Satpam: 2 Org/Shift (3 Shift)</span>
                 </div>
             </a>
         </section>
@@ -809,51 +809,104 @@
 
             {{-- Kanan (5/12): Satpam & Cleaning Service --}}
             <div class="pub-stack-lg">
-                {{-- Satpam --}}
-                <div class="pub-card p-5 space-y-3.5">
+                {{-- Satpam: 2 Petugas/Shift • 3 Shift (Shift 2 Kemarin, Shift 1, Shift 2) --}}
+                @php
+                    $pubSatpamBlocks = [
+                        [
+                            'num'      => 1,
+                            'title'    => 'Shift 2 Kemarin',
+                            'sub'      => $satpamPrevLabel ?? 'Kemarin',
+                            'jam'      => '20:00–08:00',
+                            'border'   => '#cbd5e1',
+                            'headText' => '#334155',
+                            'jamBg'    => '#475569',
+                            'jamText'  => '#ffffff',
+                            'items'    => $satpamShift2Kemarin ?? collect(),
+                        ],
+                        [
+                            'num'      => 2,
+                            'title'    => 'Shift 1' . ($isShift1Now ? ' • AKTIF' : ''),
+                            'sub'      => 'Hari Ini',
+                            'jam'      => '08:00–20:00',
+                            'border'   => $isShift1Now ? '#f59e0b' : '#fde68a',
+                            'headText' => '#92400e',
+                            'jamBg'    => '#fef3c7',
+                            'jamText'  => '#92400e',
+                            'items'    => $satpamShift1 ?? collect(),
+                        ],
+                        [
+                            'num'      => 3,
+                            'title'    => 'Shift 2' . (!$isShift1Now ? ' • AKTIF' : ''),
+                            'sub'      => 'Hari Ini',
+                            'jam'      => '20:00–08:00',
+                            'border'   => !$isShift1Now ? '#0f172a' : '#cbd5e1',
+                            'headText' => '#0f172a',
+                            'jamBg'    => '#0f172a',
+                            'jamText'  => '#ffffff',
+                            'items'    => $satpamShift2 ?? collect(),
+                        ],
+                    ];
+                @endphp
+                <div class="pub-card p-5 space-y-3">
                     <div class="flex items-center gap-2.5 pb-3 border-b border-slate-100">
                         <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs shrink-0">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                         </div>
-                        <div>
+                        <div class="min-w-0">
                             <h3 class="text-sm font-extrabold text-slate-900">Keamanan Kantor (Satpam)</h3>
-                            <p class="text-[11px] text-slate-500">3 Petugas/Shift &bull; Pergantian hari 08:00 WITA ({{ $satpamOpLabel }})</p>
+                            <p class="text-[11px] text-slate-500">2 Petugas/Shift &bull; Pergantian hari 08:00 WITA ({{ $satpamOpLabel }})</p>
                         </div>
                     </div>
-                    <div class="pub-grid-2" style="gap: 0.75rem;">
-                        <div class="p-3.5 rounded-2xl border space-y-2 {{ $isShift1Now ? 'bg-amber-50/70 border-amber-300 ring-1 ring-amber-200' : 'bg-slate-50 border-slate-200' }}">
-                            <div class="flex items-center justify-between text-[10px] font-extrabold pb-1.5 border-b {{ $isShift1Now ? 'text-amber-900 border-amber-200/80' : 'text-slate-600 border-slate-200' }}">
-                                <span>SHIFT 1 {{ $isShift1Now ? '• AKTIF' : '' }}</span>
-                                <span class="font-mono">08:00–20:00</span>
-                            </div>
-                            <div class="space-y-1.5">
-                                @forelse($satpamShift1 as $s1)
-                                    <div class="flex items-center gap-2 text-xs font-bold text-slate-800">
-                                        <span class="w-1.5 h-1.5 rounded-full {{ $isShift1Now ? 'bg-amber-500' : 'bg-slate-400' }} shrink-0"></span>
-                                        <span class="truncate">{{ $s1->nama }}</span>
-                                    </div>
-                                @empty
-                                    <p class="text-[11px] text-slate-400 italic">-</p>
-                                @endforelse
-                            </div>
-                        </div>
 
-                        <div class="p-3.5 rounded-2xl border space-y-2 {{ !$isShift1Now ? 'bg-slate-800 text-white border-slate-700' : 'bg-slate-50 border-slate-200' }}">
-                            <div class="flex items-center justify-between text-[10px] font-extrabold pb-1.5 border-b {{ !$isShift1Now ? 'text-sky-300 border-slate-700' : 'text-slate-600 border-slate-200' }}">
-                                <span>SHIFT 2 {{ !$isShift1Now ? '• AKTIF' : '' }}</span>
-                                <span class="font-mono">20:00–08:00</span>
-                            </div>
-                            <div class="space-y-1.5">
-                                @forelse($satpamShift2 as $s2)
-                                    <div class="flex items-center gap-2 text-xs font-bold {{ !$isShift1Now ? 'text-white' : 'text-slate-800' }}">
-                                        <span class="w-1.5 h-1.5 rounded-full {{ !$isShift1Now ? 'bg-sky-400' : 'bg-slate-400' }} shrink-0"></span>
-                                        <span class="truncate">{{ $s2->nama }}</span>
+                    <div class="flex flex-wrap items-center gap-3 text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <span class="inline-flex items-center gap-1.5" style="color: #64748b;">
+                            <span class="w-2 h-2 rounded-full inline-block" style="background-color: #94a3b8;"></span>
+                            Abu-abu: Belum absen masuk
+                        </span>
+                        <span class="inline-flex items-center gap-1.5" style="color: #000000;">
+                            <span class="w-2 h-2 rounded-full inline-block" style="background-color: #000000;"></span>
+                            Hitam: Sudah absen masuk
+                        </span>
+                    </div>
+
+                    <div class="space-y-2.5">
+                        @foreach($pubSatpamBlocks as $pBlk)
+                            <div class="p-3 rounded-2xl bg-white space-y-2" style="border: 1px solid {{ $pBlk['border'] }};">
+                                <div class="flex items-center justify-between gap-2 text-[10px] font-extrabold pb-1.5 border-b border-slate-100">
+                                    <div class="flex items-center gap-1.5 min-w-0">
+                                        <span class="inline-flex items-center justify-center w-4 h-4 rounded-full text-[9px] font-black shrink-0"
+                                              style="background-color: {{ $pBlk['jamBg'] }}; color: {{ $pBlk['jamText'] }};">
+                                            {{ $pBlk['num'] }}
+                                        </span>
+                                        <span class="uppercase truncate" style="color: {{ $pBlk['headText'] }};">{{ $pBlk['title'] }}</span>
+                                        <span class="text-[9.5px] font-semibold text-slate-400 hidden sm:inline">&bull; {{ $pBlk['sub'] }}</span>
                                     </div>
-                                @empty
-                                    <p class="text-[11px] text-slate-400 italic">-</p>
-                                @endforelse
+                                    <span class="font-mono px-2 py-0.5 rounded text-[9.5px] shrink-0"
+                                          style="background-color: {{ $pBlk['jamBg'] }}; color: {{ $pBlk['jamText'] }};">
+                                        {{ $pBlk['jam'] }}
+                                    </span>
+                                </div>
+                                <div class="pub-grid-2" style="gap: 0.5rem;">
+                                    @forelse($pBlk['items'] as $spItem)
+                                        @php $spMasuk = !empty($spItem->absen_masuk_at); @endphp
+                                        <div class="px-2.5 py-2 rounded-xl flex items-center justify-between gap-2"
+                                             style="{{ $spMasuk ? 'background-color: #ffffff; border: 1.5px solid #0f172a;' : 'background-color: #f1f5f9; border: 1px solid #cbd5e1;' }}">
+                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                <span class="w-2 h-2 rounded-full shrink-0" style="background-color: {{ $spMasuk ? '#000000' : '#94a3b8' }};"></span>
+                                                <span class="text-xs truncate" style="{{ $spMasuk ? 'color: #000000; font-weight: 900;' : 'color: #64748b; font-weight: 700;' }}">
+                                                    {{ $spItem->nama }}
+                                                </span>
+                                            </div>
+                                            <span class="text-[9px] font-mono font-bold shrink-0" style="{{ $spMasuk ? 'color: #000000;' : 'color: #94a3b8;' }}">
+                                                {{ $spMasuk ? \Carbon\Carbon::parse($spItem->absen_masuk_at)->format('H:i') : 'Belum' }}
+                                            </span>
+                                        </div>
+                                    @empty
+                                        <p class="text-[11px] text-slate-400 italic">-</p>
+                                    @endforelse
+                                </div>
                             </div>
-                        </div>
+                        @endforeach
                     </div>
                 </div>
 

@@ -684,13 +684,15 @@ class DashboardController extends Controller
 
         // 5. Data Petugas yang Bertugas Hari Ini (Widget Bawah Dashboard)
         $petugasHariIni = [
-            'pst'            => collect(),
-            'ppid'           => collect(),
-            'satpam'         => collect(),
-            'cs'             => collect(),
-            'satpam_cs'      => collect(),
-            'penjaga_kantor' => collect(),
+            'pst'               => collect(),
+            'ppid'              => collect(),
+            'satpam'            => collect(),
+            'satpam_kemarin_s2' => collect(),
+            'cs'                => collect(),
+            'satpam_cs'         => collect(),
+            'penjaga_kantor'    => collect(),
         ];
+        $satpamPrevDateLabel = '';
 
         // Sumber 1: jadwal_layanans (SIMPATI Layanan)
         if (\Illuminate\Support\Facades\Schema::hasTable('jadwal_layanans')) {
@@ -709,9 +711,14 @@ class DashboardController extends Controller
                 // 1. Petugas PPID (2 Sesi: 1 Orang Sesi 1 Pagi, 1 Orang Sesi 2 Siang sesuai jadwal resmi)
                 \App\Support\PstRotationHelper::syncPpidDate($today);
 
-                // 2. Petugas Satpam: 2 Shift x 12 Jam (3 Petugas per Shift bergiliran, pergantian hari pukul 08:00 WITA)
+                // 2. Petugas Satpam: 2 Shift x 12 Jam (2 Petugas per Shift bergiliran, pergantian hari pukul 08:00 WITA)
+                //    + Sinkronkan juga Shift 2 Kemarin agar Dashboard menampilkan 3 blok shift (Shift 2 Kemarin, Shift 1, Shift 2)
                 $satpamOpCarbon = \App\Support\PstRotationHelper::getSatpamOperationalDate();
                 $satpamOpDateStr = $satpamOpCarbon->toDateString();
+                $satpamPrevCarbon = $satpamOpCarbon->copy()->subDay();
+                $satpamPrevDateStr = $satpamPrevCarbon->toDateString();
+                $satpamPrevDateLabel = $satpamPrevCarbon->copy()->locale('id')->translatedFormat('d M Y');
+                \App\Support\PstRotationHelper::syncSatpamDate($satpamPrevDateStr);
                 \App\Support\PstRotationHelper::syncSatpamDate($satpamOpDateStr);
                 $satpamRosterInfo = \App\Support\PstRotationHelper::getSatpamShiftRosterForDate($satpamOpCarbon);
                 $satpamOffList = collect($satpamRosterInfo['off'] ?? []);
@@ -787,6 +794,12 @@ class DashboardController extends Controller
                     ->where('tanggal', $satpamOpDateStr ?? $today)
                     ->where('grup', 'satpam')
                     ->orderBy('sesi')
+                    ->orderBy('id')
+                    ->get();
+                $jlRowsSatpamPrevS2 = \App\JadwalLayanan::with(['user', 'pengganti'])
+                    ->where('tanggal', $satpamPrevDateStr ?? Carbon::parse($today)->subDay()->toDateString())
+                    ->where('grup', 'satpam')
+                    ->where('sesi', 2)
                     ->orderBy('id')
                     ->get();
                 $jlRows = $jlRowsNonSatpam->concat($jlRowsSatpam);
@@ -877,6 +890,37 @@ class DashboardController extends Controller
 
                 if ($code === 'satpam' || $code === 'cs') {
                     $petugasHariIni['satpam_cs']->push($obj);
+                }
+            }
+
+            // Mapping Shift 2 Kemarin Satpam (2 orang) untuk blok 1 di widget Jadwal Satpam
+            if (isset($jlRowsSatpamPrevS2) && $jlRowsSatpamPrevS2->isNotEmpty()) {
+                foreach ($jlRowsSatpamPrevS2 as $jlPrev) {
+                    $mPrev = $petugasMaster->get(strtolower(trim($jlPrev->nama)));
+                    $rawWaPrev = $mPrev ? ($mPrev->no_wa ?? null) : null;
+                    $waLinkPrev = class_exists(\App\Support\PstRotationHelper::class)
+                        ? \App\Support\PstRotationHelper::buildWaLink($rawWaPrev, $jlPrev->nama, 'SATPAM')
+                        : null;
+                    $petugasHariIni['satpam_kemarin_s2']->push((object) [
+                        'id'                  => $jlPrev->id,
+                        'user'                => $jlPrev->user,
+                        'user_id'             => $jlPrev->user_id,
+                        'nama'                => $jlPrev->nama,
+                        'niplama'             => $jlPrev->niplama,
+                        'grup'                => 'satpam',
+                        'sesi'                => 2,
+                        'sesi_label'          => 'Shift 2 Kemarin (20:00 - 08:00 WITA)',
+                        'jam_mulai'           => $jlPrev->jam_mulai,
+                        'jam_selesai'         => $jlPrev->jam_selesai,
+                        'absen_masuk_at'      => $jlPrev->absen_masuk_at ?? null,
+                        'absen_pulang_at'     => $jlPrev->absen_pulang_at ?? null,
+                        'absen_catatan'       => $jlPrev->absen_catatan ?? null,
+                        'status_ketersediaan' => $jlPrev->status,
+                        'status'              => $jlPrev->status,
+                        'keterangan'          => $jlPrev->keterangan ?? null,
+                        'no_wa'               => $rawWaPrev ?: '-',
+                        'wa_link'             => $waLinkPrev,
+                    ]);
                 }
             }
 
@@ -1099,6 +1143,7 @@ class DashboardController extends Controller
             'papanNarasiEditorLabel',
             'csPoolList',
             'satpamOpDateLabel',
+            'satpamPrevDateLabel',
             'satpamOffList',
             'satpamIsPreCutoff',
             'canManageSatpam',

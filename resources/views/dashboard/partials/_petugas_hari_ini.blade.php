@@ -565,16 +565,74 @@
             ====================================================================== --}}
             <div class="petugas-hari-ini-kanan space-y-5">
 
-                {{-- 1. JADWAL SATPAM (2 SHIFT x 12 JAM + ABSENSI + EVALUASI) --}}
+                {{-- 1. JADWAL SATPAM (2 PETUGAS / SHIFT • 3 SHIFT DITAMPILKAN: SHIFT 2 KEMARIN, SHIFT 1, SHIFT 2) --}}
                 @php
                     $satpamAll = collect($petugasHariIni['satpam'] ?? []);
+                    $satpamShift2Kemarin = collect($petugasHariIni['satpam_kemarin_s2'] ?? [])->values();
                     $satpamShift1 = $satpamAll->filter(fn($s) => ($s->sesi ?? 1) == 1)->values();
                     $satpamShift2 = $satpamAll->filter(fn($s) => ($s->sesi ?? 1) == 2)->values();
                     $satpamHourNow = (int) \Carbon\Carbon::now('Asia/Makassar')->format('H');
                     $isSatpamShift1Active = ($satpamHourNow >= 8 && $satpamHourNow < 20);
                     $isSatpamShift2Active = ($satpamHourNow >= 20 || $satpamHourNow < 8);
+
+                    $satpamShiftBlocks = [
+                        [
+                            'num'      => 1,
+                            'title'    => 'Shift 2 Kemarin',
+                            'subtitle' => !empty($satpamPrevDateLabel) ? $satpamPrevDateLabel : 'Kemarin',
+                            'jam'      => '20:00 - 08:00',
+                            'isActive' => false,
+                            'border'   => '#cbd5e1',
+                            'headBg'   => '#f8fafc',
+                            'headText' => '#334155',
+                            'jamBg'    => '#475569',
+                            'jamText'  => '#ffffff',
+                            'items'    => $satpamShift2Kemarin,
+                            'empty'    => 'Belum ada jadwal Shift 2 Kemarin',
+                        ],
+                        [
+                            'num'      => 2,
+                            'title'    => 'Shift 1',
+                            'subtitle' => $isSatpamShift1Active ? 'Sedang Berlangsung' : 'Hari Ini',
+                            'jam'      => '08:00 - 20:00',
+                            'isActive' => $isSatpamShift1Active,
+                            'border'   => '#fcd34d',
+                            'headBg'   => '#fffbeb',
+                            'headText' => '#92400e',
+                            'jamBg'    => '#fef3c7',
+                            'jamText'  => '#92400e',
+                            'items'    => $satpamShift1,
+                            'empty'    => 'Belum ada jadwal Shift 1',
+                        ],
+                        [
+                            'num'      => 3,
+                            'title'    => 'Shift 2',
+                            'subtitle' => $isSatpamShift2Active ? 'Sedang Berlangsung' : 'Hari Ini',
+                            'jam'      => '20:00 - 08:00',
+                            'isActive' => $isSatpamShift2Active,
+                            'border'   => '#94a3b8',
+                            'headBg'   => '#f8fafc',
+                            'headText' => '#0f172a',
+                            'jamBg'    => '#0f172a',
+                            'jamText'  => '#ffffff',
+                            'items'    => $satpamShift2,
+                            'empty'    => 'Belum ada jadwal Shift 2',
+                        ],
+                    ];
                 @endphp
-                <div class="rounded-2xl border border-amber-200/90 bg-amber-50/25 p-4 sm:p-5 space-y-3.5">
+                <style>
+                    .satpam-officers-grid {
+                        display: grid;
+                        grid-template-columns: 1fr;
+                        gap: 0.5rem;
+                    }
+                    @media (min-width: 640px) {
+                        .satpam-officers-grid {
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
+                        }
+                    }
+                </style>
+                <div class="rounded-2xl border border-amber-200/90 bg-amber-50/25 p-4 sm:p-5 space-y-3">
                     <div class="flex items-center justify-between gap-2 pb-3 border-b border-amber-100">
                         <div class="flex items-center gap-2.5 min-w-0">
                             <div class="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
@@ -583,9 +641,9 @@
                                 </svg>
                             </div>
                             <div class="min-w-0">
-                                <h4 class="text-sm font-black text-gray-900 truncate">Jadwal Satpam (3 Petugas / Shift)</h4>
+                                <h4 class="text-sm font-black text-gray-900 truncate">Jadwal Satpam (2 Petugas / Shift)</h4>
                                 <p class="text-[10.5px] text-gray-500">
-                                    08:00–20:00 &amp; 20:00–08:00 WITA &bull; Pergantian hari pukul 08:00 WITA
+                                    3 Shift Ditampilkan &bull; Pergantian hari pukul 08:00 WITA
                                     @if(!empty($satpamIsPreCutoff))
                                         <span class="text-amber-700 font-bold">(Periode {{ $satpamOpDateLabel ?? '' }})</span>
                                     @endif
@@ -612,134 +670,120 @@
                         @endif
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {{-- KOTAK 1: SHIFT 1 (08:00 - 20:00) --}}
-                        <div class="rounded-xl bg-white border border-amber-200 p-3 space-y-2 shadow-2xs">
-                            <div class="flex items-center justify-between pb-1.5 border-b border-amber-100">
-                                <span class="text-[10.5px] font-black uppercase tracking-wider text-amber-900">Shift 1</span>
-                                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">08:00 - 20:00</span>
-                            </div>
-                            <div class="space-y-2">
-                                @forelse($satpamShift1 as $sp)
-                                    @php
-                                        $stSp = $sp->status_ketersediaan ?? ($sp->status ?? 'Bertugas');
-                                        $hasMasuk = !empty($sp->absen_masuk_at);
-                                        $hasPulang = !empty($sp->absen_pulang_at);
-                                    @endphp
-                                    <div class="p-2 rounded-lg bg-slate-50/80 border border-slate-200/80 space-y-1.5">
-                                        <div class="flex items-start justify-between gap-1.5">
-                                            <div class="min-w-0">
-                                                <p class="text-xs font-black text-slate-900 truncate">{{ $sp->nama }}</p>
-                                                @if(!empty($sp->wa_link))
-                                                    <a href="{{ $sp->wa_link }}" target="_blank" class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:underline mt-0.5">
-                                                        <span>&#128222; {{ $sp->no_wa }}</span>
-                                                    </a>
-                                                @else
-                                                    <p class="text-[10px] text-slate-500">{{ $sp->no_wa ?? '-' }}</p>
-                                                @endif
-                                            </div>
-                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 border"
-                                                  style="{{ $stSp === 'Tidak Hadir' ? 'background-color: #ffe4e6; color: #be123c; border-color: #fda4af;' : ($isSatpamShift1Active && $stSp !== 'Selesai' ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;') }}">
-                                                {{ $stSp }}
-                                            </span>
-                                        </div>
-                                        @if(!empty($sp->id))
-                                            <div class="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
-                                                <span class="text-[9.5px] text-slate-500 font-mono">
-                                                    @if($hasMasuk)
-                                                        M: {{ \Carbon\Carbon::parse($sp->absen_masuk_at)->format('H:i') }}
-                                                        @if($hasPulang) | P: {{ \Carbon\Carbon::parse($sp->absen_pulang_at)->format('H:i') }} @endif
-                                                    @else
-                                                        Belum absen
-                                                    @endif
-                                                </span>
-                                                <div class="flex items-center gap-1">
-                                                    @if($canAbsenSatpam ?? false)
-                                                        @if(!$hasMasuk)
-                                                            <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
-                                                                    class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
-                                                                Absen Masuk
-                                                            </button>
-                                                        @elseif(!$hasPulang)
-                                                            <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
-                                                                    class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
-                                                                Absen Pulang
-                                                            </button>
-                                                        @endif
-                                                    @endif
-                                                </div>
-                                            </div>
-                                        @endif
-                                    </div>
-                                @empty
-                                    <p class="text-[11px] text-slate-400 italic text-center py-2">Belum ada jadwal Shift 1</p>
-                                @endforelse
-                            </div>
-                        </div>
+                    {{-- Legenda Warna Status Absen Satpam --}}
+                    <div class="flex flex-wrap items-center gap-3 text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-white/90 border border-slate-200/80">
+                        <span class="inline-flex items-center gap-1.5" style="color: #64748b;">
+                            <span class="w-2.5 h-2.5 rounded-full inline-block" style="background-color: #94a3b8;"></span>
+                            Abu-abu: Belum absen masuk
+                        </span>
+                        <span class="inline-flex items-center gap-1.5" style="color: #000000;">
+                            <span class="w-2.5 h-2.5 rounded-full inline-block" style="background-color: #000000;"></span>
+                            Hitam: Sudah absen masuk
+                        </span>
+                    </div>
 
-                        {{-- KOTAK 2: SHIFT 2 (20:00 - 08:00) --}}
-                        <div class="rounded-xl bg-white border border-slate-300 p-3 space-y-2 shadow-2xs">
-                            <div class="flex items-center justify-between pb-1.5 border-b border-slate-200">
-                                <span class="text-[10.5px] font-black uppercase tracking-wider text-slate-900">Shift 2</span>
-                                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-white">20:00 - 08:00</span>
-                            </div>
-                            <div class="space-y-2">
-                                @forelse($satpamShift2 as $sp)
-                                    @php
-                                        $stSp = $sp->status_ketersediaan ?? ($sp->status ?? 'Bertugas');
-                                        $hasMasuk = !empty($sp->absen_masuk_at);
-                                        $hasPulang = !empty($sp->absen_pulang_at);
-                                    @endphp
-                                    <div class="p-2 rounded-lg bg-slate-50/80 border border-slate-200/80 space-y-1.5">
-                                        <div class="flex items-start justify-between gap-1.5">
-                                            <div class="min-w-0">
-                                                <p class="text-xs font-black text-slate-900 truncate">{{ $sp->nama }}</p>
-                                                @if(!empty($sp->wa_link))
-                                                    <a href="{{ $sp->wa_link }}" target="_blank" class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:underline mt-0.5">
-                                                        <span>&#128222; {{ $sp->no_wa }}</span>
-                                                    </a>
-                                                @else
-                                                    <p class="text-[10px] text-slate-500">{{ $sp->no_wa ?? '-' }}</p>
-                                                @endif
-                                            </div>
-                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 border"
-                                                  style="{{ $stSp === 'Tidak Hadir' ? 'background-color: #ffe4e6; color: #be123c; border-color: #fda4af;' : ($isSatpamShift2Active && $stSp !== 'Selesai' ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;') }}">
-                                                {{ $stSp }}
-                                            </span>
-                                        </div>
-                                        @if(!empty($sp->id))
-                                            <div class="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
-                                                <span class="text-[9.5px] text-slate-500 font-mono">
-                                                    @if($hasMasuk)
-                                                        M: {{ \Carbon\Carbon::parse($sp->absen_masuk_at)->format('H:i') }}
-                                                        @if($hasPulang) | P: {{ \Carbon\Carbon::parse($sp->absen_pulang_at)->format('H:i') }} @endif
+                    {{-- 3 Blok Shift Berurutan: 1. Shift 2 Kemarin, 2. Shift 1, 3. Shift 2 --}}
+                    <div class="space-y-2.5">
+                        @foreach($satpamShiftBlocks as $blk)
+                            <div class="rounded-xl bg-white p-3 space-y-2 shadow-2xs" style="border: 1px solid {{ $blk['border'] }};">
+                                <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+                                    <div class="flex items-center gap-1.5 min-w-0">
+                                        <span class="inline-flex items-center justify-center w-4 h-4 rounded-full text-[9.5px] font-black shrink-0"
+                                              style="background-color: {{ $blk['jamBg'] }}; color: {{ $blk['jamText'] }};">
+                                            {{ $blk['num'] }}
+                                        </span>
+                                        <span class="text-[10.5px] font-black uppercase tracking-wider truncate" style="color: {{ $blk['headText'] }};">
+                                            {{ $blk['title'] }}
+                                        </span>
+                                        <span class="text-[9.5px] font-semibold text-slate-400 truncate hidden sm:inline">
+                                            &bull; {{ $blk['subtitle'] }}
+                                        </span>
+                                    </div>
+                                    <span class="text-[9.5px] font-mono font-bold px-2 py-0.5 rounded shrink-0"
+                                          style="background-color: {{ $blk['jamBg'] }}; color: {{ $blk['jamText'] }};">
+                                        {{ $blk['jam'] }}
+                                    </span>
+                                </div>
+
+                                <div class="satpam-officers-grid">
+                                    @forelse($blk['items'] as $sp)
+                                        @php
+                                            $stSp = $sp->status_ketersediaan ?? ($sp->status ?? 'Bertugas');
+                                            $hasMasuk = !empty($sp->absen_masuk_at);
+                                            $hasPulang = !empty($sp->absen_pulang_at);
+                                            $isTidakHadir = ($stSp === 'Tidak Hadir');
+
+                                            // Aturan warna Kepala BPS: Abu-abu jika belum absen masuk, Hitam jika sudah absen masuk
+                                            $cardStyle = $hasMasuk
+                                                ? 'background-color: #ffffff; border: 1.5px solid #0f172a; box-shadow: 0 2px 6px rgba(15,23,42,0.08);'
+                                                : 'background-color: #f1f5f9; border: 1px solid #cbd5e1;';
+                                            $nameStyle = $hasMasuk
+                                                ? 'color: #000000; font-weight: 900;'
+                                                : 'color: #64748b; font-weight: 700;';
+                                            $waStyle = $hasMasuk
+                                                ? 'color: #0f172a; font-weight: 700;'
+                                                : 'color: #94a3b8; font-weight: 600;';
+                                            $badgeStyle = $isTidakHadir
+                                                ? 'background-color: #ffe4e6; color: #be123c; border-color: #fda4af;'
+                                                : ($hasMasuk
+                                                    ? 'background-color: #0f172a; color: #ffffff; border-color: #0f172a;'
+                                                    : 'background-color: #e2e8f0; color: #64748b; border-color: #cbd5e1;');
+                                            $badgeLabel = $isTidakHadir
+                                                ? 'Tidak Hadir'
+                                                : ($hasPulang ? 'Selesai' : ($hasMasuk ? 'Hadir' : 'Belum Absen'));
+                                        @endphp
+                                        <div class="p-2.5 rounded-lg space-y-1.5 transition" style="{{ $cardStyle }}">
+                                            <div class="flex items-start justify-between gap-1.5">
+                                                <div class="min-w-0">
+                                                    <p class="text-xs truncate" style="{{ $nameStyle }}" title="{{ $sp->nama }}">
+                                                        {{ $sp->nama }}
+                                                    </p>
+                                                    @if(!empty($sp->wa_link))
+                                                        <a href="{{ $sp->wa_link }}" target="_blank" class="inline-flex items-center gap-1 text-[10px] hover:underline mt-0.5" style="{{ $waStyle }}">
+                                                            <span>&#128222; {{ $sp->no_wa }}</span>
+                                                        </a>
                                                     @else
-                                                        Belum absen
-                                                    @endif
-                                                </span>
-                                                <div class="flex items-center gap-1">
-                                                    @if($canAbsenSatpam ?? false)
-                                                        @if(!$hasMasuk)
-                                                            <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
-                                                                    class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
-                                                                Absen Masuk
-                                                            </button>
-                                                        @elseif(!$hasPulang)
-                                                            <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
-                                                                    class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
-                                                                Absen Pulang
-                                                            </button>
-                                                        @endif
+                                                        <p class="text-[10px] mt-0.5" style="{{ $waStyle }}">{{ $sp->no_wa ?? '-' }}</p>
                                                     @endif
                                                 </div>
+                                                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0 border" style="{{ $badgeStyle }}">
+                                                    {{ $badgeLabel }}
+                                                </span>
                                             </div>
-                                        @endif
-                                    </div>
-                                @empty
-                                    <p class="text-[11px] text-slate-400 italic text-center py-2">Belum ada jadwal Shift 2</p>
-                                @endforelse
+                                            @if(!empty($sp->id))
+                                                <div class="flex items-center justify-between gap-1 pt-1.5" style="border-top: 1px solid {{ $hasMasuk ? '#e2e8f0' : '#cbd5e1' }};">
+                                                    <span class="text-[9.5px] font-mono" style="{{ $hasMasuk ? 'color: #000000; font-weight: 700;' : 'color: #94a3b8;' }}">
+                                                        @if($hasMasuk)
+                                                            M: {{ \Carbon\Carbon::parse($sp->absen_masuk_at)->format('H:i') }}
+                                                            @if($hasPulang) | P: {{ \Carbon\Carbon::parse($sp->absen_pulang_at)->format('H:i') }} @endif
+                                                        @else
+                                                            Belum absen
+                                                        @endif
+                                                    </span>
+                                                    <div class="flex items-center gap-1">
+                                                        @if($canAbsenSatpam ?? false)
+                                                            @if(!$hasMasuk)
+                                                                <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'masuk', '{{ addslashes($sp->nama) }}')"
+                                                                        class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #059669;">
+                                                                    Absen Masuk
+                                                                </button>
+                                                            @elseif(!$hasPulang)
+                                                                <button type="button" onclick="window.absenSatpam({{ (int)$sp->id }}, 'pulang', '{{ addslashes($sp->nama) }}')"
+                                                                        class="px-2 py-0.5 rounded text-[9.5px] font-bold text-white cursor-pointer" style="background-color: #2563eb;">
+                                                                    Absen Pulang
+                                                                </button>
+                                                            @endif
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                            @endif
+                                        </div>
+                                    @empty
+                                        <p class="text-[11px] text-slate-400 italic text-center py-2" style="grid-column: 1 / -1;">{{ $blk['empty'] }}</p>
+                                    @endforelse
+                                </div>
                             </div>
-                        </div>
+                        @endforeach
                     </div>
                 </div>
 

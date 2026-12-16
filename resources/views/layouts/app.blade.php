@@ -273,7 +273,7 @@
         </div>
         
         <!-- Sidebar Nav Links -->
-        <div class="flex-1 overflow-y-auto py-3 px-2.5 space-y-1 sidebar-scroll">
+        <div id="sidebar-scroll-container" class="flex-1 overflow-y-auto py-3 px-2.5 space-y-1 sidebar-scroll">
             
             @php
                 $currentRoute = request()->path();
@@ -485,9 +485,39 @@
             <p class="sidebar-heading px-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 mt-4 whitespace-nowrap">Administrasi &amp; Sistem</p>
             <div class="sidebar-divider my-1.5 border-t border-slate-800/80"></div>
 
-            <div x-data="{ simpatiOpen: {{ $simpatiOpen ? 'true' : 'false' }} }">
+            <div x-data="{
+                    simpatiOpen: {{ $simpatiOpen ? 'true' : 'false' }},
+                    scrollAdminToEnd() {
+                        const doScroll = () => {
+                            const nav = document.getElementById('sidebar-scroll-container');
+                            if (nav) {
+                                nav.scrollTo({ top: nav.scrollHeight, behavior: 'smooth' });
+                            }
+                            if (this.$refs.adminSubnavEnd) {
+                                this.$refs.adminSubnavEnd.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                            }
+                        };
+                        this.$nextTick(() => {
+                            doScroll();
+                            setTimeout(doScroll, 120);
+                        });
+                    },
+                    toggleAdminMenu() {
+                        if (sidebarCollapsed) {
+                            toggleSidebar();
+                            this.simpatiOpen = true;
+                            setTimeout(() => this.scrollAdminToEnd(), 240);
+                        } else {
+                            this.simpatiOpen = !this.simpatiOpen;
+                            if (this.simpatiOpen) {
+                                this.scrollAdminToEnd();
+                            }
+                        }
+                    }
+                 }"
+                 x-init="if (simpatiOpen && !sidebarCollapsed) { setTimeout(() => scrollAdminToEnd(), 120); }">
                 <button type="button"
-                        @click="if (sidebarCollapsed) { toggleSidebar(); simpatiOpen = true; } else { simpatiOpen = !simpatiOpen; }"
+                        @click="toggleAdminMenu()"
                         :title="sidebarCollapsed ? 'Admin' : ''"
                         class="sidebar-nav-item w-full flex items-center px-3 py-2 rounded-xl text-[13px] {{ $simpatiOpen ? 'sidebar-active' : '' }} focus:outline-none">
                     <svg class="w-5 h-5 shrink-0 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
@@ -512,6 +542,7 @@
                             <span class="whitespace-nowrap">{{ $sub['label'] }}</span>
                         </a>
                     @endforeach
+                    <span x-ref="adminSubnavEnd" class="block h-1"></span>
                 </div>
             </div>
             @endif

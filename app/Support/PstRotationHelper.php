@@ -898,12 +898,14 @@ class PstRotationHelper
 
     /**
      * Rotasi harian 2 Shift Satpam (12 Jam) secara bergiliran:
-     * - Shift 1 (08:00 - 20:00 WITA): 3 personil
-     * - Shift 2 (20:00 - 08:00 WITA): 3 personil
-     * - Libur / Istirahat bergiliran: 1 personil (dari 7 petugas)
+     * - Shift 1 (08:00 - 20:00 WITA): 2 personil
+     * - Shift 2 (20:00 - 08:00 WITA): 2 personil
+     * - Libur / Istirahat bergiliran: 3 personil (dari 7 petugas)
      *
-     * Pergeseran mundur 1 posisi tiap hari menjamin tidak ada personil yang
-     * kena Shift 2 malam langsung bersambung Shift 1 pagi (0 double shift).
+     * Pergeseran mundur 2 posisi tiap hari menjamin tidak ada personil yang
+     * kena Shift 2 malam langsung bersambung Shift 1 pagi (0 double shift),
+     * dan ketiga shift yang ditampilkan (Shift 2 Kemarin, Shift 1, Shift 2)
+     * selalu berisi 6 personil yang seluruhnya berbeda.
      */
     public static function getSatpamShiftRosterForDate(Carbon $date): array
     {
@@ -935,22 +937,20 @@ class PstRotationHelper
         $targetDay = $date->copy()->setTimezone('Asia/Makassar')->startOfDay();
         $dayOffset = (int) $epoch->diffInDays($targetDay, false);
 
-        // Pergeseran mundur 1 posisi/hari (anti double-shift, adil merata untuk 7 personil)
-        $mod = (($dayOffset % $total) + $total) % $total;
+        // Pergeseran mundur 2 posisi/hari (anti double-shift, 6 personil unik di 3 shift tampil)
+        $mod = ((($dayOffset * 2) % $total) + $total) % $total;
         $base = ($total - $mod) % $total;
 
         $shift1 = [
             $pool[$base % $total],
             $pool[($base + 1) % $total],
-            $pool[($base + 2) % $total],
         ];
         $shift2 = [
+            $pool[($base + 2) % $total],
             $pool[($base + 3) % $total],
-            $pool[($base + 4) % $total],
-            $pool[($base + 5) % $total],
         ];
         $off = [];
-        for ($i = 6; $i < $total; $i++) {
+        for ($i = 4; $i < $total; $i++) {
             $off[] = $pool[($base + $i) % $total];
         }
 
@@ -964,7 +964,7 @@ class PstRotationHelper
 
     /**
      * Sinkronisasi jadwal Satpam untuk 1 tanggal operasional:
-     * 3 petugas Shift 1 (08:00-20:00 WITA) + 3 petugas Shift 2 (20:00-08:00 WITA).
+     * 2 petugas Shift 1 (08:00-20:00 WITA) + 2 petugas Shift 2 (20:00-08:00 WITA).
      */
     public static function syncSatpamDate(string $dateStr, bool $forceResetSistem = false): int
     {
@@ -977,16 +977,19 @@ class PstRotationHelper
         $existing = JadwalLayanan::where('tanggal', $dateStr)->where('grup', 'satpam')->get();
         $officialNames = array_map(fn($x) => strtolower($x['nama']), self::OFFICIAL_SATPAM);
 
+        $s1Count = $existing->where('sesi', 1)->count();
+        $s2Count = $existing->where('sesi', 2)->count();
+
         $needsSync = $forceResetSistem
-            || ($existing->where('sesi', 1)->count() < 3)
-            || ($existing->where('sesi', 2)->count() < 3)
+            || ($s1Count !== 2)
+            || ($s2Count !== 2)
             || $existing->contains(fn($r) => $r->sumber === 'sistem' && !in_array(strtolower(trim((string)$r->nama)), $officialNames, true));
 
         if (!$needsSync) {
             return 0;
         }
 
-        // Hapus baris sistem yang belum diabsen/diubah manual agar sinkron 3 petugas per shift
+        // Hapus baris sistem yang belum diabsen/diubah manual agar sinkron tepat 2 petugas per shift
         JadwalLayanan::where('tanggal', $dateStr)
             ->where('grup', 'satpam')
             ->where('sumber', 'sistem')
@@ -1006,7 +1009,7 @@ class PstRotationHelper
         foreach ($shiftConfigs as $shiftNum => $sData) {
             foreach ($sData['list'] as $sOff) {
                 $alreadyInShift = $existingNow->where('sesi', $shiftNum)->contains(fn($r) => strcasecmp(trim((string)$r->nama), trim((string)$sOff->nama)) === 0);
-                if (!$alreadyInShift && $existingNow->where('sesi', $shiftNum)->count() < 3) {
+                if (!$alreadyInShift && $existingNow->where('sesi', $shiftNum)->count() < 2) {
                     $created = JadwalLayanan::create([
                         'grup'        => 'satpam',
                         'tanggal'     => $dateStr,
