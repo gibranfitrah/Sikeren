@@ -95,8 +95,7 @@
         <div class="lg:col-span-1 space-y-6">
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
                 <div class="px-6 py-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between gap-2">
-                    <h3 class="text-lg font-bold text-gray-800">QR Code Kehadiran (Kantor &amp; PST)</h3>
-                    <a href="{{ route('simpati.pst.qr') }}" class="text-xs font-bold text-blue-700 hover:underline">Mode PST &rarr;</a>
+                    <h3 class="text-lg font-bold text-gray-800">QR Code Presensi Kantor</h3>
                 </div>
                 <div class="p-6 flex flex-col items-center justify-center gap-3">
                     @php

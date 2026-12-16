@@ -88,6 +88,10 @@ Route::group(['middleware' => 'auth'], function () {
     Route::post('/dashboard/papan-narasi', [DashboardController::class, 'updatePapanNarasi'])->name('dashboard.papan_narasi.update');
     Route::post('/dashboard/papan-narasi/reset', [DashboardController::class, 'resetPapanNarasi'])->name('dashboard.papan_narasi.reset');
 
+    // Halaman khusus QR Code Kehadiran Petugas PST (di luar menu Admin / tidak tampil di sidebar, khusus petugas PST bertugas hari ini)
+    Route::get('/presensi-pst/qr', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQr'])->name('pst.qr.page');
+    Route::post('/presensi-pst/qr/{id}/status', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQrCheckin'])->name('pst.qr.status');
+
     Route::get('gantt', function () {
         $latestTask = task::latest()->first();
         $id = $latestTask ? $latestTask->id : 0;
@@ -276,7 +280,7 @@ Route::post('/kegiatan/{id}/status', [\App\Http\Controllers\KegiatanController::
     Route::get('/admin/simpati/jadwal/template', [\App\Http\Controllers\SimpatiJadwalController::class, 'template'])->name('simpati.jadwal.template');
     Route::get('/admin/simpati/jadwal/rekap', [\App\Http\Controllers\SimpatiJadwalController::class, 'rekap'])->name('simpati.jadwal.rekap');
     Route::get('/admin/simpati/rekap/export-pusat', [\App\Http\Controllers\SimpatiJadwalController::class, 'exportPusatExcel'])->name('simpati.rekap.export_pusat');
-    Route::get('/admin/simpati/pst-qr', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQr'])->name('simpati.pst.qr');
+    Route::get('/admin/simpati/pst-qr', function () { return redirect()->route('pst.qr.page'); })->name('simpati.pst.qr');
     Route::post('/admin/simpati/pst-qr/{id}/checkin', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQrCheckin'])->name('simpati.pst.qr.checkin');
     Route::post('/admin/simpati/jadwal/generate-otomatis', [\App\Http\Controllers\SimpatiJadwalController::class, 'generateOtomatis'])->name('simpati.jadwal.generate_otomatis');
     Route::post('/admin/simpati/jadwal/reset-bulan', [\App\Http\Controllers\SimpatiJadwalController::class, 'resetBulan'])->name('simpati.jadwal.reset_bulan');

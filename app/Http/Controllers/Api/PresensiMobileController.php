@@ -488,39 +488,40 @@ class PresensiMobileController extends Controller
             $jadwalPst = null;
             if (Schema::hasTable('jadwal_layanans')) {
                 if (class_exists(\App\Support\PstRotationHelper::class)) {
-                    \App\Support\PstRotationHelper::syncDate($today);
+                    $jadwalPst = \App\Support\PstRotationHelper::findUserPstDutyToday($user, $today);
                 }
 
-                if ($jadwalPstId) {
-                    $jadwalPst = \App\JadwalLayanan::where('grup', 'pst')->find($jadwalPstId);
-                } else {
-                    $jadwalPst = \App\JadwalLayanan::where('grup', 'pst')
-                        ->where('tanggal', $today)
-                        ->orderBy('sesi', 'asc')
-                        ->get()
-                        ->first(function ($j) use ($user) {
-                            $namaAktif = !empty($j->pengganti_nama) ? $j->pengganti_nama : $j->nama;
-                            if (!empty($j->pengganti_user_id) && (int) $j->pengganti_user_id === (int) $user->id) {
-                                return true;
-                            }
-                            if (empty($j->pengganti_nama) && !empty($j->user_id) && (int) $j->user_id === (int) $user->id) {
-                                return true;
-                            }
-                            if (empty($j->pengganti_nama) && !empty($j->niplama) && !empty($user->niplama) && trim((string) $j->niplama) === trim((string) $user->niplama)) {
-                                return true;
-                            }
-                            return method_exists($user, 'matchesPersonIdentifier') && $user->matchesPersonIdentifier($namaAktif);
-                        });
-                }
-
-                if ($jadwalPst) {
-                    $jadwalPst->status = 'Hadir';
-                    if (Schema::hasColumn('jadwal_layanans', 'absen_masuk_at') && empty($jadwalPst->absen_masuk_at)) {
-                        $jadwalPst->absen_masuk_at = $now;
+                if (!$jadwalPst && $jadwalPstId) {
+                    $cand = \App\JadwalLayanan::where('grup', 'pst')->find($jadwalPstId);
+                    if ($cand) {
+                        $namaAktifC = !empty($cand->pengganti_nama) ? $cand->pengganti_nama : $cand->nama;
+                        $isMine = (!empty($cand->pengganti_user_id) && (int) $cand->pengganti_user_id === (int) $user->id)
+                            || (empty($cand->pengganti_nama) && !empty($cand->user_id) && (int) $cand->user_id === (int) $user->id)
+                            || (empty($cand->pengganti_nama) && !empty($cand->niplama) && !empty($user->niplama) && trim((string) $cand->niplama) === trim((string) $user->niplama))
+                            || (method_exists($user, 'matchesPersonIdentifier') && $user->matchesPersonIdentifier($namaAktifC));
+                        if ($isMine) {
+                            $jadwalPst = $cand;
+                        }
                     }
-                    $jadwalPst->save();
-                    $jadwalPstId = (int) $jadwalPst->id;
                 }
+
+                if (!$jadwalPst) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Presensi QR PST ditolak! Anda (' . ($user->nama_lengkap ?: $user->username) . ') tidak terdaftar sebagai petugas PST yang bertugas hari ini.'
+                    ], 403);
+                }
+
+                $jadwalPst->status = 'Hadir';
+                if (Schema::hasColumn('jadwal_layanans', 'absen_masuk_at')) {
+                    $jadwalPst->absen_masuk_at = $now;
+                }
+                $ketNotePst = 'Hadir via Scan QR PST' . ($qrRawCode !== '' ? " ({$qrRawCode})" : '') . ' pukul ' . $nowDisplay;
+                $jadwalPst->keterangan = !empty($jadwalPst->pengganti_nama)
+                    ? ("Digantikan oleh {$jadwalPst->pengganti_nama} • {$ketNotePst}")
+                    : $ketNotePst;
+                $jadwalPst->save();
+                $jadwalPstId = (int) $jadwalPst->id;
             }
 
             if (empty($jadwalPstId)) {

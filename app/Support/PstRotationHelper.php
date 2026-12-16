@@ -1726,7 +1726,7 @@ class PstRotationHelper
                     JadwalLayanan::where('grup', 'pst')
                         ->where('tanggal', $dateStr)
                         ->where('sumber', 'sistem')
-                        ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                        ->whereIn('status', ['Belum Mengisi Absen', 'Bertugas', 'Terjadwal'])
                         ->where(function ($q) {
                             $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
                         })
@@ -1754,7 +1754,7 @@ class PstRotationHelper
                     $k = ((int)($r->sesi ?: 1)) . ':' . trim((string)($r->niplama ?? ''));
                     if (isset($expectedPairs[$k])) {
                         $matchedExpected++;
-                    } elseif ($r->sumber === 'sistem' && empty($r->pengganti_nama) && in_array($r->status, ['Bertugas', 'Terjadwal'], true)) {
+                    } elseif ($r->sumber === 'sistem' && empty($r->pengganti_nama) && in_array($r->status, ['Belum Mengisi Absen', 'Bertugas', 'Terjadwal'], true)) {
                         $hasMismatch = true;
                     }
                 }
@@ -1765,7 +1765,7 @@ class PstRotationHelper
                     JadwalLayanan::where('grup', 'pst')
                         ->where('tanggal', $dateStr)
                         ->where('sumber', 'sistem')
-                        ->whereIn('status', ['Bertugas', 'Terjadwal'])
+                        ->whereIn('status', ['Belum Mengisi Absen', 'Bertugas', 'Terjadwal'])
                         ->where(function ($q) {
                             $q->whereNull('pengganti_nama')->orWhere('pengganti_nama', '');
                         })
@@ -1805,7 +1805,7 @@ class PstRotationHelper
                     'user_id'     => $dbP ? $dbP->user_id : null,
                     'niplama'     => $p->niplama,
                     'nama'        => $p->nama,
-                    'status'      => 'Bertugas',
+                    'status'      => 'Belum Mengisi Absen',
                     'sumber'      => 'sistem',
                     'keterangan'  => $isFrontliner ? 'Frontliner PST (IPDS) Sesi 1' : 'Petugas Pelayanan PST Sesi 1',
                     'created_at'  => $now,
@@ -1828,7 +1828,7 @@ class PstRotationHelper
                     'user_id'     => $dbP ? $dbP->user_id : null,
                     'niplama'     => $p->niplama,
                     'nama'        => $p->nama,
-                    'status'      => 'Bertugas',
+                    'status'      => 'Belum Mengisi Absen',
                     'sumber'      => 'sistem',
                     'keterangan'  => $isFrontliner ? 'Frontliner PST (IPDS) Sesi 2' : 'Petugas Pelayanan PST Sesi 2',
                     'created_at'  => $now,
@@ -1940,7 +1940,7 @@ class PstRotationHelper
                         'user_id'     => $dbP ? $dbP->user_id : null,
                         'niplama'     => $p->niplama,
                         'nama'        => $p->nama,
-                        'status'      => 'Bertugas',
+                        'status'      => 'Belum Mengisi Absen',
                         'sumber'      => 'sistem',
                         'keterangan'  => $isFrontliner ? 'Frontliner PST Sesi 1' : 'Petugas Pelayanan PST Sesi 1',
                         'created_at'  => $now,
@@ -1960,7 +1960,7 @@ class PstRotationHelper
                         'user_id'     => $dbP ? $dbP->user_id : null,
                         'niplama'     => $p->niplama,
                         'nama'        => $p->nama,
-                        'status'      => 'Bertugas',
+                        'status'      => 'Belum Mengisi Absen',
                         'sumber'      => 'sistem',
                         'keterangan'  => $isFrontliner ? 'Frontliner PST Sesi 2' : 'Petugas Pelayanan PST Sesi 2',
                         'created_at'  => $now,
@@ -2078,7 +2078,7 @@ class PstRotationHelper
                     'jam_selesai'      => $targetDate->isFriday() ? '11:30:00' : '12:00:00',
                     'nama'             => $item->nama,
                     'niplama'          => $item->niplama,
-                    'status'           => 'Bertugas',
+                    'status'           => 'Belum Mengisi Absen',
                     'keterangan'       => $isFl ? 'Frontliner' : 'Petugas Layanan PST',
                     'role_label'       => $isFl ? 'Baris 1: Petugas Frontliner PST' : ($u->role_label ?? 'Statistisi Ahli Pertama'),
                     'user'             => $u,
@@ -2098,7 +2098,7 @@ class PstRotationHelper
                     'jam_selesai'      => '15:30:00',
                     'nama'             => $item->nama,
                     'niplama'          => $item->niplama,
-                    'status'           => 'Bertugas',
+                    'status'           => 'Belum Mengisi Absen',
                     'keterangan'       => $isFl ? 'Frontliner' : 'Petugas Layanan PST',
                     'role_label'       => $isFl ? 'Baris 1: Petugas Frontliner PST' : ($u->role_label ?? 'Statistisi Ahli Pertama'),
                     'user'             => $u,
@@ -2392,5 +2392,79 @@ class PstRotationHelper
         } catch (\Throwable $e) {
             return 0;
         }
+    }
+
+    /**
+     * Cek apakah seorang pegawai sedang aktif bertugas sebagai Petugas PST hari ini
+     * (baik sebagai petugas utama yang belum digantikan, maupun sebagai pengganti aktif).
+     * Mengembalikan model JadwalLayanan jika bertugas, atau null jika tidak bertugas.
+     */
+    public static function findUserPstDutyToday(?User $user, ?string $dateStr = null): ?JadwalLayanan
+    {
+        if (!$user || !Schema::hasTable('jadwal_layanans')) {
+            return null;
+        }
+
+        $today = $dateStr ?: Carbon::today('Asia/Makassar')->toDateString();
+        self::syncDate($today);
+
+        $rows = JadwalLayanan::where('grup', 'pst')
+            ->where('tanggal', $today)
+            ->orderBy('sesi', 'asc')
+            ->get();
+
+        foreach ($rows as $row) {
+            $hasReplacement = !empty($row->pengganti_nama);
+            if ($hasReplacement) {
+                if (!empty($row->pengganti_user_id) && (int) $row->pengganti_user_id === (int) $user->id) {
+                    return $row;
+                }
+                if (method_exists($user, 'matchesPersonIdentifier') && $user->matchesPersonIdentifier($row->pengganti_nama)) {
+                    return $row;
+                }
+                continue;
+            }
+
+            if (!empty($row->user_id) && (int) $row->user_id === (int) $user->id) {
+                return $row;
+            }
+            if (!empty($row->niplama) && !empty($user->niplama) && trim((string) $row->niplama) === trim((string) $user->niplama)) {
+                return $row;
+            }
+            if (method_exists($user, 'matchesPersonIdentifier') && $user->matchesPersonIdentifier($row->nama ?? '')) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Normalisasi label status tampilan petugas PST agar status awal yang belum scan QR
+     * selalu tampil sebagai 'Belum Mengisi Absen'.
+     */
+    public static function normalizePstStatusLabel(?string $rawStatus): string
+    {
+        $st = trim((string) $rawStatus);
+        $low = strtolower($st);
+        if ($low === '' || in_array($low, ['bertugas', 'terjadwal', 'belum mengisi absen', 'belum absen', 'belum hadir'], true)) {
+            return 'Belum Mengisi Absen';
+        }
+        if (in_array($low, ['hadir', 'selesai'], true)) {
+            return 'Hadir';
+        }
+        if (in_array($low, ['tidak hadir', 'alpa'], true)) {
+            return 'Tidak Hadir';
+        }
+        if (in_array($low, ['berhalangan', 'izin', 'cuti', 'sakit'], true)) {
+            return 'Berhalangan';
+        }
+        if (in_array($low, ['keluar dinas', 'tugas luar'], true)) {
+            return 'Keluar Dinas';
+        }
+        if (in_array($low, ['keluar pribadi'], true)) {
+            return 'Keluar Pribadi';
+        }
+        return $st;
     }
 }

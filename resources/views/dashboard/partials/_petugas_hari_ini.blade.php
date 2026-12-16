@@ -44,12 +44,20 @@
 
 
 
+            @php
+                $myPstDutyToday = (\App\Support\SsoAuth::check() && class_exists(\App\Support\PstRotationHelper::class))
+                    ? \App\Support\PstRotationHelper::findUserPstDutyToday(\App\Support\SsoAuth::user(), $today ?? null)
+                    : null;
+            @endphp
             <div class="flex items-center gap-2 flex-wrap">
-                <a href="{{ route('simpati.pst.qr') }}"
-                   class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold rounded-xl border border-emerald-200 transition"
-                   title="Buka QR Code Kehadiran PST (QR Lama)">
-                    <span>QR Code PST</span>
-                </a>
+                @if($myPstDutyToday)
+                    <a href="{{ route('pst.qr.page') }}"
+                       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl border border-emerald-600 shadow-xs transition"
+                       title="Buka Halaman QR Code Kehadiran PST (Khusus Petugas PST Bertugas Hari Ini)">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
+                        <span>Absen QR Code PST</span>
+                    </a>
+                @endif
                 @if(\App\Support\SsoAuth::check() && \App\Support\SsoAuth::user()->canAccessSimpati())
                     <a href="{{ route('simpati.jadwal.index') }}" 
                        class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl border border-blue-200 transition">
@@ -197,11 +205,19 @@
                                         $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
                                             ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipP, $namaP)
                                             : false;
-                                        $status = $p->status_ketersediaan ?? ($p->status ?? 'Bertugas');
+                                        $statusRaw = $p->status_ketersediaan ?? ($p->status ?? '');
+                                        $status = class_exists(\App\Support\PstRotationHelper::class)
+                                            ? \App\Support\PstRotationHelper::normalizePstStatusLabel($statusRaw)
+                                            : ($statusRaw ?: 'Belum Mengisi Absen');
                                         $statusLower = strtolower(trim($status));
-                                        $isDiganti = in_array($statusLower, ['diganti', 'digantikan']);
-                                        $isBerhalangan = in_array($statusLower, ['berhalangan', 'izin', 'cuti', 'sakit']);
-                                        $isHadir = in_array($statusLower, ['hadir', 'selesai']);
+                                        $isDiganti = in_array(strtolower(trim((string)$statusRaw)), ['diganti', 'digantikan'], true);
+                                        $isBerhalangan = in_array($statusLower, ['berhalangan', 'tidak hadir', 'izin', 'cuti', 'sakit'], true);
+                                        $isHadir = ($statusLower === 'hadir');
+                                        $isKeluarDinas = ($statusLower === 'keluar dinas');
+                                        $isKeluarPribadi = ($statusLower === 'keluar pribadi');
+                                        $jamHadirP = !empty($p->absen_masuk_at)
+                                            ? \Carbon\Carbon::parse($p->absen_masuk_at)->setTimezone('Asia/Makassar')->format('H:i')
+                                            : null;
                                         $penggantiNama = $p->pengganti_nama
                                             ?? (is_object($p->pengganti ?? null) ? ($p->pengganti->nama_lengkap ?? ($p->pengganti->nama ?? null)) : (is_string($p->pengganti ?? null) ? $p->pengganti : null));
                                         if ($isDiganti && empty($penggantiNama) && !empty($p->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $p->keterangan, $mPeng)) {
@@ -242,21 +258,37 @@
                                                     </p>
                                                 @endif
                                             </div>
-                                            @if($hasReplacement)
-                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border"
-                                                      style="background-color: #fef3c7; color: #92400e; border-color: #f59e0b;">
-                                                    Pengganti
-                                                </span>
-                                            @elseif($isBerhalangan)
-                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border bg-rose-100 text-rose-700 border-rose-300">
-                                                    {{ ucfirst($status) }}
-                                                </span>
-                                            @else
-                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border"
-                                                      :style="isS1Active ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;'">
-                                                    {{ ucfirst($status) }}
-                                                </span>
-                                            @endif
+                                            <div class="flex flex-col items-end gap-1 shrink-0">
+                                                @if($hasReplacement)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border"
+                                                          style="background-color: #fef3c7; color: #92400e; border-color: #f59e0b;">
+                                                        Pengganti
+                                                    </span>
+                                                @endif
+                                                @if($isHadir)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border"
+                                                          style="background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;">
+                                                        &#10003; Hadir{{ $jamHadirP ? ' (' . $jamHadirP . ')' : '' }}
+                                                    </span>
+                                                @elseif($isBerhalangan)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border bg-rose-100 text-rose-700 border-rose-300">
+                                                        {{ $status }}
+                                                    </span>
+                                                @elseif($isKeluarDinas)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border bg-blue-100 text-blue-800 border-blue-300">
+                                                        Keluar Dinas
+                                                    </span>
+                                                @elseif($isKeluarPribadi)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border bg-amber-100 text-amber-800 border-amber-300">
+                                                        Keluar Pribadi
+                                                    </span>
+                                                @else
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border"
+                                                          style="background-color: #f8fafc; color: #64748b; border-color: #cbd5e1;">
+                                                        Belum Mengisi Absen
+                                                    </span>
+                                                @endif
+                                            </div>
                                         </div>
                                         @if(!$hasReplacement && $canOpenClaim)
                                             <div class="mt-2 flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-rose-100/80 border border-rose-200">
@@ -372,11 +404,19 @@
                                         $isFrontliner = class_exists(\App\Support\PstRotationHelper::class)
                                             ? \App\Support\PstRotationHelper::isOfficialFrontliner($nipP, $namaP)
                                             : false;
-                                        $status = $p->status_ketersediaan ?? ($p->status ?? 'Bertugas');
+                                        $statusRaw = $p->status_ketersediaan ?? ($p->status ?? '');
+                                        $status = class_exists(\App\Support\PstRotationHelper::class)
+                                            ? \App\Support\PstRotationHelper::normalizePstStatusLabel($statusRaw)
+                                            : ($statusRaw ?: 'Belum Mengisi Absen');
                                         $statusLower = strtolower(trim($status));
-                                        $isDiganti = in_array($statusLower, ['diganti', 'digantikan']);
-                                        $isBerhalangan = in_array($statusLower, ['berhalangan', 'izin', 'cuti', 'sakit']);
-                                        $isHadir = in_array($statusLower, ['hadir', 'selesai']);
+                                        $isDiganti = in_array(strtolower(trim((string)$statusRaw)), ['diganti', 'digantikan'], true);
+                                        $isBerhalangan = in_array($statusLower, ['berhalangan', 'tidak hadir', 'izin', 'cuti', 'sakit'], true);
+                                        $isHadir = ($statusLower === 'hadir');
+                                        $isKeluarDinas = ($statusLower === 'keluar dinas');
+                                        $isKeluarPribadi = ($statusLower === 'keluar pribadi');
+                                        $jamHadirP = !empty($p->absen_masuk_at)
+                                            ? \Carbon\Carbon::parse($p->absen_masuk_at)->setTimezone('Asia/Makassar')->format('H:i')
+                                            : null;
                                         $penggantiNama = $p->pengganti_nama
                                             ?? (is_object($p->pengganti ?? null) ? ($p->pengganti->nama_lengkap ?? ($p->pengganti->nama ?? null)) : (is_string($p->pengganti ?? null) ? $p->pengganti : null));
                                         if ($isDiganti && empty($penggantiNama) && !empty($p->keterangan) && preg_match('/Digantikan(?:\s+oleh)?\s*[:\-]?\s*([^(]+)/i', $p->keterangan, $mPeng)) {
@@ -417,21 +457,37 @@
                                                     </p>
                                                 @endif
                                             </div>
-                                            @if($hasReplacement)
-                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border"
-                                                      style="background-color: #fef3c7; color: #92400e; border-color: #f59e0b;">
-                                                    Pengganti
-                                                </span>
-                                            @elseif($isBerhalangan)
-                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border bg-rose-100 text-rose-700 border-rose-300">
-                                                    {{ ucfirst($status) }}
-                                                </span>
-                                            @else
-                                                <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold shrink-0 border"
-                                                      :style="isS2Active ? 'background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;' : 'background-color: #f1f5f9; color: #475569; border-color: #cbd5e1;'">
-                                                    {{ ucfirst($status) }}
-                                                </span>
-                                            @endif
+                                            <div class="flex flex-col items-end gap-1 shrink-0">
+                                                @if($hasReplacement)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border"
+                                                          style="background-color: #fef3c7; color: #92400e; border-color: #f59e0b;">
+                                                        Pengganti
+                                                    </span>
+                                                @endif
+                                                @if($isHadir)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border"
+                                                          style="background-color: #d1fae5; color: #065f46; border-color: #6ee7b7;">
+                                                        &#10003; Hadir{{ $jamHadirP ? ' (' . $jamHadirP . ')' : '' }}
+                                                    </span>
+                                                @elseif($isBerhalangan)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border bg-rose-100 text-rose-700 border-rose-300">
+                                                        {{ $status }}
+                                                    </span>
+                                                @elseif($isKeluarDinas)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border bg-blue-100 text-blue-800 border-blue-300">
+                                                        Keluar Dinas
+                                                    </span>
+                                                @elseif($isKeluarPribadi)
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border bg-amber-100 text-amber-800 border-amber-300">
+                                                        Keluar Pribadi
+                                                    </span>
+                                                @else
+                                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-bold border"
+                                                          style="background-color: #f8fafc; color: #64748b; border-color: #cbd5e1;">
+                                                        Belum Mengisi Absen
+                                                    </span>
+                                                @endif
+                                            </div>
                                         </div>
                                         @if(!$hasReplacement && $canOpenClaim)
                                             <div class="mt-2 flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-rose-100/80 border border-rose-200">
