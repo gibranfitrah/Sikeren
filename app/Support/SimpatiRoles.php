@@ -127,9 +127,9 @@ class SimpatiRoles
     protected static bool $officialRolesChecked = false;
     protected static bool $sekretarisChecked = false;
 
-    /** Akun tester yang diizinkan memakai Mode Uji Role (hanya aktif jika ENABLE_ROLE_TESTER=true di .env). */
-    public const TESTER_NIPS = [];
-    public const TESTER_USERNAMES = ['admin'];
+    /** Akun tester yang diizinkan memakai Mode Uji Role (Muhammad Rizal Karim - Super Admin & admin lokal). */
+    public const TESTER_NIPS = ['340058386', '199505252018021002'];
+    public const TESTER_USERNAMES = ['rizal.karim', 'admin'];
 
     /** Daftar seluruh role yang bisa disimulasikan lewat Mode Uji Role. */
     public const TEST_ROLES = [
@@ -177,17 +177,35 @@ class SimpatiRoles
 
     /**
      * Cek apakah akun berhak memakai Mode Uji Role.
-     * Nonaktif untuk akun pegawai (termasuk Muhammad Rizal Karim & Super Admin BPS) karena sudah memakai role asli.
-     * Hanya aktif untuk akun Administrator lokal apabila ENABLE_ROLE_TESTER=true di .env.
+     * Aktif langsung untuk akun Super Admin Muhammad Rizal Karim (340058386 / rizal.karim)
+     * agar dapat mensimulasikan seluruh role saat rapat & uji coba, serta untuk akun admin lokal bila ENABLE_ROLE_TESTER=true.
      */
     public static function isTesterAccount(?User $user): bool
     {
-        if ($user === null || !self::isRoleTesterEnabled()) {
+        if ($user === null) {
             return false;
         }
 
+        $nipLama    = trim((string) ($user->niplama ?: session('sso_user.nip', '')));
+        $nipBaru    = trim((string) ($user->nipbaru ?: session('sso_user.nipbaru', '')));
         $username   = strtolower(trim((string) ($user->username ?: session('sso_user.username', ''))));
         $sessionUsr = strtolower(trim((string) session('sso_user.username', '')));
+        $email      = strtolower(trim((string) ($user->email ?: session('sso_user.email', ''))));
+
+        // Akun Muhammad Rizal Karim (Super Admin) selalu diizinkan memakai tombol Mode Uji Role
+        if (
+            in_array($nipLama, self::TESTER_NIPS, true)
+            || in_array($nipBaru, self::TESTER_NIPS, true)
+            || $username === 'rizal.karim'
+            || $sessionUsr === 'rizal.karim'
+            || $email === 'rizal.karim@bps.go.id'
+        ) {
+            return true;
+        }
+
+        if (!self::isRoleTesterEnabled()) {
+            return false;
+        }
 
         if (in_array($username, self::TESTER_USERNAMES, true) || in_array($sessionUsr, self::TESTER_USERNAMES, true)) {
             return true;

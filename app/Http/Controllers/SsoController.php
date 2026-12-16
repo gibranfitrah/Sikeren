@@ -963,6 +963,7 @@ class SsoController extends Controller
 
         // Arahkan langsung ke halaman paling relevan untuk role yang diuji (tidak pernah mentok 403)
         $target = match ($role) {
+            'sekretaris'    => route('time-schedule.index'),
             'admin_sdm'     => route('admin.pakaian.index'),
             'admin_pst'     => route('simpati.jadwal.index', ['grup' => 'pst']),
             'admin_ppid'    => route('simpati.jadwal.index', ['grup' => 'ppid']),
