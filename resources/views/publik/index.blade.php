@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,15 +12,29 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
     @vite(['resources/css/app.css'])
     <link rel="stylesheet" href="{{ asset('build/assets/app-Cp0dssrh.css') }}">
 
     <style>
-        body { font-family: 'Inter', sans-serif; }
+        :root {
+            --bps-navy: #0B1E49;
+            --bps-blue: #1D4ED8;
+            --bps-sky: #0284C7;
+            --surface-bg: #F4F7FC;
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--surface-bg);
+            background-image:
+                radial-gradient(circle at 12% 0%, rgba(37, 99, 235, 0.08) 0%, transparent 40%),
+                radial-gradient(circle at 88% 8%, rgba(14, 165, 233, 0.08) 0%, transparent 38%);
+            color: #0F172A;
+            margin: 0;
+        }
 
-        /* Explicit responsive grids agar layout selalu lebar & proporsional di semua ukuran layar */
         .pub-container {
             width: 100%;
             max-width: 1280px;
@@ -36,7 +50,89 @@
             .pub-container { padding-left: 2rem; padding-right: 2rem; }
         }
 
-        .pub-grid-top,
+        /* Navbar Glass */
+        .pub-navbar {
+            position: sticky;
+            top: 0;
+            z-index: 40;
+            background: rgba(11, 30, 73, 0.92);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 24px -10px rgba(11, 30, 73, 0.35);
+        }
+
+        /* Hero Banner */
+        .pub-hero {
+            position: relative;
+            overflow: hidden;
+            border-radius: 1.75rem;
+            background: linear-gradient(135deg, #09183B 0%, #163A8A 52%, #0E63B8 100%);
+            box-shadow: 0 22px 46px -18px rgba(15, 41, 107, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+        .pub-hero::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background-image:
+                radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+            background-size: 24px 24px;
+            opacity: 0.35;
+            pointer-events: none;
+        }
+        .pub-hero-orb-1 {
+            position: absolute;
+            top: -80px;
+            right: -60px;
+            width: 340px;
+            height: 340px;
+            border-radius: 9999px;
+            background: radial-gradient(circle, rgba(56, 189, 248, 0.35) 0%, transparent 70%);
+            pointer-events: none;
+        }
+        .pub-hero-orb-2 {
+            position: absolute;
+            bottom: -90px;
+            left: -60px;
+            width: 300px;
+            height: 300px;
+            border-radius: 9999px;
+            background: radial-gradient(circle, rgba(99, 102, 241, 0.32) 0%, transparent 70%);
+            pointer-events: none;
+        }
+        .pub-hero-grid {
+            position: relative;
+            z-index: 2;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1.5rem;
+            align-items: center;
+        }
+        @media (min-width: 1024px) {
+            .pub-hero-grid {
+                grid-template-columns: minmax(0, 7.2fr) minmax(0, 4.8fr);
+                gap: 2rem;
+            }
+        }
+        .pub-hero-glass {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 1.35rem;
+        }
+
+        /* Explicit Responsive Grids */
+        .pub-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.875rem;
+        }
+        @media (min-width: 1024px) {
+            .pub-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+        }
+
         .pub-grid-main {
             display: grid;
             grid-template-columns: minmax(0, 1fr);
@@ -44,8 +140,7 @@
             align-items: stretch;
         }
         @media (min-width: 1024px) {
-            .pub-grid-top { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
-            .pub-grid-main { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+            .pub-grid-main { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.5rem; }
         }
 
         .pub-grid-2 {
@@ -57,13 +152,13 @@
             .pub-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
 
-        .pub-kpi-grid {
+        .pub-grid-3 {
             display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.75rem;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1rem;
         }
-        @media (min-width: 640px) {
-            .pub-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        @media (min-width: 768px) {
+            .pub-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         }
 
         .pub-cs-grid {
@@ -77,9 +172,63 @@
         @media (min-width: 1024px) {
             .pub-cs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
+
+        /* Card Polish & Micro-Interactions */
+        .pub-card {
+            background: #FFFFFF;
+            border-radius: 1.5rem;
+            border: 1px solid rgba(226, 232, 240, 0.9);
+            box-shadow: 0 4px 20px -6px rgba(15, 23, 42, 0.06);
+            transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+        }
+        .pub-card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 28px -10px rgba(29, 78, 216, 0.14);
+            border-color: rgba(147, 197, 253, 0.85);
+        }
+
+        .pub-nav-link {
+            color: rgba(219, 234, 254, 0.88);
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 0.45rem 0.85rem;
+            border-radius: 9999px;
+            transition: background 0.18s ease, color 0.18s ease;
+            text-decoration: none;
+        }
+        .pub-nav-link:hover {
+            background: rgba(255, 255, 255, 0.14);
+            color: #FFFFFF;
+        }
+
+        .pub-officer-avatar {
+            width: 2rem;
+            height: 2rem;
+            border-radius: 0.65rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7rem;
+            font-weight: 800;
+            flex-shrink: 0;
+        }
+
+        /* Modal Presensi Tamu */
+        .pub-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .pub-modal-backdrop.open { display: flex; }
     </style>
 </head>
-<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+<body class="antialiased min-h-screen flex flex-col">
 
     @php
         $todayDc = $dressCode['today'] ?? (is_array($dressCode) ? $dressCode : []);
@@ -89,286 +238,508 @@
         $dcDeskripsi = $todayDc['deskripsi'] ?? ($todayDc['catatan'] ?? '');
         $dcAtasanHex = $todayDc['atasan_hex'] ?? '#1e3a8a';
         $dcBawahanHex = $todayDc['bawahan_hex'] ?? '#0f172a';
+
+        $jamNow = $nowWita->format('H:i');
+        $isWeekday = !$nowWita->isWeekend();
+        $s1End = $nowWita->isFriday() ? '11:30' : '12:00';
+        $isS1Active = $isWeekday && $jamNow >= '08:00' && $jamNow < $s1End;
+        $isBreak = $isWeekday && $jamNow >= $s1End && $jamNow < '13:00';
+        $isS2Active = $isWeekday && $jamNow >= '13:00' && $jamNow <= '15:30';
+        $isServiceOpen = $isS1Active || $isS2Active;
+
+        $isShift1Now = ($jamNow >= '08:00' && $jamNow < '20:00');
+
+        $narasiJudul = $papanNarasi['judul'] ?? 'Maklumat Pelayanan BPS Provinsi Sulawesi Tenggara';
+        $narasiIsi   = $papanNarasi['isi'] ?? 'Kami berkomitmen menyelenggarakan pelayanan statistik dan informasi publik secara profesional, transparan, akurat, dan tanpa biaya sesuai standar pelayanan.';
+
+        $getInitials = function ($name) {
+            $clean = trim(preg_replace('/\b(Dr\.|Ir\.|H\.|Hj\.|S\.ST|SST|S\.Si|M\.Si|M\.E|M\.M|S\.E|S\.Pd|S\.Tr\.Stat|A\.Md|MA|SE|SP)\b\.?/i', '', (string) $name));
+            $parts = preg_split('/\s+/', trim($clean));
+            $a = isset($parts[0]) && $parts[0] !== '' ? strtoupper(substr($parts[0], 0, 1)) : 'P';
+            $b = isset($parts[1]) && $parts[1] !== '' ? strtoupper(substr($parts[1], 0, 1)) : '';
+            return $a . $b;
+        };
+
+        $availableRoomsCount = collect($ruanganStatus)->filter(fn($r) => !$r->is_in_use)->count();
+        $totalRoomsCount = count($ruanganStatus);
     @endphp
 
-    {{-- TOP NAVBAR PUBLIK --}}
-    <header class="sticky top-0 z-30 text-white shadow-lg" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #1d4ed8 100%);">
-        <div class="pub-container py-3.5 flex flex-wrap items-center justify-between gap-3">
+    {{-- =================================================================
+         1. FLOATING FROSTED TOP NAVBAR
+    ================================================================== --}}
+    <header class="pub-navbar text-white">
+        <div class="pub-container py-3 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
-                <div class="w-11 h-11 rounded-xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0">
-                    <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=4" alt="Logo K siKeren" class="w-full h-full object-contain drop-shadow-sm" onerror="this.style.display='none'">
-                </div>
-                <div>
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=4" alt="siKeren" class="h-7 w-auto object-contain select-none">
-                        <span class="text-sm sm:text-base font-extrabold tracking-tight text-blue-100 leading-tight">&mdash; Informasi Publik</span>
-                        <span class="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 text-[10px] font-extrabold uppercase">Live</span>
+                <a href="{{ route('publik.index') }}" class="flex items-center gap-2.5 group">
+                    <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0 transition group-hover:bg-white/20">
+                        <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=4" alt="Logo K siKeren" class="w-full h-full object-contain drop-shadow-sm" onerror="this.style.display='none'">
                     </div>
-                    <p class="text-[11px] text-blue-100 font-medium mt-0.5">Badan Pusat Statistik Provinsi Sulawesi Tenggara</p>
-                </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=4" alt="siKeren" class="h-6 w-auto object-contain select-none">
+                            <span class="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 text-[9.5px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse"></span>
+                                Publik
+                            </span>
+                        </div>
+                        <p class="text-[10.5px] text-blue-200/90 font-medium leading-tight mt-0.5">BPS Provinsi Sulawesi Tenggara</p>
+                    </div>
+                </a>
             </div>
 
-            <div class="flex items-center gap-3">
-                <div class="text-right hidden sm:block">
-                    <div class="text-xs font-bold text-white">{{ $todayLabel }}</div>
-                    <div class="text-xs font-mono font-extrabold text-blue-200" id="publicClockWita">{{ $nowWita->format('H:i:s') }} WITA</div>
-                </div>
+            {{-- Quick Section Nav --}}
+            <nav class="hidden lg:flex items-center gap-1 bg-white/10 border border-white/15 px-1.5 py-1 rounded-full">
+                <a href="#pelayanan" class="pub-nav-link">Petugas Layanan</a>
+                <a href="#agenda" class="pub-nav-link">Agenda &amp; Rapat</a>
+                <a href="#ruangan" class="pub-nav-link">Status Ruangan</a>
+                <a href="#informasi" class="pub-nav-link">Info &amp; Lokasi</a>
+            </nav>
+
+            {{-- Action Buttons --}}
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="openTamuModal()"
+                        class="px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/20 text-xs font-bold transition inline-flex items-center gap-1.5 cursor-pointer">
+                    <svg class="w-3.5 h-3.5 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+                    <span class="hidden sm:inline">Presensi Tamu</span>
+                    <span class="sm:hidden">Tamu</span>
+                </button>
                 <a href="{{ route('login') }}"
-                   class="px-4 py-2 rounded-xl bg-white text-blue-900 hover:bg-blue-50 text-xs font-extrabold shadow-sm transition inline-flex items-center gap-1.5 shrink-0">
-                    <span>Masuk Pegawai (SSO)</span>
-                    <span>&rarr;</span>
+                   class="px-4 py-2 rounded-xl bg-white text-blue-950 hover:bg-blue-50 text-xs font-extrabold shadow-sm transition inline-flex items-center gap-1.5 shrink-0">
+                    <svg class="w-3.5 h-3.5 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
+                    <span>Masuk Pegawai</span>
                 </a>
             </div>
         </div>
     </header>
 
-    {{-- KONTEN UTAMA --}}
-    <main class="pub-container py-6 space-y-6 flex-1">
+    {{-- =================================================================
+         MAIN CONTENT
+    ================================================================== --}}
+    <main class="pub-container py-6 sm:py-8 space-y-7 flex-1">
 
-        {{-- 1. BARIS ATAS: BANNER SAMBUTAN & PAKAIAN DINAS HARI INI --}}
-        <div class="pub-grid-top">
-            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-4">
-                <div>
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10.5px] font-extrabold uppercase tracking-wider">
-                        <span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
-                        Layanan Terbuka Tanpa Login
-                    </span>
-                    <h2 class="text-xl sm:text-2xl font-black text-slate-900 mt-2.5 leading-snug">
-                        Selamat Datang di BPS Provinsi Sulawesi Tenggara
-                    </h2>
-                    <p class="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
-                        Pantau informasi layanan harian secara transparan: jadwal petugas Pelayanan Statistik Terpadu (PST), PPID, keamanan kantor (Satpam), agenda kegiatan &amp; rapat, serta ketersediaan ruangan pertemuan hari ini.
-                    </p>
+        {{-- =============================================================
+             2. EDITORIAL HERO BANNER + GLASS DRESS CODE & LIVE CLOCK CARD
+        ============================================================== --}}
+        <section class="pub-hero p-6 sm:p-8 lg:p-9 text-white">
+            <div class="pub-hero-orb-1"></div>
+            <div class="pub-hero-orb-2"></div>
+
+            <div class="pub-hero-grid">
+                {{-- Hero Left: Welcome & Dual-Audience CTA --}}
+                <div class="space-y-4">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold text-blue-100">
+                            <span class="w-1.5 h-1.5 rounded-full bg-sky-300"></span>
+                            Portal Layanan &amp; Informasi Publik
+                        </span>
+                        @if($isServiceOpen)
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-[11px] font-extrabold text-emerald-200">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse"></span>
+                                Layanan PST Buka ({{ $isS1Active ? 'Sesi 1' : 'Sesi 2' }})
+                            </span>
+                        @elseif($isBreak)
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/35 text-[11px] font-extrabold text-amber-200">
+                                <span class="w-1.5 h-1.5 rounded-full bg-amber-300"></span>
+                                Jam Istirahat (Buka kembali 13:00 WITA)
+                            </span>
+                        @else
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold text-slate-200">
+                                Layanan PST Tutup (Sen–Jum 08:00–15:30 WITA)
+                            </span>
+                        @endif
+                    </div>
+
+                    <div class="space-y-2">
+                        <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight text-white">
+                            Selamat Datang di <span class="text-sky-300">SIKEREN</span><br>
+                            BPS Provinsi Sulawesi Tenggara
+                        </h1>
+                        <p class="text-xs sm:text-sm text-blue-100/90 leading-relaxed max-w-2xl">
+                            Akses terbuka bagi <strong>masyarakat, tamu instansi luar, mitra statistik, maupun seluruh pegawai BPS</strong> untuk memantau petugas Pelayanan Statistik Terpadu (PST), PPID, jadwal ruangan pertemuan, serta agenda kantor secara real-time tanpa login.
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                        <a href="{{ route('login') }}"
+                           class="px-5 py-2.5 rounded-xl bg-white text-blue-950 hover:bg-blue-50 text-xs sm:text-sm font-extrabold shadow-md transition inline-flex items-center gap-2">
+                            <svg class="w-4 h-4 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                            <span>Masuk Pegawai (SSO BPS)</span>
+                            <span>&rarr;</span>
+                        </a>
+                        <button type="button" onclick="openTamuModal()"
+                                class="px-5 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/25 text-xs sm:text-sm font-bold transition inline-flex items-center gap-2 cursor-pointer">
+                            <svg class="w-4 h-4 text-sky-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                            <span>Isi Presensi Tamu Luar</span>
+                        </button>
+                    </div>
                 </div>
-                <div class="pub-kpi-grid pt-1">
-                    <div class="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-100">
-                        <span class="text-[10px] font-bold text-blue-600 uppercase">Petugas PST</span>
-                        <p class="text-lg font-black text-blue-950 mt-0.5">{{ $pstSesi1->count() + $pstSesi2->count() }} Org</p>
+
+                {{-- Hero Right: Glass Live Clock & Pakaian Dinas Card --}}
+                <div class="pub-hero-glass p-5 space-y-4">
+                    <div class="flex items-center justify-between gap-3 pb-3.5 border-b border-white/15">
+                        <div>
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-sky-200 block">Waktu Lokal Kantor</span>
+                            <div class="text-2xl sm:text-3xl font-black font-mono tracking-tight text-white leading-none mt-1" id="publicClockWita">
+                                {{ $nowWita->format('H:i:s') }}
+                            </div>
+                            <span class="text-[11px] text-blue-100/90 font-medium block mt-1">{{ $todayLabel }} &bull; WITA</span>
+                        </div>
+                        <div class="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                            <svg class="w-6 h-6 text-sky-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        </div>
                     </div>
-                    <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100">
-                        <span class="text-[10px] font-bold text-indigo-600 uppercase">Petugas PPID</span>
-                        <p class="text-lg font-black text-indigo-950 mt-0.5">{{ ($ppidSesi1 ? 1 : 0) + ($ppidSesi2 ? 1 : 0) }} Org</p>
-                    </div>
-                    <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-100">
-                        <span class="text-[10px] font-bold text-amber-700 uppercase">Satpam Jaga</span>
-                        <p class="text-lg font-black text-amber-950 mt-0.5">{{ $satpamShift1->count() + $satpamShift2->count() }} Org</p>
-                    </div>
-                    <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-100">
-                        <span class="text-[10px] font-bold text-emerald-700 uppercase">Agenda Hari Ini</span>
-                        <p class="text-lg font-black text-emerald-950 mt-0.5">{{ $agendaHariIni->count() }}</p>
+
+                    <div class="space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10.5px] font-extrabold uppercase tracking-wider text-sky-200">Pakaian Dinas Pegawai Hari Ini</span>
+                            <span class="px-2 py-0.5 rounded-md bg-white/15 text-white text-[10px] font-bold">{{ $dcHari }}</span>
+                        </div>
+                        <div class="pub-grid-2" style="gap: 0.625rem;">
+                            <div class="p-3 rounded-xl bg-white/10 border border-white/15">
+                                <div class="flex items-center gap-1.5 mb-1">
+                                    <span class="w-3 h-3 rounded-full border border-white/70 shrink-0 shadow-xs" style="background-color: {{ $dcAtasanHex }};"></span>
+                                    <span class="text-[10px] font-bold text-blue-100 uppercase">Atasan</span>
+                                </div>
+                                <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcAtasan }}</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-white/10 border border-white/15">
+                                <div class="flex items-center gap-1.5 mb-1">
+                                    <span class="w-3 h-3 rounded-full border border-white/70 shrink-0 shadow-xs" style="background-color: {{ $dcBawahanHex }};"></span>
+                                    <span class="text-[10px] font-bold text-blue-100 uppercase">Bawahan</span>
+                                </div>
+                                <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcBawahan }}</span>
+                            </div>
+                        </div>
+                        @if(!empty($dcDeskripsi))
+                            <p class="text-[11px] text-blue-100/85 leading-relaxed">{{ $dcDeskripsi }}</p>
+                        @endif
                     </div>
                 </div>
             </div>
+        </section>
 
-            {{-- Pakaian Dinas Hari Ini --}}
-            <div class="rounded-3xl shadow-sm p-5 sm:p-6 flex flex-col justify-between text-white border border-blue-500/30"
-                 style="background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 60%, #2563eb 100%);">
-                <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/15">
-                    <div>
-                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-blue-200">Info Kedinasan</span>
-                        <h3 class="text-sm font-black text-white">Pakaian Dinas Hari Ini</h3>
-                    </div>
-                    <span class="px-2.5 py-1 rounded-lg bg-white/15 border border-white/25 text-white text-[10.5px] font-extrabold">
-                        {{ $dcHari }}
-                    </span>
+        {{-- =============================================================
+             3. KPI BENTO STRIP (4 RINGKASAN REAL-TIME)
+        ============================================================== --}}
+        <section class="pub-kpi-grid">
+            <a href="#pelayanan" class="pub-card pub-card-hover p-4 flex items-center gap-3.5" style="text-decoration: none;">
+                <div class="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                 </div>
-                <div class="py-3.5 space-y-3">
-                    <div class="pub-grid-2" style="gap: 0.625rem;">
-                        <div class="p-3 rounded-2xl bg-white/10 border border-white/20">
-                            <div class="flex items-center gap-1.5 mb-1">
-                                <span class="w-3 h-3 rounded-full border border-white/60 shrink-0" style="background-color: {{ $dcAtasanHex }};"></span>
-                                <span class="text-[10px] font-bold text-blue-100 uppercase">Atasan</span>
-                            </div>
-                            <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcAtasan }}</span>
-                        </div>
-                        <div class="p-3 rounded-2xl bg-white/10 border border-white/20">
-                            <div class="flex items-center gap-1.5 mb-1">
-                                <span class="w-3 h-3 rounded-full border border-white/60 shrink-0" style="background-color: {{ $dcBawahanHex }};"></span>
-                                <span class="text-[10px] font-bold text-blue-100 uppercase">Bawahan</span>
-                            </div>
-                            <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcBawahan }}</span>
-                        </div>
-                    </div>
-                    @if(!empty($dcDeskripsi))
-                        <p class="text-[11px] text-blue-100 leading-relaxed">{{ $dcDeskripsi }}</p>
-                    @endif
+                <div class="min-w-0">
+                    <span class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Petugas PST</span>
+                    <p class="text-xl font-black text-slate-900 leading-tight mt-0.5">{{ $pstSesi1->count() + $pstSesi2->count() }} <span class="text-xs font-semibold text-slate-500">Petugas</span></p>
+                    <span class="text-[10.5px] text-blue-600 font-semibold">2 Sesi Layanan</span>
                 </div>
-                <div class="pt-2.5 border-t border-white/15 text-[10.5px] text-blue-100/90">
-                    Jam Layanan PST: Senin&ndash;Jumat 08:00&ndash;15:30 WITA
+            </a>
+
+            <a href="#pelayanan" class="pub-card pub-card-hover p-4 flex items-center gap-3.5" style="text-decoration: none;">
+                <div class="w-11 h-11 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 </div>
+                <div class="min-w-0">
+                    <span class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Petugas PPID</span>
+                    <p class="text-xl font-black text-slate-900 leading-tight mt-0.5">{{ ($ppidSesi1 ? 1 : 0) + ($ppidSesi2 ? 1 : 0) }} <span class="text-xs font-semibold text-slate-500">Petugas</span></p>
+                    <span class="text-[10.5px] text-indigo-600 font-semibold">Informasi Publik</span>
+                </div>
+            </a>
+
+            <a href="#agenda" class="pub-card pub-card-hover p-4 flex items-center gap-3.5" style="text-decoration: none;">
+                <div class="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <span class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Agenda Hari Ini</span>
+                    <p class="text-xl font-black text-slate-900 leading-tight mt-0.5">{{ $agendaHariIni->count() }} <span class="text-xs font-semibold text-slate-500">Agenda</span></p>
+                    <span class="text-[10.5px] text-emerald-600 font-semibold">{{ $agendaMendatang->count() }} Mendatang</span>
+                </div>
+            </a>
+
+            <a href="#ruangan" class="pub-card pub-card-hover p-4 flex items-center gap-3.5" style="text-decoration: none;">
+                <div class="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <span class="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Ruang Pertemuan</span>
+                    <p class="text-xl font-black text-slate-900 leading-tight mt-0.5">{{ $availableRoomsCount }}/{{ $totalRoomsCount }} <span class="text-xs font-semibold text-slate-500">Tersedia</span></p>
+                    <span class="text-[10.5px] text-amber-700 font-semibold">Satpam: {{ $satpamShift1->count() + $satpamShift2->count() }} Org</span>
+                </div>
+            </a>
+        </section>
+
+        {{-- =============================================================
+             4. MAKLUMAT PELAYANAN / PAPAN NARASI RESMI
+        ============================================================== --}}
+        <section class="rounded-2xl p-4 sm:p-5 border border-blue-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-3.5 shadow-2xs"
+                 style="background: linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 55%, #F0F9FF 100%);">
+            <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
             </div>
-        </div>
+            <div class="min-w-0 flex-1">
+                <h2 class="text-xs font-extrabold uppercase tracking-wider text-blue-800">{{ $narasiJudul }}</h2>
+                <p class="text-xs sm:text-[13px] text-slate-700 mt-0.5 leading-relaxed">{{ $narasiIsi }}</p>
+            </div>
+        </section>
 
-        {{-- 2. PETUGAS PELAYANAN PUBLIK HARI INI (PST, PPID, SATPAM, CS) --}}
-        <div class="pub-grid-main">
-            {{-- Kiri: Petugas Layanan PST & PPID --}}
-            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
-                <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                    <div>
-                        <h3 class="text-base font-black text-slate-900">Petugas Pelayanan Publik (PST &amp; PPID)</h3>
-                        <p class="text-xs text-slate-500">Daftar petugas yang melayani pengunjung hari ini ({{ $todayLabel }})</p>
-                    </div>
-                </div>
-
-                <div class="pub-grid-2">
-                    {{-- Sesi 1 --}}
-                    <div class="rounded-2xl border border-blue-200/80 bg-blue-50/30 p-4 space-y-3 flex flex-col justify-between">
-                        <div class="space-y-3">
-                            <div class="flex items-center justify-between border-b border-blue-100 pb-2">
-                                <span class="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-[10.5px] font-extrabold uppercase">Sesi 1 (Pagi)</span>
-                                <span class="text-[11px] font-mono font-bold text-blue-800">{{ $nowWita->isFriday() ? '08:00–11:30' : '08:00–12:00' }} WITA</span>
+        {{-- =============================================================
+             5. PETUGAS PELAYANAN PUBLIK HARI INI (PST, PPID, SATPAM, CS)
+        ============================================================== --}}
+        <section id="pelayanan" class="pub-grid-main scroll-mt-24">
+            {{-- Kiri (7/12): Petugas PST & PPID --}}
+            <div class="pub-card p-5 sm:p-6 space-y-5 flex flex-col justify-between">
+                <div class="space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
                             </div>
-                            <div class="space-y-2">
-                                @forelse($pstSesi1 as $p)
-                                    <div class="p-2.5 rounded-xl bg-white border {{ $p->is_frontliner ? 'border-purple-200 bg-purple-50/40' : 'border-slate-200' }} flex items-center justify-between gap-2">
-                                        <div class="min-w-0">
-                                            <p class="text-xs font-extrabold text-slate-900 truncate">{{ $p->display_nama }}</p>
-                                            <p class="text-[10px] text-slate-500">{{ $p->is_frontliner ? 'Frontliner PST' : 'Petugas Layanan PST' }}</p>
-                                        </div>
-                                        @if($p->is_frontliner)
-                                            <span class="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-extrabold uppercase shrink-0">Frontliner</span>
+                            <div>
+                                <h3 class="text-base font-extrabold text-slate-900 leading-tight">Petugas Pelayanan Publik (PST &amp; PPID)</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Siap melayani konsultasi data statistik &amp; informasi publik hari ini</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="pub-grid-2">
+                        {{-- Sesi 1 --}}
+                        <div class="rounded-2xl border p-4 space-y-3 flex flex-col justify-between transition {{ $isS1Active ? 'border-emerald-300 bg-emerald-50/30 ring-2 ring-emerald-200/50' : 'border-slate-200 bg-slate-50/50' }}">
+                            <div class="space-y-3">
+                                <div class="flex items-center justify-between gap-2 pb-2.5 border-b {{ $isS1Active ? 'border-emerald-200/70' : 'border-slate-200/70' }}">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="px-2.5 py-0.5 rounded-lg text-[10.5px] font-extrabold uppercase {{ $isS1Active ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white' }}">Sesi 1 (Pagi)</span>
+                                        @if($isS1Active)
+                                            <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold inline-flex items-center gap-1">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>Aktif
+                                            </span>
                                         @endif
                                     </div>
-                                @empty
-                                    <p class="text-xs text-slate-400 italic text-center py-3">Belum ada jadwal Sesi 1</p>
-                                @endforelse
-                            </div>
-                        </div>
-                        <div class="pt-2.5 border-t border-indigo-100">
-                            <span class="text-[10px] font-extrabold text-indigo-700 uppercase block mb-1">Petugas PPID (Sesi 1)</span>
-                            <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs font-bold text-indigo-950">
-                                {{ $ppidSesi1 ? (!empty($ppidSesi1->pengganti_nama) ? $ppidSesi1->pengganti_nama : $ppidSesi1->nama) : 'Tidak ada jadwal' }}
-                            </div>
-                        </div>
-                    </div>
+                                    <span class="text-[11px] font-mono font-bold text-slate-600">{{ $nowWita->isFriday() ? '08:00–11:30' : '08:00–12:00' }}</span>
+                                </div>
 
-                    {{-- Sesi 2 --}}
-                    <div class="rounded-2xl border border-indigo-200/80 bg-indigo-50/25 p-4 space-y-3 flex flex-col justify-between">
-                        <div class="space-y-3">
-                            <div class="flex items-center justify-between border-b border-indigo-100 pb-2">
-                                <span class="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-extrabold uppercase">Sesi 2 (Siang)</span>
-                                <span class="text-[11px] font-mono font-bold text-indigo-800">13:00–15:30 WITA</span>
-                            </div>
-                            <div class="space-y-2">
-                                @forelse($pstSesi2 as $p)
-                                    <div class="p-2.5 rounded-xl bg-white border {{ $p->is_frontliner ? 'border-purple-200 bg-purple-50/40' : 'border-slate-200' }} flex items-center justify-between gap-2">
-                                        <div class="min-w-0">
-                                            <p class="text-xs font-extrabold text-slate-900 truncate">{{ $p->display_nama }}</p>
-                                            <p class="text-[10px] text-slate-500">{{ $p->is_frontliner ? 'Frontliner PST' : 'Petugas Layanan PST' }}</p>
+                                <div class="space-y-2">
+                                    @forelse($pstSesi1 as $p)
+                                        <div class="p-2.5 rounded-xl bg-white border {{ $p->is_frontliner ? 'border-purple-200 shadow-2xs' : 'border-slate-200/80' }} flex items-center gap-2.5">
+                                            <div class="pub-officer-avatar {{ $p->is_frontliner ? 'bg-purple-100 text-purple-700 border border-purple-200' : 'bg-blue-50 text-blue-700 border border-blue-100' }}">
+                                                {{ $getInitials($p->display_nama) }}
+                                            </div>
+                                            <div class="min-w-0 flex-1">
+                                                <p class="text-xs font-bold text-slate-900 truncate">{{ $p->display_nama }}</p>
+                                                <p class="text-[10px] {{ $p->is_frontliner ? 'text-purple-700 font-semibold' : 'text-slate-500' }}">
+                                                    {{ $p->is_frontliner ? 'Frontliner PST (IPDS)' : 'Petugas Layanan PST' }}
+                                                </p>
+                                            </div>
+                                            @if($p->is_frontliner)
+                                                <span class="px-1.5 py-0.5 rounded-md bg-purple-600 text-white text-[9px] font-extrabold uppercase shrink-0">Frontliner</span>
+                                            @endif
                                         </div>
-                                        @if($p->is_frontliner)
-                                            <span class="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[9px] font-extrabold uppercase shrink-0">Frontliner</span>
+                                    @empty
+                                        <p class="text-xs text-slate-400 italic text-center py-4">Tidak ada jadwal PST Sesi 1</p>
+                                    @endforelse
+                                </div>
+                            </div>
+
+                            <div class="pt-3 border-t border-indigo-200/60">
+                                <span class="text-[10px] font-extrabold text-indigo-700 uppercase tracking-wider block mb-1.5">Petugas PPID (Sesi 1)</span>
+                                <div class="p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200 flex items-center gap-2.5">
+                                    @php $ppid1Nama = $ppidSesi1 ? (!empty($ppidSesi1->pengganti_nama) ? $ppidSesi1->pengganti_nama : $ppidSesi1->nama) : null; @endphp
+                                    <div class="pub-officer-avatar bg-indigo-600 text-white">
+                                        {{ $ppid1Nama ? $getInitials($ppid1Nama) : '-' }}
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-bold text-indigo-950 truncate">{{ $ppid1Nama ?: 'Tidak ada jadwal' }}</p>
+                                        <p class="text-[10px] text-indigo-700/80">Layanan Informasi Publik</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Sesi 2 --}}
+                        <div class="rounded-2xl border p-4 space-y-3 flex flex-col justify-between transition {{ $isS2Active ? 'border-emerald-300 bg-emerald-50/30 ring-2 ring-emerald-200/50' : 'border-slate-200 bg-slate-50/50' }}">
+                            <div class="space-y-3">
+                                <div class="flex items-center justify-between gap-2 pb-2.5 border-b {{ $isS2Active ? 'border-emerald-200/70' : 'border-slate-200/70' }}">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="px-2.5 py-0.5 rounded-lg text-[10.5px] font-extrabold uppercase {{ $isS2Active ? 'bg-emerald-600 text-white' : 'bg-indigo-600 text-white' }}">Sesi 2 (Siang)</span>
+                                        @if($isS2Active)
+                                            <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-extrabold inline-flex items-center gap-1">
+                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>Aktif
+                                            </span>
                                         @endif
                                     </div>
-                                @empty
-                                    <p class="text-xs text-slate-400 italic text-center py-3">Belum ada jadwal Sesi 2</p>
-                                @endforelse
+                                    <span class="text-[11px] font-mono font-bold text-slate-600">13:00–15:30</span>
+                                </div>
+
+                                <div class="space-y-2">
+                                    @forelse($pstSesi2 as $p)
+                                        <div class="p-2.5 rounded-xl bg-white border {{ $p->is_frontliner ? 'border-purple-200 shadow-2xs' : 'border-slate-200/80' }} flex items-center gap-2.5">
+                                            <div class="pub-officer-avatar {{ $p->is_frontliner ? 'bg-purple-100 text-purple-700 border border-purple-200' : 'bg-indigo-50 text-indigo-700 border border-indigo-100' }}">
+                                                {{ $getInitials($p->display_nama) }}
+                                            </div>
+                                            <div class="min-w-0 flex-1">
+                                                <p class="text-xs font-bold text-slate-900 truncate">{{ $p->display_nama }}</p>
+                                                <p class="text-[10px] {{ $p->is_frontliner ? 'text-purple-700 font-semibold' : 'text-slate-500' }}">
+                                                    {{ $p->is_frontliner ? 'Frontliner PST (IPDS)' : 'Petugas Layanan PST' }}
+                                                </p>
+                                            </div>
+                                            @if($p->is_frontliner)
+                                                <span class="px-1.5 py-0.5 rounded-md bg-purple-600 text-white text-[9px] font-extrabold uppercase shrink-0">Frontliner</span>
+                                            @endif
+                                        </div>
+                                    @empty
+                                        <p class="text-xs text-slate-400 italic text-center py-4">Tidak ada jadwal PST Sesi 2</p>
+                                    @endforelse
+                                </div>
                             </div>
-                        </div>
-                        <div class="pt-2.5 border-t border-indigo-100">
-                            <span class="text-[10px] font-extrabold text-indigo-700 uppercase block mb-1">Petugas PPID (Sesi 2)</span>
-                            <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs font-bold text-indigo-950">
-                                {{ $ppidSesi2 ? (!empty($ppidSesi2->pengganti_nama) ? $ppidSesi2->pengganti_nama : $ppidSesi2->nama) : 'Tidak ada jadwal' }}
+
+                            <div class="pt-3 border-t border-indigo-200/60">
+                                <span class="text-[10px] font-extrabold text-indigo-700 uppercase tracking-wider block mb-1.5">Petugas PPID (Sesi 2)</span>
+                                <div class="p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200 flex items-center gap-2.5">
+                                    @php $ppid2Nama = $ppidSesi2 ? (!empty($ppidSesi2->pengganti_nama) ? $ppidSesi2->pengganti_nama : $ppidSesi2->nama) : null; @endphp
+                                    <div class="pub-officer-avatar bg-indigo-600 text-white">
+                                        {{ $ppid2Nama ? $getInitials($ppid2Nama) : '-' }}
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-bold text-indigo-950 truncate">{{ $ppid2Nama ?: 'Tidak ada jadwal' }}</p>
+                                        <p class="text-[10px] text-indigo-700/80">Layanan Informasi Publik</p>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
 
-            {{-- Kanan: Satpam (3 Petugas/Shift, cutoff 08:00) & CS --}}
+            {{-- Kanan (5/12): Satpam & Cleaning Service --}}
             <div class="space-y-5 flex flex-col">
-                <div class="bg-white rounded-3xl border border-amber-200/80 shadow-xs p-5 space-y-3">
-                    <div class="border-b border-amber-100 pb-2.5">
-                        <h3 class="text-sm font-black text-slate-900">Petugas Keamanan / Satpam (3 Petugas / Shift)</h3>
-                        <p class="text-[11px] text-slate-500">Pergantian hari tugas pukul 08:00 WITA &bull; Periode {{ $satpamOpLabel }}</p>
+                {{-- Satpam --}}
+                <div class="pub-card p-5 space-y-3.5">
+                    <div class="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+                        <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-extrabold text-slate-900">Keamanan Kantor (Satpam)</h3>
+                            <p class="text-[11px] text-slate-500">3 Petugas/Shift &bull; Pergantian hari 08:00 WITA ({{ $satpamOpLabel }})</p>
+                        </div>
                     </div>
                     <div class="pub-grid-2" style="gap: 0.75rem;">
-                        <div class="p-3 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-1.5">
-                            <div class="flex items-center justify-between text-[10px] font-extrabold text-amber-900 pb-1 border-b border-amber-200/60">
-                                <span>SHIFT 1</span>
+                        <div class="p-3.5 rounded-2xl border space-y-2 {{ $isShift1Now ? 'bg-amber-50/70 border-amber-300 ring-1 ring-amber-200' : 'bg-slate-50 border-slate-200' }}">
+                            <div class="flex items-center justify-between text-[10px] font-extrabold pb-1.5 border-b {{ $isShift1Now ? 'text-amber-900 border-amber-200/80' : 'text-slate-600 border-slate-200' }}">
+                                <span>SHIFT 1 {{ $isShift1Now ? '• AKTIF' : '' }}</span>
                                 <span class="font-mono">08:00–20:00</span>
                             </div>
-                            @forelse($satpamShift1 as $s1)
-                                <p class="text-xs font-bold text-slate-800">&bull; {{ $s1->nama }}</p>
-                            @empty
-                                <p class="text-[11px] text-slate-400 italic">-</p>
-                            @endforelse
+                            <div class="space-y-1.5">
+                                @forelse($satpamShift1 as $s1)
+                                    <div class="flex items-center gap-2 text-xs font-bold text-slate-800">
+                                        <span class="w-1.5 h-1.5 rounded-full {{ $isShift1Now ? 'bg-amber-500' : 'bg-slate-400' }} shrink-0"></span>
+                                        <span class="truncate">{{ $s1->nama }}</span>
+                                    </div>
+                                @empty
+                                    <p class="text-[11px] text-slate-400 italic">-</p>
+                                @endforelse
+                            </div>
                         </div>
-                        <div class="p-3 rounded-2xl bg-slate-100/80 border border-slate-200 space-y-1.5">
-                            <div class="flex items-center justify-between text-[10px] font-extrabold text-slate-800 pb-1 border-b border-slate-200">
-                                <span>SHIFT 2</span>
+
+                        <div class="p-3.5 rounded-2xl border space-y-2 {{ !$isShift1Now ? 'bg-slate-800 text-white border-slate-700' : 'bg-slate-50 border-slate-200' }}">
+                            <div class="flex items-center justify-between text-[10px] font-extrabold pb-1.5 border-b {{ !$isShift1Now ? 'text-sky-300 border-slate-700' : 'text-slate-600 border-slate-200' }}">
+                                <span>SHIFT 2 {{ !$isShift1Now ? '• AKTIF' : '' }}</span>
                                 <span class="font-mono">20:00–08:00</span>
                             </div>
-                            @forelse($satpamShift2 as $s2)
-                                <p class="text-xs font-bold text-slate-800">&bull; {{ $s2->nama }}</p>
-                            @empty
-                                <p class="text-[11px] text-slate-400 italic">-</p>
-                            @endforelse
+                            <div class="space-y-1.5">
+                                @forelse($satpamShift2 as $s2)
+                                    <div class="flex items-center gap-2 text-xs font-bold {{ !$isShift1Now ? 'text-white' : 'text-slate-800' }}">
+                                        <span class="w-1.5 h-1.5 rounded-full {{ !$isShift1Now ? 'bg-sky-400' : 'bg-slate-400' }} shrink-0"></span>
+                                        <span class="truncate">{{ $s2->nama }}</span>
+                                    </div>
+                                @empty
+                                    <p class="text-[11px] text-slate-400 italic">-</p>
+                                @endforelse
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="bg-white rounded-3xl border border-emerald-200/80 shadow-xs p-5 space-y-3 flex-1">
-                    <div class="border-b border-emerald-100 pb-2">
-                        <h3 class="text-sm font-black text-slate-900">Petugas Cleaning Service (Standby Area)</h3>
+                {{-- Cleaning Service --}}
+                <div class="pub-card p-5 space-y-3.5 flex-1">
+                    <div class="flex items-center gap-2.5 pb-2.5 border-b border-slate-100">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-extrabold text-slate-900">Kebersihan (Cleaning Service)</h3>
+                            <p class="text-[11px] text-slate-500">Penempatan standby tetap per area lantai &amp; halaman</p>
+                        </div>
                     </div>
                     <div class="pub-cs-grid">
                         @foreach($csRoster as $cs)
-                            <div class="p-2.5 rounded-xl bg-emerald-50/40 border border-emerald-100">
-                                <span class="text-[9.5px] font-extrabold uppercase text-emerald-700 block">{{ $cs->area }}</span>
-                                <span class="text-xs font-bold text-slate-800">{{ $cs->officer->nama ?? '-' }}</span>
+                            <div class="p-2.5 rounded-xl bg-emerald-50/45 border border-emerald-200/70 hover:bg-emerald-50 transition">
+                                <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-emerald-700 block">{{ $cs->area }}</span>
+                                <span class="text-xs font-bold text-slate-800 block mt-0.5 truncate">{{ $cs->officer->nama ?? '-' }}</span>
                             </div>
                         @endforeach
                     </div>
                 </div>
             </div>
-        </div>
+        </section>
 
-        {{-- 3. AGENDA KEGIATAN & STATUS RUANGAN HARI INI --}}
-        <div class="pub-grid-main">
-            {{-- Agenda Hari Ini & Mendatang --}}
-            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <div>
-                        <h3 class="text-base font-black text-slate-900">Agenda &amp; Kegiatan BPS Sultra</h3>
-                        <p class="text-xs text-slate-500">Jadwal kegiatan dan rapat hari ini serta 7 hari mendatang</p>
+        {{-- =============================================================
+             6. AGENDA KANTOR & STATUS RUANGAN PERTEMUAN
+        ============================================================== --}}
+        <section class="pub-grid-main">
+            {{-- Agenda & Rapat --}}
+            <div id="agenda" class="pub-card p-5 sm:p-6 space-y-4 scroll-mt-24">
+                <div class="flex items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-extrabold text-slate-900 leading-tight">Agenda &amp; Kegiatan Kantor</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">Jadwal kegiatan dan rapat hari ini serta 7 hari ke depan</p>
+                        </div>
                     </div>
                 </div>
 
                 <div class="space-y-2.5">
                     @forelse($agendaHariIni as $ag)
                         @php $isR = strtolower((string)($ag->jenis ?? '')) === 'rapat'; @endphp
-                        <div class="p-3.5 rounded-2xl border {{ $isR ? 'border-indigo-200 bg-indigo-50/40' : 'border-blue-200 bg-blue-50/30' }} flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div class="min-w-0">
-                                <div class="flex items-center gap-1.5 mb-0.5">
-                                    <span class="px-2 py-0.5 rounded text-[9.5px] font-extrabold uppercase {{ $isR ? 'bg-indigo-600 text-white' : 'bg-blue-600 text-white' }}">{{ $ag->jenis ?: 'Kegiatan' }}</span>
-                                    <span class="text-[10.5px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">Hari Ini</span>
+                        <div class="p-3.5 rounded-2xl border {{ $isR ? 'border-indigo-200/80 bg-indigo-50/35' : 'border-blue-200/80 bg-blue-50/30' }} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="min-w-0 space-y-1">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="px-2 py-0.5 rounded-md text-[9.5px] font-extrabold uppercase {{ $isR ? 'bg-indigo-600 text-white' : 'bg-blue-600 text-white' }}">{{ $ag->jenis ?: 'Kegiatan' }}</span>
+                                    <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">Hari Ini</span>
                                 </div>
-                                <p class="text-xs sm:text-sm font-bold text-slate-900">{{ $ag->text }}</p>
-                                <p class="text-[11px] text-slate-500 mt-0.5">&#128205; {{ $ag->tempat ?: 'Kantor BPS Prov. Sultra' }}{{ !empty($ag->tim) ? ' • ' . $ag->tim : '' }}</p>
+                                <p class="text-xs sm:text-sm font-extrabold text-slate-900 leading-snug">{{ $ag->text }}</p>
+                                <p class="text-[11px] text-slate-500 flex items-center gap-1.5">
+                                    <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                                    <span class="truncate">{{ $ag->tempat ?: 'Kantor BPS Prov. Sultra' }}{{ !empty($ag->tim) ? ' • ' . $ag->tim : '' }}</span>
+                                </p>
                             </div>
-                            <span class="text-xs font-mono font-bold text-slate-700 shrink-0 bg-white px-2.5 py-1 rounded-xl border border-slate-200">
+                            <span class="text-xs font-mono font-extrabold text-slate-700 shrink-0 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs self-start sm:self-center">
                                 {{ $ag->start_jam ? substr($ag->start_jam, 0, 5) : '08:00' }} WITA
                             </span>
                         </div>
                     @empty
-                        <div class="p-6 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-400">
-                            Belum ada jadwal kegiatan atau rapat tercatat untuk hari ini.
+                        <div class="p-7 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 space-y-1.5">
+                            <div class="w-10 h-10 rounded-xl bg-white border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            </div>
+                            <p class="text-xs font-bold text-slate-600">Tidak ada agenda rapat atau kegiatan hari ini</p>
+                            <p class="text-[11px] text-slate-400">Layanan PST &amp; PPID tetap berjalan sesuai jadwal operasional.</p>
                         </div>
                     @endforelse
                 </div>
 
                 @if($agendaMendatang->isNotEmpty())
-                    <div class="pt-3 border-t border-slate-100 space-y-2">
-                        <h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wider">Agenda Mendatang (7 Hari ke Depan)</h4>
+                    <div class="pt-3.5 border-t border-slate-100 space-y-2.5">
+                        <h4 class="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">Agenda Mendatang (7 Hari ke Depan)</h4>
                         <div class="divide-y divide-slate-100">
                             @foreach($agendaMendatang as $up)
-                                <div class="py-2 flex items-center justify-between gap-3 text-xs">
+                                <div class="py-2.5 flex items-center justify-between gap-3 text-xs">
                                     <div class="min-w-0">
                                         <span class="font-bold text-slate-800 block truncate">{{ $up->text }}</span>
-                                        <span class="text-[10.5px] text-slate-500">{{ $up->tempat ?: 'Kantor BPS Prov. Sultra' }}</span>
+                                        <span class="text-[10.5px] text-slate-500 truncate block">{{ $up->tempat ?: 'Kantor BPS Prov. Sultra' }}</span>
                                     </div>
-                                    <span class="text-[11px] font-mono font-semibold text-blue-700 shrink-0">
+                                    <span class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-100 text-[11px] font-mono font-bold shrink-0">
                                         {{ \Carbon\Carbon::parse($up->start_date)->locale('id')->translatedFormat('d M') }}
                                     </span>
                                 </div>
@@ -378,31 +749,37 @@
                 @endif
             </div>
 
-            {{-- Status Ruangan Rapat Hari Ini --}}
-            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
-                <div class="border-b border-slate-100 pb-3">
-                    <h3 class="text-base font-black text-slate-900">Status Ruangan Pertemuan</h3>
-                    <p class="text-xs text-slate-500">Pemantauan jadwal pemakaian ruangan hari ini</p>
+            {{-- Status Ruangan Pertemuan --}}
+            <div id="ruangan" class="pub-card p-5 sm:p-6 space-y-4 scroll-mt-24">
+                <div class="flex items-center gap-3 pb-3.5 border-b border-slate-100">
+                    <div class="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-extrabold text-slate-900 leading-tight">Status Ruangan Pertemuan</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Ketersediaan &amp; jadwal pemakaian ruang rapat hari ini</p>
+                    </div>
                 </div>
 
                 <div class="space-y-3">
                     @foreach($ruanganStatus as $rs)
-                        <div class="p-3.5 rounded-2xl border {{ $rs->is_in_use ? 'border-rose-200 bg-rose-50/40' : ($rs->bookings->isNotEmpty() ? 'border-amber-200 bg-amber-50/30' : 'border-emerald-200 bg-emerald-50/30') }}">
+                        <div class="p-4 rounded-2xl border transition {{ $rs->is_in_use ? 'border-rose-200 bg-rose-50/45' : ($rs->bookings->isNotEmpty() ? 'border-amber-200 bg-amber-50/35' : 'border-emerald-200 bg-emerald-50/35') }}">
                             <div class="flex items-center justify-between gap-2">
                                 <div>
-                                    <p class="text-xs font-black text-slate-900">{{ $rs->name }}</p>
-                                    <p class="text-[10.5px] text-slate-500">Kapasitas maks {{ $rs->capacity }} orang</p>
+                                    <p class="text-xs sm:text-sm font-extrabold text-slate-900">{{ $rs->name }}</p>
+                                    <p class="text-[11px] text-slate-500">Kapasitas maks {{ $rs->capacity }} orang</p>
                                 </div>
-                                <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold {{ $rs->is_in_use ? 'bg-rose-100 text-rose-800' : ($rs->bookings->isNotEmpty() ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800') }}">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold {{ $rs->is_in_use ? 'bg-rose-100 text-rose-800 border border-rose-200' : ($rs->bookings->isNotEmpty() ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200') }}">
+                                    <span class="w-1.5 h-1.5 rounded-full {{ $rs->is_in_use ? 'bg-rose-500 animate-pulse' : ($rs->bookings->isNotEmpty() ? 'bg-amber-500' : 'bg-emerald-500') }}"></span>
                                     {{ $rs->is_in_use ? 'Sedang Digunakan' : ($rs->bookings->isNotEmpty() ? $rs->bookings->count() . ' Jadwal' : 'Tersedia') }}
                                 </span>
                             </div>
                             @if($rs->bookings->isNotEmpty())
-                                <div class="mt-2 pt-2 border-t border-slate-200/60 space-y-1">
+                                <div class="mt-2.5 pt-2.5 border-t border-slate-200/70 space-y-1.5">
                                     @foreach($rs->bookings as $bk)
-                                        <div class="flex items-center justify-between text-[11px] gap-2">
-                                            <span class="font-semibold text-slate-700 truncate">{{ $bk->nama_acara }}</span>
-                                            <span class="font-mono text-slate-500 shrink-0">{{ substr($bk->start_time, 0, 5) }}–{{ substr($bk->end_time, 0, 5) }}</span>
+                                        <div class="flex items-center justify-between text-[11px] gap-2 bg-white/80 px-2.5 py-1.5 rounded-lg border border-slate-200/60">
+                                            <span class="font-semibold text-slate-800 truncate">{{ $bk->nama_acara }}</span>
+                                            <span class="font-mono text-slate-500 shrink-0 font-bold">{{ substr($bk->start_time, 0, 5) }}–{{ substr($bk->end_time, 0, 5) }}</span>
                                         </div>
                                     @endforeach
                                 </div>
@@ -411,29 +788,118 @@
                     @endforeach
 
                     @if($customBookings->isNotEmpty())
-                        <div class="p-3.5 rounded-2xl border border-amber-200 bg-amber-50/40 space-y-1.5">
-                            <p class="text-xs font-black text-amber-900">Ruangan Lainnya Hari Ini</p>
+                        <div class="p-4 rounded-2xl border border-amber-200 bg-amber-50/45 space-y-2">
+                            <p class="text-xs font-extrabold text-amber-900">Ruangan Lainnya Hari Ini</p>
                             @foreach($customBookings as $cb)
-                                <div class="flex items-center justify-between text-[11px] gap-2">
+                                <div class="flex items-center justify-between text-[11px] gap-2 bg-white/85 px-2.5 py-1.5 rounded-lg border border-amber-200/70">
                                     <span class="font-semibold text-slate-800 truncate"><strong>{{ $cb->nama_ruangan }}</strong> &mdash; {{ $cb->nama_acara }}</span>
-                                    <span class="font-mono text-amber-800 shrink-0">{{ substr($cb->start_time, 0, 5) }}–{{ substr($cb->end_time, 0, 5) }}</span>
+                                    <span class="font-mono text-amber-800 shrink-0 font-bold">{{ substr($cb->start_time, 0, 5) }}–{{ substr($cb->end_time, 0, 5) }}</span>
                                 </div>
                             @endforeach
                         </div>
                     @endif
                 </div>
             </div>
-        </div>
+        </section>
+
+        {{-- =============================================================
+             7. INFORMASI KUNJUNGAN, JAM LAYANAN & AKSES CEPAT (UNTUK PUBLIK & PEGAWAI)
+        ============================================================== --}}
+        <section id="informasi" class="pub-card p-5 sm:p-6 scroll-mt-24">
+            <div class="pub-grid-3">
+                <div class="flex items-start gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 border border-blue-100 flex items-center justify-center shrink-0">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    </div>
+                    <div>
+                        <h4 class="text-xs font-extrabold text-slate-900 uppercase tracking-wider">Alamat Kantor</h4>
+                        <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+                            Jl. Boulevard No. 1, Kel. Mokoau, Kec. Kambu, Kota Kendari, Sulawesi Tenggara 93231
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-start gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    </div>
+                    <div>
+                        <h4 class="text-xs font-extrabold text-slate-900 uppercase tracking-wider">Jam Layanan PST &amp; PPID</h4>
+                        <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+                            Senin–Kamis: <strong>08:00–15:30 WITA</strong> (Istirahat 12:00–13:00)<br>
+                            Jumat: <strong>08:00–15:30 WITA</strong> (Istirahat 11:30–13:00)
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-start gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-100 flex items-center justify-center shrink-0">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/></svg>
+                    </div>
+                    <div>
+                        <h4 class="text-xs font-extrabold text-slate-900 uppercase tracking-wider">Portal &amp; Layanan Digital</h4>
+                        <div class="mt-1.5 flex flex-wrap gap-2">
+                            <a href="https://sultra.bps.go.id" target="_blank" rel="noopener"
+                               class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 text-[11px] font-bold transition">
+                                sultra.bps.go.id &nearr;
+                            </a>
+                            <a href="{{ route('login') }}"
+                               class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-bold transition">
+                                Portal Pegawai SSO &rarr;
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
 
     </main>
 
-    {{-- FOOTER --}}
-    <footer class="border-t border-slate-200 bg-white py-4 mt-8">
+    {{-- =================================================================
+         FOOTER
+    ================================================================== --}}
+    <footer class="border-t border-slate-200/80 bg-white/90 py-4 mt-4">
         <div class="pub-container flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-            <span>&copy; {{ date('Y') }} <strong>SIKEREN</strong> &mdash; Badan Pusat Statistik Provinsi Sulawesi Tenggara</span>
-            <span>Halaman Informasi Publik &bull; Diperbarui otomatis setiap 5 menit</span>
+            <span>&copy; {{ date('Y') }} <strong class="text-slate-800">SIKEREN</strong> &mdash; Badan Pusat Statistik Provinsi Sulawesi Tenggara</span>
+            <span>Portal Informasi Publik &bull; Diperbarui otomatis setiap 5 menit</span>
         </div>
     </footer>
+
+    {{-- =================================================================
+         MODAL PRESENSI TAMU RAPAT (UNTUK TAMU DARI LUAR KANTOR / INSTANSI)
+    ================================================================== --}}
+    <div id="tamuModalBackdrop" class="pub-modal-backdrop" onclick="if(event.target===this) closeTamuModal()">
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900">Presensi Tamu Undangan Luar</h3>
+                        <p class="text-[11px] text-slate-500">Khusus tamu / perwakilan instansi luar BPS</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeTamuModal()" class="text-slate-400 hover:text-slate-700 p-1 text-lg font-bold cursor-pointer">&times;</button>
+            </div>
+
+            <p class="text-xs text-slate-600 leading-relaxed">
+                Masukkan <strong>ID Rapat</strong> yang tertera pada undangan atau pindai langsung <strong>QR Code Ruangan Rapat</strong> di lokasi kegiatan untuk mengisi daftar hadir tanpa login.
+            </p>
+
+            <form onsubmit="submitTamuRapat(event)" class="space-y-3">
+                <div>
+                    <label for="inputIdRapatTamu" class="block text-xs font-bold text-slate-700 mb-1">ID Rapat</label>
+                    <input type="text" id="inputIdRapatTamu" required placeholder="Contoh: 165"
+                           class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none">
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-1">
+                    <button type="button" onclick="closeTamuModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-xs cursor-pointer">Buka Form Hadir &rarr;</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <script>
         (function () {
@@ -442,9 +908,30 @@
             setInterval(function () {
                 const now = new Date();
                 const opts = { timeZone: 'Asia/Makassar', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false };
-                el.textContent = new Intl.DateTimeFormat('id-ID', opts).format(now).replace(/\./g, ':') + ' WITA';
+                el.textContent = new Intl.DateTimeFormat('id-ID', opts).format(now).replace(/\./g, ':');
             }, 1000);
         })();
+
+        function openTamuModal() {
+            const m = document.getElementById('tamuModalBackdrop');
+            if (m) {
+                m.classList.add('open');
+                setTimeout(() => {
+                    const inp = document.getElementById('inputIdRapatTamu');
+                    if (inp) inp.focus();
+                }, 80);
+            }
+        }
+        function closeTamuModal() {
+            const m = document.getElementById('tamuModalBackdrop');
+            if (m) m.classList.remove('open');
+        }
+        function submitTamuRapat(e) {
+            e.preventDefault();
+            const val = (document.getElementById('inputIdRapatTamu')?.value || '').trim();
+            if (!val) return;
+            window.location.href = "{{ url('daftarhadir') }}/" + encodeURIComponent(val) + "?tipe=eksternal";
+        }
     </script>
 </body>
 </html>

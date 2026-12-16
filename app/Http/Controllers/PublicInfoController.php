@@ -6,6 +6,7 @@ use App\JadwalLayanan;
 use App\PetugasLayanan;
 use App\RoomBooking;
 use App\Support\DressCodeHelper;
+use App\Support\PapanNarasiHelper;
 use App\Support\PstRotationHelper;
 use App\Task;
 use App\Venue;
@@ -108,7 +109,15 @@ class PublicInfoController extends Controller
             $agendaHariIni = $allPublicTasks->filter(function ($t) use ($today) {
                 $s = $t->start_date ? Carbon::parse($t->start_date)->toDateString() : '';
                 $e = $t->date_akhir ? Carbon::parse($t->date_akhir)->toDateString() : $s;
-                return $s !== '' && $today >= $s && $today <= $e;
+                if ($s === '') {
+                    return false;
+                }
+                // Hindari proyek tahunan SIMPATI (> 60 hari, mis. 01 Jan s.d. 31 Des) memenuhi agenda harian publik
+                $spanDays = Carbon::parse($s)->diffInDays(Carbon::parse($e)) + 1;
+                if ($spanDays > 60) {
+                    return $s === $today;
+                }
+                return $today >= $s && $today <= $e;
             })->values();
 
             $agendaMendatang = $allPublicTasks->filter(function ($t) use ($today) {
@@ -154,11 +163,20 @@ class PublicInfoController extends Controller
             $customBookings = $todayBookings->filter(fn($b) => empty($b->venue_id) && !empty($b->nama_ruangan))->values();
         }
 
+        // 5. Papan Narasi & Maklumat Pelayanan (sinkron dengan Dashboard)
+        $papanNarasi = class_exists(PapanNarasiHelper::class)
+            ? PapanNarasiHelper::getEffective()
+            : [
+                'judul' => 'Maklumat Pelayanan BPS Provinsi Sulawesi Tenggara',
+                'isi'   => 'Dengan ini kami menyatakan sanggup menyelenggarakan pelayanan statistik dan informasi publik sesuai standar pelayanan yang telah ditetapkan secara profesional, integritas, dan amanah.',
+            ];
+
         return view('publik.index', compact(
             'today',
             'todayLabel',
             'nowWita',
             'dressCode',
+            'papanNarasi',
             'pstSesi1',
             'pstSesi2',
             'ppidSesi1',
