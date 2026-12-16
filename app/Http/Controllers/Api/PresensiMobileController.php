@@ -350,7 +350,7 @@ class PresensiMobileController extends Controller
         $reqJenis = strtolower(trim((string) $request->input('jenis_presensi', '')));
         $isPstQr = ($reqJenis === 'pst')
             || $request->filled('jadwal_pst_id')
-            || (!empty($qrCode) && (stripos($qrCode, 'SIKERENPST') !== false || stripos($qrCode, 'pst-qr') !== false || preg_match('/^PST[:\-_]/i', $qrCode)));
+            || (!empty($qrCode) && (stripos($qrCode, 'SIKERENPST') !== false || stripos($qrCode, 'pst-scan') !== false || stripos($qrCode, 'pst-qr') !== false || preg_match('/^PST[:\-_]/i', $qrCode)));
 
         if ($isPstQr) {
             $now = Carbon::now($timezone);

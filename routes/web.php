@@ -73,6 +73,7 @@ Route::match(['get', 'post'], '/sso/logout', [SsoController::class, 'logout'])->
 Route::get('actionlogout', [LoginController::class, 'actionlogout'])->name('actionlogout');
 Route::match(['get', 'post'], 'logout', [LoginController::class, 'actionlogout'])->name('logout');
 Route::get('/scan-qr/{id}', [KegiatanController::class, 'scanQr'])->where('id','(.*)')->name('rapat.scanQr');
+Route::get('/pst-scan', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQrScan'])->name('simpati.pst.scan');
 
 Route::get('/api/presensi-rapat/{id}', [KegiatanController::class, 'apiStatusPresensi'])->name('api.presensi.status');
 

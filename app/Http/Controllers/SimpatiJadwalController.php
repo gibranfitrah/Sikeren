@@ -1487,7 +1487,7 @@ class SimpatiJadwalController extends Controller
         }
 
         $qrRow = null;
-        if (Schema::hasTable('kode_qr')) {
+        if (Schema::hasTable('kode_qrs') || Schema::hasTable('kode_qr')) {
             $qrRow = \App\kode_qr::whereIn('kode_satker', ['74000', '7400', '92600', '92100'])
                 ->latest('id')
                 ->first() ?: \App\kode_qr::latest('id')->first();
@@ -1505,7 +1505,13 @@ class SimpatiJadwalController extends Controller
             $qrUpdatedAt = $qrRow->created_at ? Carbon::parse($qrRow->created_at)->setTimezone('Asia/Makassar')->translatedFormat('d M Y H:i') : null;
         }
 
-        $qrcodeSvg = \SimpleSoftwareIO\QrCode\Facades\QrCode::size(260)->generate($kodeQrText);
+        // PENTING: Encode sebagai URL HTTPS resmi agar saat discan kamera HP bawaan (iPhone/Android)
+        // langsung membuka halaman SIKEREN — bukan mencari teks mentah di Google Search!
+        $qrScanUrl = \App\Http\Controllers\KegiatanController::getQrUrl('pst-scan?qr=' . urlencode($kodeQrText));
+        $qrcodeSvg = \SimpleSoftwareIO\QrCode\Facades\QrCode::size(260)
+            ->margin(2)
+            ->errorCorrection('M')
+            ->generate($qrScanUrl);
 
         $pstToday = Schema::hasTable('jadwal_layanans')
             ? JadwalLayanan::where('grup', 'pst')
@@ -1522,6 +1528,7 @@ class SimpatiJadwalController extends Controller
 
         return view('admin.simpati.pst_qr', compact(
             'qrcodeSvg',
+            'qrScanUrl',
             'kodeQrText',
             'kodeSatker',
             'kodeQrId',
@@ -1531,6 +1538,106 @@ class SimpatiJadwalController extends Controller
             'currentUser',
             'canCheckinAll'
         ));
+    }
+
+    /**
+     * Endpoint tujuan saat QR Code PST dipindai langsung dari kamera HP (iPhone/Android).
+     * Jika belum login -> arahkan ke Login SSO lalu kembali otomatis ke sini.
+     * Jika sudah login -> otomatis catat kehadiran jadwal PST petugas hari ini (terpisah dari presensi harian).
+     */
+    public function pstQrScan(Request $request)
+    {
+        $qrCodeUsed = trim((string) $request->query('qr', ''));
+
+        if (!\App\Support\SsoAuth::check()) {
+            session()->put('url.intended', $request->fullUrl());
+            return redirect()->route('login')
+                ->with('info', 'Silakan masuk menggunakan akun SSO Pegawai BPS untuk mencatat kehadiran PST Anda.');
+        }
+
+        $user = \App\Support\SsoAuth::user();
+        $nowWita = Carbon::now('Asia/Makassar');
+        $today = $nowWita->toDateString();
+
+        if (class_exists(\App\Support\PstRotationHelper::class)) {
+            \App\Support\PstRotationHelper::syncDate($today);
+        }
+
+        $jadwal = null;
+        if (Schema::hasTable('jadwal_layanans')) {
+            $jadwal = JadwalLayanan::where('grup', 'pst')
+                ->where('tanggal', $today)
+                ->orderBy('sesi', 'asc')
+                ->get()
+                ->first(function ($j) use ($user) {
+                    $namaAktif = !empty($j->pengganti_nama) ? $j->pengganti_nama : $j->nama;
+                    if (!empty($j->pengganti_user_id) && (int) $j->pengganti_user_id === (int) $user->id) {
+                        return true;
+                    }
+                    if (empty($j->pengganti_nama) && !empty($j->user_id) && (int) $j->user_id === (int) $user->id) {
+                        return true;
+                    }
+                    if (empty($j->pengganti_nama) && !empty($j->niplama) && !empty($user->niplama) && trim((string) $j->niplama) === trim((string) $user->niplama)) {
+                        return true;
+                    }
+                    return method_exists($user, 'matchesPersonIdentifier') && $user->matchesPersonIdentifier($namaAktif);
+                });
+        }
+
+        if (!$jadwal) {
+            return redirect()->route('simpati.pst.qr')
+                ->with('error', 'QR PST terbaca, namun akun Anda (' . ($user->nama_lengkap ?: $user->username) . ') tidak terdaftar pada jadwal piket PST hari ini. Jika Anda Admin PST, silakan klik tombol "Catat Hadir" pada nama petugas di bawah.');
+        }
+
+        $namaAktif = !empty($jadwal->pengganti_nama) ? $jadwal->pengganti_nama : $jadwal->nama;
+        $sesiNum = $jadwal->sesi ?: 1;
+
+        if (in_array(strtolower((string) ($jadwal->status ?? '')), ['hadir', 'selesai'], true)) {
+            return redirect()->route('simpati.pst.qr')
+                ->with('success', "Anda ({$namaAktif}) sudah tercatat HADIR pada piket PST Sesi {$sesiNum} hari ini.");
+        }
+
+        $jadwal->status = 'Hadir';
+        if (Schema::hasColumn('jadwal_layanans', 'absen_masuk_at') && empty($jadwal->absen_masuk_at)) {
+            $jadwal->absen_masuk_at = $nowWita;
+        }
+        $ketNote = 'Hadir via Scan QR PST' . ($qrCodeUsed !== '' ? " ({$qrCodeUsed})" : '') . ' pukul ' . $nowWita->format('H:i') . ' WITA';
+        $jadwal->keterangan = !empty($jadwal->pengganti_nama)
+            ? ("Digantikan oleh {$jadwal->pengganti_nama} • {$ketNote}")
+            : $ketNote;
+        $jadwal->save();
+
+        // Catat log terpisah ke tabel presensis dengan id_kegiatan & jenis_presensi='pst'
+        try {
+            $nipPst = trim((string) ($user->niplama ?? $jadwal->niplama ?? ''));
+            if ($nipPst !== '' && Schema::hasTable('presensis') && Schema::hasColumn('presensis', 'id_kegiatan')) {
+                $hasJenisCol = Schema::hasColumn('presensis', 'jenis_presensi');
+                $dupQ = DB::table('presensis')
+                    ->where('niplama', $nipPst)
+                    ->where('id_kegiatan', (int) $jadwal->id);
+                if ($hasJenisCol) {
+                    $dupQ->where('jenis_presensi', 'pst');
+                }
+                if (!$dupQ->exists()) {
+                    $pRow = [
+                        'niplama'     => $nipPst,
+                        'status'      => 1,
+                        'id_kegiatan' => (int) $jadwal->id,
+                        'ket_dinas'   => "Hadir Petugas PST Sesi {$sesiNum}" . ($qrCodeUsed !== '' ? " ({$qrCodeUsed})" : ''),
+                        'created_at'  => $nowWita->format('Y-m-d H:i:s'),
+                    ];
+                    if ($hasJenisCol) {
+                        $pRow['jenis_presensi'] = 'pst';
+                    }
+                    DB::table('presensis')->insert($pRow);
+                }
+            }
+        } catch (\Throwable $e) {
+            // abaikan
+        }
+
+        return redirect()->route('simpati.pst.qr')
+            ->with('success', "Kehadiran Petugas PST Sesi {$sesiNum} ({$namaAktif}) berhasil dicatat otomatis via Scan QR pukul " . $nowWita->format('H:i') . ' WITA!');
     }
 
     /**

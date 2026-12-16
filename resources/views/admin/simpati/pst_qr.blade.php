@@ -63,19 +63,24 @@
             </div>
 
             <div class="w-full space-y-2">
-                <p class="text-[11px] font-semibold text-slate-500">Kode QR Lama Aktif:</p>
+                <p class="text-[11px] font-semibold text-slate-500">Kode QR Lama Aktif (Scan langsung pakai Kamera HP):</p>
                 <div class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 font-mono text-xs font-bold text-slate-800 break-all">
                     {{ $kodeQrText }}
                 </div>
+                @if(!empty($qrScanUrl))
+                    <a href="{{ $qrScanUrl }}" class="block text-[10.5px] font-mono text-blue-600 hover:underline break-all">
+                        {{ $qrScanUrl }}
+                    </a>
+                @endif
                 @if(!empty($qrUpdatedAt))
                     <p class="text-[10.5px] text-slate-400">Terakhir diperbarui: {{ $qrUpdatedAt }} WITA</p>
                 @endif
             </div>
 
             <div class="w-full pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
-                <a href="{{ route('absen.form') }}?qr={{ urlencode($kodeQrText) }}"
+                <a href="{{ $qrScanUrl ?? route('simpati.pst.scan', ['qr' => $kodeQrText]) }}"
                    class="flex-1 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition text-center shadow-xs">
-                    Presensi via QR Ini
+                    Check-in PST Sekarang
                 </a>
                 <a href="{{ route('qr') }}"
                    class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition text-center">
