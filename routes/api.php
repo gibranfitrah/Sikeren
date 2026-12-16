@@ -87,4 +87,9 @@ Route::prefix('v1')->group(function () {
     Route::post('/pst/gantikan', [\App\Http\Controllers\Api\PstApiController::class, 'ambilAlihShift']);
     Route::post('/pst/assign-pengganti', [\App\Http\Controllers\Api\PstApiController::class, 'assignPengganti']);
     Route::get('/pst/eligible-officers', [\App\Http\Controllers\Api\PstApiController::class, 'getEligibleOfficers']);
+
+    // Blast Info Penting Pegawai (Pengumuman Cepat dengan Info Pengirim & Waktu Post)
+    Route::get('/info-penting', [\App\Http\Controllers\Api\InfoPentingApiController::class, 'index']);
+    Route::post('/info-penting', [\App\Http\Controllers\Api\InfoPentingApiController::class, 'store']);
+    Route::delete('/info-penting/{id}', [\App\Http\Controllers\Api\InfoPentingApiController::class, 'destroy']);
 });

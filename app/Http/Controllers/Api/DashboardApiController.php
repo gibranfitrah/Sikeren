@@ -1048,6 +1048,101 @@ class DashboardApiController extends Controller
             }
         } catch (\Throwable $e) {}
 
+        // 10. AGENDA PIMPINAN (Jadwal Kepala BPS / Pimpinan untuk Box Agenda Pimpinan di Beranda)
+        $agendaPimpinanList = [];
+        try {
+            $pimpinanBaseQuery = Task::select($taskListColumns)
+                ->with('creator:id,nama_lengkap')
+                ->where(function ($q) use ($hasJadwalPimpinanCol) {
+                    $q->whereRaw('LOWER(TRIM(COALESCE(jenis, ""))) = ?', ['jadwal pimpinan'])
+                      ->orWhere('tim', 'LIKE', '%Kepala BPS%')
+                      ->orWhere('penanggung_jawab', 'LIKE', '%Kepala BPS%')
+                      ->orWhere('pemimpin', 'LIKE', '%Kepala BPS%')
+                      ->orWhere('pemimpin', 'LIKE', '%Hadi Susanto%')
+                      ->orWhere('penanggung_jawab', 'LIKE', '%Hadi Susanto%')
+                      ->orWhere('owners', 'LIKE', '%340013332%')
+                      ->orWhere('owners', 'LIKE', '%340012043%')
+                      ->orWhere('text', 'LIKE', '%Pimpinan%');
+                    if ($hasJadwalPimpinanCol) {
+                        $q->orWhere('is_jadwal_pimpinan', 1);
+                    }
+                });
+
+            // Prioritaskan agenda pimpinan hari ini & mendatang, lalu fallback terbaru agar selalu informatif
+            $upcomingPimpinan = (clone $pimpinanBaseQuery)
+                ->where(function ($q) use ($today) {
+                    $q->where('start_date', '>=', $today)
+                      ->orWhere('date_akhir', '>=', $today);
+                })
+                ->orderBy('start_date', 'asc')
+                ->orderBy('start_jam', 'asc')
+                ->take(8)
+                ->get();
+
+            $pimpinanTasks = $upcomingPimpinan;
+            if ($pimpinanTasks->count() < 5) {
+                $existingIds = $pimpinanTasks->pluck('id')->all();
+                $recentPimpinan = (clone $pimpinanBaseQuery)
+                    ->when(!empty($existingIds), fn($q) => $q->whereNotIn('id', $existingIds))
+                    ->orderBy('start_date', 'desc')
+                    ->take(5 - $pimpinanTasks->count())
+                    ->get();
+                $pimpinanTasks = $pimpinanTasks->merge($recentPimpinan)->values();
+            }
+
+            $agendaPimpinanList = $pimpinanTasks->map(function ($t) use ($today) {
+                $startDate = $t->start_date ? Carbon::parse($t->start_date) : Carbon::now();
+                $statusBadge = ($t->status === 'Selesai' || (int)$t->notulen_selesai === 1)
+                    ? 'SELESAI'
+                    : (($t->status === 'Disetujui' || (int)$t->setuju_rapat === 1) ? 'DISETUJUI' : 'TERJADWAL');
+                $dibuatOleh = !empty($t->dibuat_oleh)
+                    ? trim((string)$t->dibuat_oleh)
+                    : ($t->creator ? $t->creator->nama_lengkap : ($t->penanggung_jawab ?: 'Sekretaris Pimpinan'));
+                return [
+                    'id'                 => $t->id,
+                    'judul'              => $t->text,
+                    'agenda'             => $t->agenda ?: '-',
+                    'tempat'             => $t->tempat ?: '-',
+                    'pemimpin'           => $t->pemimpin ?: ($t->penanggung_jawab ?: 'Kepala BPS Prov. Sultra'),
+                    'notulis'            => $t->notulis ?: '-',
+                    'tim'                => $t->tim ?: 'Kepala BPS',
+                    'ditunjuk_oleh'      => $t->penanggung_jawab ?: 'Kepala BPS',
+                    'dibuat_oleh'        => $dibuatOleh ?: '-',
+                    'is_jadwal_pimpinan' => true,
+                    'jenis'              => 'Jadwal Pimpinan',
+                    'nomor'              => $t->nomor,
+                    'start_date'         => $t->start_date ?: $today,
+                    'date_akhir'         => $t->date_akhir ?: ($t->start_date ?: $today),
+                    'start_jam'          => $this->cleanJam($t->start_jam, '08:00'),
+                    'end_jam'            => $this->cleanJam($t->end_jam, 'Selesai'),
+                    'jam_display'        => $this->cleanJam($t->start_jam, '08:00') . ' - ' . $this->cleanJam($t->end_jam, 'Selesai') . ' WITA',
+                    'tanggal_display'    => $startDate->locale('id')->translatedFormat('d M Y'),
+                    'hari'               => $startDate->locale('id')->translatedFormat('l'),
+                    'status'             => $statusBadge,
+                    'is_today'           => ($t->start_date <= $today && ($t->date_akhir ? $t->date_akhir >= $today : $t->start_date === $today)),
+                    'is_upcoming'        => ($t->start_date > $today),
+                ];
+            })->values()->all();
+        } catch (\Throwable $e) {
+            $agendaPimpinanList = [];
+        }
+
+        // 11. BLAST INFO PENTING PEGAWAI (dengan nama pengirim & waktu post)
+        $infoPentingPayload = [
+            'can_post'          => false,
+            'poster_role_label' => 'Pegawai BPS',
+            'items'             => [],
+        ];
+        try {
+            if (class_exists(\App\Support\InfoPentingHelper::class)) {
+                $infoPentingPayload = [
+                    'can_post'          => \App\Support\InfoPentingHelper::canPost($user),
+                    'poster_role_label' => \App\Support\InfoPentingHelper::posterRoleLabel($user),
+                    'items'             => \App\Support\InfoPentingHelper::list(10, $user),
+                ];
+            }
+        } catch (\Throwable $e) {}
+
         return response()->json([
             'success'              => true,
             'today_date'           => Carbon::now($timezone)->translatedFormat('l, d F Y'),
@@ -1077,6 +1172,8 @@ class DashboardApiController extends Controller
             ],
             'tugas_saya_list'      => $tugasSayaFormatted,
             'sub_kegiatan_list'    => $subKegiatanFormatted,
+            'agenda_pimpinan'      => $agendaPimpinanList,
+            'info_penting'         => $infoPentingPayload,
             'kegiatan_today'       => $tasksToday->map(function ($t) {
                 return [
                     'id'        => $t->id,
