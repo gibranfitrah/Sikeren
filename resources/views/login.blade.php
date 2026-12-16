@@ -203,8 +203,8 @@
         <div class="w-full md:w-1/2 p-8 md:p-12 flex flex-col justify-center">
             
             <div class="text-center mb-8">
-                <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=3" alt="siKeren Logo" class="sikeren-mini-logo w-20 h-20 mx-auto mb-3 drop-shadow-md cursor-pointer object-contain">
-                <img src="{{ asset('assets/img/logo-sikeren.png') }}?v=3" alt="siKeren" class="h-10 w-auto mx-auto object-contain select-none">
+                <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=4" alt="Logo K siKeren" class="sikeren-mini-logo w-16 h-16 mx-auto mb-3 drop-shadow-sm cursor-pointer object-contain">
+                <img src="{{ asset('assets/img/logo-sikeren.png') }}?v=4" alt="siKeren" class="h-12 w-auto mx-auto object-contain select-none">
                 <p class="text-gray-500 mt-2 font-medium">Sistem Kegiatan Terencana</p>
             </div>
 
@@ -266,60 +266,7 @@
                 <div class="flex-grow border-t border-gray-200"></div>
             </div>
 
-            <!-- Collapsible Dropdown: Login Admin / Manual -->
-            <div class="rounded-xl border border-gray-200 bg-gray-50/70 overflow-hidden">
-                <button type="button"
-                        id="btnToggleManualLogin"
-                        onclick="toggleManualLogin()"
-                        aria-expanded="{{ $openManualDefault ? 'true' : 'false' }}"
-                        class="w-full flex items-center justify-between px-4 py-3 text-left text-xs font-bold text-gray-700 hover:bg-gray-100/80 transition cursor-pointer">
-                    <span class="inline-flex items-center gap-2">
-                        <svg class="w-4 h-4 text-gray-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
-                        </svg>
-                        <span>Login Admin / Manual</span>
-                    </span>
-                    <svg id="manualLoginChevron" class="w-4 h-4 text-gray-400 transition-transform duration-200 {{ $openManualDefault ? 'rotate-180' : '' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                    </svg>
-                </button>
-
-                <div id="manualLoginPanel" class="{{ $openManualDefault ? '' : 'hidden' }} px-4 pb-4 pt-3 border-t border-gray-200 bg-white">
-                    <form id="loginForm" action="{{ route('/actionlogin', [], false) }}" method="post" class="space-y-4">
-                        @csrf
-                        <div>
-                            <label for="email" class="block text-xs font-semibold text-gray-700">Username / NIP / Email</label>
-                            <div class="mt-1 relative rounded-md shadow-sm">
-                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                    <svg class="h-4 w-4 text-gray-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                        <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z" />
-                                        <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
-                                    </svg>
-                                </div>
-                                <input type="text" name="email" id="email" value="{{ old('email', request('email')) }}" required class="focus:ring-blue-500 focus:border-blue-500 block w-full pl-9 py-2.5 sm:text-sm border-gray-300 rounded-lg bg-gray-50 border text-gray-900" placeholder="Masukkan username, NIP, atau email">
-                            </div>
-                        </div>
-
-                        <div>
-                            <label for="password" class="block text-xs font-semibold text-gray-700">Password</label>
-                            <div class="mt-1 relative rounded-md shadow-sm">
-                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                    <svg class="h-4 w-4 text-gray-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                                        <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" />
-                                    </svg>
-                                </div>
-                                <input type="password" name="password" id="password" required class="focus:ring-blue-500 focus:border-blue-500 block w-full pl-9 py-2.5 sm:text-sm border-gray-300 rounded-lg bg-gray-50 border text-gray-900" placeholder="Masukkan password">
-                            </div>
-                        </div>
-
-                        <div>
-                            <button type="submit" id="btnSubmit" class="w-full flex justify-center items-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-slate-800 hover:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-600 transition-colors duration-200">
-                                Masuk ke Sistem
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
+            {{-- Form Login Admin / Manual dinonaktifkan sementara sesuai kebijakan akses SSO BPS --}}
 
             @php
                 $rapatPresensiId = request('rapat_id') ?? session('presensi_rapat_id');
@@ -330,7 +277,7 @@
                 }
             @endphp
 
-            <div class="mt-6 pt-5 border-t border-gray-100 text-center space-y-2.5">
+            <div class="text-center space-y-2.5">
                 <a href="{{ route('publik.index') }}"
                    class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:border-blue-300 font-bold text-xs sm:text-sm transition-all shadow-xs">
                     <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -378,8 +325,8 @@
                 <!-- Wrapper melayang + 3D tilt -->
                 <div class="sikeren-float-wrap w-full max-w-sm flex items-center justify-center">
                     <div id="sikerenLogoCard" class="sikeren-logo-card w-full" title="siKeren — Sistem Kegiatan Terencana">
-                        <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=3" alt="Logo siKeren" class="w-full h-auto block select-none pointer-events-none" draggable="false">
-                        <div class="sikeren-logo-shine" style="-webkit-mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=3'); mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=3');"></div>
+                        <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=4" alt="Logo siKeren" class="w-full h-auto block select-none pointer-events-none" draggable="false">
+                        <div class="sikeren-logo-shine" style="-webkit-mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=4'); mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=4');"></div>
                     </div>
                 </div>
             </div>
