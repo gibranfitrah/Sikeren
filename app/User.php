@@ -361,25 +361,49 @@ class User extends Authenticatable
             return true;
         }
 
-        // 2. Cek apakah pernah/sedang ditunjuk sebagai PJ / Pemimpin di kegiatan / rapat
-        $nama = trim($this->nama_lengkap ?? '');
-        if (!empty($nama)) {
+        // 2. Cek apakah pernah/sedang ditunjuk sebagai PJ / Pemimpin di kegiatan / rapat / sub-kegiatan / proyek
+        $nama = trim((string) ($this->nama_lengkap ?? ''));
+        $cleanName = trim(explode(',', $nama)[0]);
+        $nip = trim((string) ($this->niplama ?? ''));
+
+        if ($nama !== '' || $cleanName !== '' || ($nip !== '' && $nip !== '-')) {
+            $matchCol = function ($q, string $col) use ($nama, $cleanName, $nip) {
+                $first = true;
+                if ($nama !== '') {
+                    $q->where($col, 'LIKE', '%' . $nama . '%');
+                    $first = false;
+                }
+                if ($cleanName !== '' && strcasecmp($cleanName, $nama) !== 0 && strlen($cleanName) >= 4) {
+                    $first ? $q->where($col, 'LIKE', '%' . $cleanName . '%') : $q->orWhere($col, 'LIKE', '%' . $cleanName . '%');
+                    $first = false;
+                }
+                if ($nip !== '' && $nip !== '-') {
+                    $first ? $q->where($col, 'LIKE', '%' . $nip . '%') : $q->orWhere($col, 'LIKE', '%' . $nip . '%');
+                }
+            };
+
             $isPJ = \DB::table('agenda_ketua_tim')
-                ->where('pj', 'LIKE', '%' . $nama . '%')
+                ->where(function ($q) use ($matchCol) { $matchCol($q, 'pj'); })
                 ->exists();
 
             if (!$isPJ) {
                 $isPJ = \DB::table('tasks')
-                    ->where(function($q) use ($nama) {
-                        $q->where('penanggung_jawab', 'LIKE', '%' . $nama . '%')
-                          ->orWhere('pemimpin', 'LIKE', '%' . $nama . '%');
+                    ->where(function ($q) use ($matchCol) {
+                        $q->where(function ($sub) use ($matchCol) { $matchCol($sub, 'penanggung_jawab'); })
+                          ->orWhere(function ($sub) use ($matchCol) { $matchCol($sub, 'pemimpin'); });
                     })
                     ->exists();
             }
 
             if (!$isPJ) {
                 $isPJ = \DB::table('sub_kegiatans')
-                    ->where('pj', 'LIKE', '%' . $nama . '%')
+                    ->where(function ($q) use ($matchCol) { $matchCol($q, 'pj'); })
+                    ->exists();
+            }
+
+            if (!$isPJ && \Illuminate\Support\Facades\Schema::hasTable('proyeks') && \Illuminate\Support\Facades\Schema::hasColumn('proyeks', 'pj')) {
+                $isPJ = \DB::table('proyeks')
+                    ->where(function ($q) use ($matchCol) { $matchCol($q, 'pj'); })
                     ->exists();
             }
 
@@ -389,6 +413,17 @@ class User extends Authenticatable
         }
 
         return false;
+    }
+
+    /**
+     * Cek apakah user berhak melihat & mengakses menu/halaman "Agenda & Rapat PJ / Ketua Tim":
+     * - Role pemantau penuh (Super Admin, Kepala BPS, Pegawai Madya, Sekretaris)
+     * - Pegawai yang berstatus atau ditunjuk sebagai PJ / Ketua Tim / Pemimpin Rapat
+     * Anggota biasa yang belum pernah ditunjuk sebagai PJ tidak akan melihat menu ini.
+     */
+    public function canAccessAgendaPj(): bool
+    {
+        return $this->canMonitorAllTasks() || $this->isKetuaTimOrPj();
     }
 
     public function isEligiblePJ()

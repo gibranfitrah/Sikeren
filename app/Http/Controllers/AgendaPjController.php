@@ -28,12 +28,12 @@ class AgendaPjController extends Controller
         Task::updateExpiredKegiatanStatus();
 
         $user = SsoAuth::user();
-        $isLeaderOrSuper = $user && (
-            SimpatiRoles::isSuperAdmin($user)
-            || SimpatiRoles::isSekretaris($user)
-            || $user->isKepalaBps()
-            || $user->isPegawaiMadya()
-        );
+        if (!$user || !$user->canAccessAgendaPj()) {
+            return redirect()->route('dashboard')
+                ->with('error', 'Akses ditolak: Halaman Agenda & Rapat PJ hanya tersedia bagi Ketua Tim / Penanggung Jawab (PJ), Pegawai Madya, Kepala BPS, Sekretaris, atau Super Admin.');
+        }
+
+        $isLeaderOrSuper = $user->canMonitorAllTasks();
 
         $defaultScope = $isLeaderOrSuper ? 'semua_pj' : 'milik_saya';
         $scope  = $request->query('scope', $defaultScope);
