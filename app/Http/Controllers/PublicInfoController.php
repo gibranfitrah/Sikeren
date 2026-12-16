@@ -181,15 +181,22 @@ class PublicInfoController extends Controller
             $customBookings = $todayBookings->filter(fn($b) => empty($b->venue_id) && !empty($b->nama_ruangan))->values();
         }
 
-        // 5. Papan Narasi & Maklumat Pelayanan (sinkron dengan Dashboard)
+        // 5. Papan Narasi, Visi, Misi, Core Values & Maklumat Pelayanan (sinkron dengan Dashboard)
         $rawNarasi = class_exists(PapanNarasiHelper::class)
             ? PapanNarasiHelper::get()
             : [];
         $papanNarasi = [
-            'judul'  => trim((string) ($rawNarasi['maklumat_judul'] ?? '')) ?: 'Maklumat Pelayanan BPS Provinsi Sulawesi Tenggara',
-            'isi'    => trim((string) ($rawNarasi['maklumat_teks'] ?? '')) ?: 'Dengan ini kami menyatakan sanggup menyelenggarakan pelayanan statistik dan informasi publik sesuai standar pelayanan yang telah ditetapkan secara profesional, integritas, dan amanah.',
-            'lokasi' => trim((string) ($rawNarasi['maklumat_lokasi'] ?? '')),
-            'visi'   => trim((string) ($rawNarasi['visi_judul'] ?? '')),
+            'judul'           => trim((string) ($rawNarasi['maklumat_judul'] ?? '')) ?: 'Maklumat Pelayanan BPS Provinsi Sulawesi Tenggara',
+            'isi'             => trim((string) ($rawNarasi['maklumat_teks'] ?? '')) ?: 'Dengan ini kami menyatakan sanggup menyelenggarakan pelayanan statistik dan informasi publik sesuai standar pelayanan yang telah ditetapkan secara profesional, integritas, dan amanah.',
+            'lokasi'          => trim((string) ($rawNarasi['maklumat_lokasi'] ?? '')) ?: 'Ruang Pelayanan Statistik Terpadu (PST) Lantai 1 BPS Prov. Sultra',
+            'visi_badge'      => trim((string) ($rawNarasi['visi_badge'] ?? '')) ?: 'Visi BPS',
+            'visi_judul'      => trim((string) ($rawNarasi['visi_judul'] ?? '')) ?: '"Penyedia Data Statistik Berkualitas untuk Indonesia Maju."',
+            'visi_teks'       => trim((string) ($rawNarasi['visi_teks'] ?? '')) ?: 'Mengawal integritas metodologi sensus/survei serta menyajikan data statistik yang akurat, mutakhir, dan terpercaya bagi pembangunan daerah dan nasional.',
+            'nilai_badge'     => trim((string) ($rawNarasi['nilai_badge'] ?? '')) ?: 'Core Values PIA & BerAKHLAK',
+            'nilai_teks'      => trim((string) ($rawNarasi['nilai_teks'] ?? '')) ?: 'Insan BPS memegang teguh nilai inti PIA (Profesional, Integritas, Amanah) serta berorientasi pada ASN BerAKHLAK:',
+            'berakhlak_items' => (!empty($rawNarasi['berakhlak_items']) && is_array($rawNarasi['berakhlak_items']))
+                ? $rawNarasi['berakhlak_items']
+                : ['Berorientasi Pelayanan', 'Akuntabel', 'Kompeten', 'Harmonis', 'Loyal', 'Adaptif', 'Kolaboratif'],
         ];
 
         return view('publik.index', compact(

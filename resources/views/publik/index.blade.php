@@ -264,6 +264,72 @@
             flex-shrink: 0;
         }
 
+        /* Animated Rotating Banner (Maklumat, Visi, Misi, BerAKHLAK) */
+        .pub-rotator {
+            position: relative;
+            overflow: hidden;
+            border-radius: 1.35rem;
+            border: 1px solid rgba(191, 219, 254, 0.9);
+            background: linear-gradient(100deg, #EFF6FF 0%, #FFFFFF 52%, #F0F9FF 100%);
+            box-shadow: 0 6px 22px -10px rgba(29, 78, 216, 0.14);
+            padding: 1.25rem 1.5rem 1.4rem;
+        }
+        .pub-rotator-slide {
+            display: none;
+            animation: pubSlideFadeIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .pub-rotator-slide.active {
+            display: flex;
+        }
+        @keyframes pubSlideFadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .pub-rotator-tab {
+            padding: 0.32rem 0.72rem;
+            border-radius: 9999px;
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: #475569;
+            background: rgba(255, 255, 255, 0.75);
+            border: 1px solid #CBD5E1;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .pub-rotator-tab:hover {
+            border-color: #93C5FD;
+            color: #1D4ED8;
+        }
+        .pub-rotator-tab.active {
+            background: #1D4ED8;
+            border-color: #1D4ED8;
+            color: #FFFFFF;
+            box-shadow: 0 4px 10px -2px rgba(29, 78, 216, 0.35);
+        }
+        .pub-rotator-progress-track {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 3.5px;
+            background: rgba(191, 219, 254, 0.45);
+        }
+        .pub-rotator-progress-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #1D4ED8 0%, #0EA5E9 100%);
+        }
+        .pub-rotator-progress-bar.running {
+            animation: pubProgressFill 6.5s linear forwards;
+        }
+        .pub-rotator:hover .pub-rotator-progress-bar.running {
+            animation-play-state: paused;
+        }
+        @keyframes pubProgressFill {
+            from { width: 0%; }
+            to   { width: 100%; }
+        }
+
         /* Modal Presensi Tamu */
         .pub-modal-backdrop {
             position: fixed;
@@ -302,6 +368,13 @@
 
         $narasiJudul = $papanNarasi['judul'] ?? 'Maklumat Pelayanan BPS Provinsi Sulawesi Tenggara';
         $narasiIsi   = $papanNarasi['isi'] ?? 'Kami berkomitmen menyelenggarakan pelayanan statistik dan informasi publik secara profesional, transparan, akurat, dan tanpa biaya sesuai standar pelayanan.';
+        $narasiLokasi = $papanNarasi['lokasi'] ?? 'Ruang Pelayanan Statistik Terpadu (PST) Lantai 1 BPS Prov. Sultra';
+        $visiBadge    = $papanNarasi['visi_badge'] ?? 'Visi BPS';
+        $visiJudul    = $papanNarasi['visi_judul'] ?? '"Penyedia Data Statistik Berkualitas untuk Indonesia Maju."';
+        $visiTeks     = $papanNarasi['visi_teks'] ?? '';
+        $nilaiBadge   = $papanNarasi['nilai_badge'] ?? 'Core Values PIA & BerAKHLAK';
+        $nilaiTeks    = $papanNarasi['nilai_teks'] ?? 'Insan BPS memegang teguh nilai inti PIA (Profesional, Integritas, Amanah) serta berorientasi pada ASN BerAKHLAK:';
+        $berakhlakItems = $papanNarasi['berakhlak_items'] ?? ['Berorientasi Pelayanan', 'Akuntabel', 'Kompeten', 'Harmonis', 'Loyal', 'Adaptif', 'Kolaboratif'];
 
         $getInitials = function ($name) {
             $clean = trim(preg_replace('/\b(Dr\.|Ir\.|H\.|Hj\.|S\.ST|SST|S\.Si|M\.Si|M\.E|M\.M|S\.E|S\.Pd|S\.Tr\.Stat|A\.Md|MA|SE|SP)\b\.?/i', '', (string) $name));
@@ -519,16 +592,91 @@
         </section>
 
         {{-- =============================================================
-             4. MAKLUMAT PELAYANAN / PAPAN NARASI RESMI
+             4. BANNER BERJALAN INTERAKTIF: MAKLUMAT, VISI, MISI & BERAKHLAK
         ============================================================== --}}
-        <section class="rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-4 shadow-xs"
-                 style="padding: 1.25rem 1.5rem; background: linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 55%, #F0F9FF 100%);">
-            <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+        <section id="pubNarasiRotator" class="pub-rotator">
+            {{-- Header Kontrol Slide --}}
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-blue-200/60">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+                    <span class="text-[11px] font-extrabold uppercase tracking-wider text-blue-900">Papan Informasi &amp; Nilai BPS</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" class="pub-rotator-tab active" data-slide="0" onclick="goNarasiSlide(0)">Maklumat</button>
+                    <button type="button" class="pub-rotator-tab" data-slide="1" onclick="goNarasiSlide(1)">Visi</button>
+                    <button type="button" class="pub-rotator-tab" data-slide="2" onclick="goNarasiSlide(2)">Misi</button>
+                    <button type="button" class="pub-rotator-tab" data-slide="3" onclick="goNarasiSlide(3)">BerAKHLAK</button>
+                </div>
             </div>
-            <div class="min-w-0 flex-1">
-                <h2 class="text-xs font-extrabold uppercase tracking-wider text-blue-800">{{ $narasiJudul }}</h2>
-                <p class="text-xs sm:text-[13px] text-slate-700 mt-0.5 leading-relaxed">{{ $narasiIsi }}</p>
+
+            {{-- SLIDE 0: MAKLUMAT PELAYANAN --}}
+            <div class="pub-rotator-slide active flex-col sm:flex-row items-start sm:items-center gap-4" data-slide-panel="0">
+                <div class="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                </div>
+                <div class="min-w-0 flex-1 space-y-1">
+                    <h2 class="text-xs font-extrabold uppercase tracking-wider text-blue-800">{{ $narasiJudul }}</h2>
+                    <p class="text-xs sm:text-[13.5px] text-slate-700 leading-relaxed">{{ $narasiIsi }}</p>
+                    @if(!empty($narasiLokasi))
+                        <p class="text-[11px] font-semibold text-blue-700/90 pt-0.5">{{ $narasiLokasi }}</p>
+                    @endif
+                </div>
+            </div>
+
+            {{-- SLIDE 1: VISI BPS --}}
+            <div class="pub-rotator-slide flex-col sm:flex-row items-start sm:items-center gap-4" data-slide-panel="1">
+                <div class="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                </div>
+                <div class="min-w-0 flex-1 space-y-1">
+                    <span class="inline-block px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-extrabold uppercase tracking-wider">{{ $visiBadge }}</span>
+                    <p class="text-sm sm:text-base font-black text-slate-900 leading-snug">{{ $visiJudul }}</p>
+                    @if(!empty($visiTeks))
+                        <p class="text-xs sm:text-[13px] text-slate-600 leading-relaxed">{{ $visiTeks }}</p>
+                    @endif
+                </div>
+            </div>
+
+            {{-- SLIDE 2: MISI BPS --}}
+            <div class="pub-rotator-slide flex-col sm:flex-row items-start gap-4" data-slide-panel="2">
+                <div class="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+                </div>
+                <div class="min-w-0 flex-1 space-y-1.5">
+                    <span class="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider">Misi Badan Pusat Statistik</span>
+                    <div class="pub-grid-3 pt-0.5" style="gap: 0.625rem;">
+                        <div class="p-2.5 rounded-xl bg-white/85 border border-emerald-200/80 text-xs text-slate-700 leading-relaxed">
+                            <strong class="text-emerald-800">1.</strong> Menyediakan statistik berkualitas yang berstandar nasional dan internasional.
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-white/85 border border-emerald-200/80 text-xs text-slate-700 leading-relaxed">
+                            <strong class="text-emerald-800">2.</strong> Membina K/L/D/I melalui Sistem Statistik Nasional yang berkesinambungan.
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-white/85 border border-emerald-200/80 text-xs text-slate-700 leading-relaxed">
+                            <strong class="text-emerald-800">3.</strong> Mewujudkan pelayanan prima &amp; membangun SDM unggul berlandaskan PIA (Profesional, Integritas, Amanah).
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- SLIDE 3: CORE VALUES PIA & BERAKHLAK --}}
+            <div class="pub-rotator-slide flex-col sm:flex-row items-start sm:items-center gap-4" data-slide-panel="3">
+                <div class="w-11 h-11 rounded-2xl bg-purple-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+                </div>
+                <div class="min-w-0 flex-1 space-y-2">
+                    <span class="inline-block px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[10px] font-extrabold uppercase tracking-wider">{{ $nilaiBadge }}</span>
+                    <p class="text-xs sm:text-[13px] text-slate-700 leading-relaxed">{{ $nilaiTeks }}</p>
+                    <div class="flex flex-wrap gap-1.5 pt-0.5">
+                        @foreach($berakhlakItems as $bItem)
+                            <span class="px-2.5 py-1 rounded-full bg-white border border-purple-200 text-purple-800 text-[11px] font-bold shadow-2xs">{{ $bItem }}</span>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+
+            {{-- Progress Bar Animasi Berjalan --}}
+            <div class="pub-rotator-progress-track">
+                <div id="pubRotatorProgressBar" class="pub-rotator-progress-bar running"></div>
             </div>
         </section>
 
@@ -983,6 +1131,49 @@
             if (!val) return;
             window.location.href = "{{ url('daftarhadir') }}/" + encodeURIComponent(val) + "?tipe=eksternal";
         }
+
+        // Auto-Rotator Maklumat, Visi, Misi, & BerAKHLAK (berjalan otomatis tiap 6.5 detik & berhenti saat kursor di atasnya)
+        (function () {
+            const container = document.getElementById('pubNarasiRotator');
+            const progressBar = document.getElementById('pubRotatorProgressBar');
+            if (!container) return;
+
+            const panels = container.querySelectorAll('[data-slide-panel]');
+            const tabs = container.querySelectorAll('.pub-rotator-tab');
+            const total = panels.length;
+            let currentIdx = 0;
+            let isPaused = false;
+            let timerId = null;
+
+            function restartProgress() {
+                if (!progressBar) return;
+                progressBar.classList.remove('running');
+                void progressBar.offsetWidth;
+                progressBar.classList.add('running');
+            }
+
+            window.goNarasiSlide = function (idx) {
+                currentIdx = ((idx % total) + total) % total;
+                panels.forEach((p, i) => p.classList.toggle('active', i === currentIdx));
+                tabs.forEach((t, i) => t.classList.toggle('active', i === currentIdx));
+                restartProgress();
+                resetTimer();
+            };
+
+            function resetTimer() {
+                if (timerId) clearInterval(timerId);
+                timerId = setInterval(function () {
+                    if (!isPaused) {
+                        window.goNarasiSlide(currentIdx + 1);
+                    }
+                }, 6500);
+            }
+
+            container.addEventListener('mouseenter', () => { isPaused = true; });
+            container.addEventListener('mouseleave', () => { isPaused = false; });
+
+            resetTimer();
+        })();
     </script>
 </body>
 </html>
