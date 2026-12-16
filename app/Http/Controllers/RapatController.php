@@ -143,6 +143,10 @@ class RapatController extends Controller
     public function store_rapat(Request $request)
     {
         // 1. Validasi Input Lengkap
+        $allowTamuInput = $request->boolean('allow_tamu_eksternal');
+        $rawTamuNama = array_values(array_filter(array_map('trim', (array) $request->input('tamu_nama', []))));
+        $hasExternalGuests = $allowTamuInput || !empty($rawTamuNama);
+
         $request->validate([
             'text'            => 'required|string|max:255', // Topik Rapat
             'agenda'          => 'required|string',
@@ -153,7 +157,8 @@ class RapatController extends Controller
             'pemimpin'        => 'required|string',
             'notulis'         => 'required|string',
             'tim_dokumentasi' => 'nullable|string',
-            'owners'          => 'required|array|min:1', // Minimal 1 peserta
+            'owners'          => $hasExternalGuests ? 'nullable|array' : 'required|array|min:1', // Minimal 1 peserta BPS atau undang tamu luar
+            'tamu_eksternal_mode' => 'nullable|in:open,list',
             'undangan_file'   => 'nullable|mimes:pdf|max:10240', // File PDF undangan jika diunggah
             'materi_file'     => 'nullable|mimes:pdf,ppt,pptx,doc,docx,zip,rar|max:20480',
         ], [
@@ -163,7 +168,7 @@ class RapatController extends Controller
             'start_jam.required'   => 'Jam mulai rapat wajib diisi.',
             'pemimpin.required'    => 'Silakan pilih Pemimpin Rapat.',
             'notulis.required'     => 'Silakan pilih Notulis Rapat.',
-            'owners.required'      => 'Silakan pilih/centang minimal satu peserta rapat.',
+            'owners.required'      => 'Silakan pilih/centang minimal satu peserta rapat BPS atau aktifkan opsi Tamu dari Luar Kantor / Instansi.',
             'undangan_file.mimes'  => 'Berkas Undangan harus berformat PDF.',
             'materi_file.mimes'    => 'Berkas Materi harus berformat PDF, PPT, Word, atau Arsip (ZIP/RAR).',
         ]);
@@ -228,6 +233,13 @@ class RapatController extends Controller
         $task->end_jam           = $request->filled('end_jam') ? $request->end_jam : null;
         $task->duration          = $durasi;
         $task->owners            = $pegawaiStr;
+        if (\Illuminate\Support\Facades\Schema::hasColumn('tasks', 'allow_tamu_eksternal')) {
+            $task->allow_tamu_eksternal = $hasExternalGuests ? 1 : 0;
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('tasks', 'tamu_eksternal_mode')) {
+            $modeTamu = $request->input('tamu_eksternal_mode', 'open');
+            $task->tamu_eksternal_mode = in_array($modeTamu, ['open', 'list'], true) ? $modeTamu : 'open';
+        }
         $task->jenis             = 'Rapat';
         $task->jenis_kegiatan    = $request->is_kegiatan == '1' ? 'Terkait Kegiatan' : 'Non-Kegiatan';
         $task->parent_id         = $request->kegiatan_id ?? null;
@@ -331,6 +343,55 @@ class RapatController extends Controller
                         'rapat_undangan'
                     );
                 }
+            }
+        }
+
+        // 6b. Simpan Daftar Tamu dari Luar Kantor / Instansi (Eksternal) jika diundang
+        if ($hasExternalGuests) {
+            $tamuNamas     = (array) $request->input('tamu_nama', []);
+            $tamuInstansis = (array) $request->input('tamu_instansi', []);
+            $tamuJabatans  = (array) $request->input('tamu_jabatan', []);
+            $tamuNips      = (array) $request->input('tamu_nip', []);
+
+            $maxRows = max(count($tamuNamas), count($tamuInstansis));
+            $seenExternal = [];
+            for ($i = 0; $i < $maxRows; $i++) {
+                $tNama     = trim((string) ($tamuNamas[$i] ?? ''));
+                $tInstansi = trim((string) ($tamuInstansis[$i] ?? ''));
+                $tJabatan  = trim((string) ($tamuJabatans[$i] ?? ''));
+                $tNip      = trim((string) ($tamuNips[$i] ?? ''));
+
+                if ($tNama === '' && $tInstansi === '') {
+                    continue;
+                }
+                if ($tNama === '') {
+                    $tNama = 'Perwakilan ' . $tInstansi;
+                }
+                if ($tInstansi === '') {
+                    $tInstansi = 'Instansi / Kantor Luar';
+                }
+
+                $dedupKey = strtolower($tNama . '|' . $tInstansi);
+                if (isset($seenExternal[$dedupKey])) {
+                    continue;
+                }
+                $seenExternal[$dedupKey] = true;
+
+                $ketParts = [
+                    'Tamu Eksternal',
+                    'Instansi: ' . $tInstansi,
+                ];
+                if ($tJabatan !== '') {
+                    $ketParts[] = 'Jabatan: ' . $tJabatan;
+                }
+
+                $tugasTamu = new penugasan();
+                $tugasTamu->id_kegiatan      = $taskId;
+                $tugasTamu->niplama          = $tNip !== '' ? $tNip : 'EKSTERNAL';
+                $tugasTamu->peserta          = $tNama;
+                $tugasTamu->status_kehadiran = 'Belum Hadir';
+                $tugasTamu->keterangan       = implode(' | ', $ketParts);
+                $tugasTamu->save();
             }
         }
 

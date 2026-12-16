@@ -307,6 +307,31 @@ class PresensiMobileController extends Controller
                     }
                 }
 
+                // 1a. Validasi Persetujuan Rapat: QR hanya aktif jika rapat sudah disetujui
+                if ($task->isRapatRejected()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Presensi QR ditolak. Rapat "' . $task->text . '" berstatus DITOLAK oleh Pemimpin Rapat.'
+                    ], 422);
+                }
+                if (!$task->isRapatApproved()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Presensi QR belum aktif. Rapat "' . $task->text . '" masih menunggu persetujuan dari Pemimpin Rapat / PJ.'
+                    ], 422);
+                }
+
+                // 1b. Validasi Ketat Daftar Peserta: HANYA peserta yang dipilih/ditugaskan yang boleh scan QR!
+                if (!$task->isInvitedBpsParticipant($targetUser)) {
+                    $whoLabelDeny = $isVerifyingOther
+                        ? ('Pegawai "' . ($targetUser->nama_lengkap ?: $targetUser->username) . '"')
+                        : ('Anda (' . ($targetUser->nama_lengkap ?: $targetUser->username) . ')');
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Presensi QR ditolak! ' . $whoLabelDeny . ' tidak terdaftar sebagai peserta pada ' . ($task->jenis ?: 'Rapat') . ' "' . $task->text . '". Hanya peserta yang dipilih yang dapat melakukan presensi QR.'
+                    ], 403);
+                }
+
                 $now = Carbon::now($timezone);
                 $nowSql = $now->format('Y-m-d H:i:s');
                 $nowDisplay = $now->format('H:i') . ' WITA';
@@ -837,6 +862,28 @@ class PresensiMobileController extends Controller
                 }
             })->first();
 
+        if (!$penugasan && !$task->isInvitedBpsParticipant($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak! Anda tidak terdaftar sebagai peserta pada "' . $task->text . '".'
+            ], 403);
+        }
+
+        if ($status !== 'Berhalangan') {
+            if ($task->isRapatRejected()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Presensi ditolak. Rapat "' . $task->text . '" telah ditolak.'
+                ], 422);
+            }
+            if (!$task->isRapatApproved()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Presensi belum aktif. Rapat "' . $task->text . '" masih menunggu persetujuan Pemimpin Rapat / PJ.'
+                ], 422);
+            }
+        }
+
         if (!$penugasan) {
             $penugasan = new penugasan();
             $penugasan->id_kegiatan = $task->id;
@@ -933,6 +980,19 @@ class PresensiMobileController extends Controller
         $task = Task::find($id);
         if (!$task) {
             return response()->json(['success' => false, 'message' => 'Kegiatan atau rapat tidak ditemukan.'], 404);
+        }
+
+        if ($task->isRapatRejected()) {
+            return response()->json(['success' => false, 'message' => 'Presensi ditolak. Rapat "' . $task->text . '" telah ditolak.'], 422);
+        }
+        if (!$task->isRapatApproved()) {
+            return response()->json(['success' => false, 'message' => 'Presensi belum aktif. Rapat "' . $task->text . '" masih menunggu persetujuan Pemimpin Rapat / PJ.'], 422);
+        }
+        if (!$task->isInvitedBpsParticipant($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Presensi QR ditolak! Anda (' . ($user->nama_lengkap ?: $user->username) . ') tidak terdaftar sebagai peserta pada "' . $task->text . '". Hanya peserta yang dipilih yang dapat melakukan presensi.'
+            ], 403);
         }
 
         $now = Carbon::now(config('app.timezone', 'Asia/Makassar'));

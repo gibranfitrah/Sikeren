@@ -262,7 +262,31 @@
         </div>
 
         {{-- FORM PRESENSI UTAMA --}}
-        @if($isLewatWaktu)
+        @if(isset($isRapatRejected) && $isRapatRejected)
+        <div class="bg-white rounded-2xl p-6 border border-rose-200 shadow-xs text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center mx-auto">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </div>
+            <div>
+                <h3 class="font-extrabold text-rose-900 text-sm">Rapat Ditolak — Presensi Tidak Tersedia</h3>
+                <p class="text-xs text-rose-700 mt-1 leading-relaxed max-w-xs mx-auto">
+                    Agenda rapat ini berstatus ditolak oleh Pemimpin Rapat sehingga presensi QR tidak dapat digunakan.
+                </p>
+            </div>
+        </div>
+        @elseif(isset($isRapatApproved) && !$isRapatApproved)
+        <div class="bg-white rounded-2xl p-6 border border-amber-200 shadow-xs text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center mx-auto">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+            </div>
+            <div>
+                <h3 class="font-extrabold text-amber-900 text-sm">Presensi QR Belum Aktif</h3>
+                <p class="text-xs text-amber-700 mt-1 leading-relaxed max-w-xs mx-auto">
+                    Rapat ini masih <strong>Menunggu Persetujuan</strong> dari Pemimpin Rapat / PJ. Presensi QR akan otomatis terbuka setelah rapat disetujui.
+                </p>
+            </div>
+        </div>
+        @elseif($isLewatWaktu)
         <div class="bg-white rounded-2xl p-6 border border-rose-200 shadow-xs text-center space-y-3">
             <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center mx-auto">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
@@ -275,16 +299,34 @@
             </div>
         </div>
         @else
+        @php
+            $allowTamuUi = !empty($allowsExternalGuests);
+            $strictTamuUi = !empty($isStrictExternalList);
+            $tamuUndanganList = $invitedExternalGuests ?? collect();
+            $currentUserObj = \App\Support\SsoAuth::user();
+            $isLoggedInAdmin = $currentUserObj && $currentUserObj->isAdmin();
+            // Jika admin membuka halaman tetapi bukan peserta rapat, kosongkan pilihan default agar tidak salah presensi diri sendiri
+            if ($isLoggedInAdmin && empty($isAssigned)) {
+                $initialNip = '';
+                $initialNama = '';
+            }
+        @endphp
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
 
-            <div class="border-b border-slate-100 pb-3 flex items-center justify-between">
+            <div class="border-b border-slate-100 pb-3 flex items-center justify-between gap-2">
                 <div>
                     <h3 class="font-bold text-slate-900 text-sm">Form Konfirmasi Kehadiran</h3>
-                    <p class="text-[11px] text-slate-500 mt-0.5">Pilih jenis peserta dan konfirmasi kehadiran fisik</p>
+                    <p class="text-[11px] text-slate-500 mt-0.5">
+                        {{ $allowTamuUi ? 'Khusus peserta BPS terpilih & tamu luar undangan' : 'Khusus peserta BPS yang dipilih pada rapat ini' }}
+                    </p>
                 </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $allowTamuUi ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-blue-50 text-blue-700 border border-blue-200' }} shrink-0">
+                    {{ $allowTamuUi ? 'BPS + Tamu Luar' : 'Internal BPS' }}
+                </span>
             </div>
 
-            {{-- TAB PILIHAN: PEGAWAI BPS VS TAMU / INSTANSI LAIN --}}
+            {{-- TAB PILIHAN: PEGAWAI BPS VS TAMU / INSTANSI LAIN (Hanya tampil jika rapat mengundang tamu luar) --}}
+            @if($allowTamuUi)
             <div class="flex items-center p-1 bg-slate-100 rounded-2xl">
                 <button type="button" id="tab-btn-bps" onclick="switchTipePeserta('bps')" 
                         class="flex-1 py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 bg-white text-blue-700 shadow-xs">
@@ -306,25 +348,59 @@
                         <span>Presensi Tamu Undangan / Instansi Luar</span>
                     </span>
                     <p class="text-[11px] text-purple-800 leading-relaxed">
-                        Bagi peserta / tamu dari instansi luar BPS, silakan lengkapi identitas Anda di bawah ini lalu tekan tombol <strong>Hadir</strong>. Kehadiran Anda langsung tercatat resmi.
+                        @if($strictTamuUi)
+                            Silakan pilih nama Anda pada <strong>Daftar Tamu Undangan</strong> di bawah ini lalu lengkapi tanda tangan dan tekan <strong>Hadir</strong>.
+                        @else
+                            Bagi peserta / tamu dari instansi luar BPS, silakan pilih nama Anda dari daftar undangan (jika tercantum) atau lengkapi identitas di bawah lalu tekan tombol <strong>Hadir</strong>.
+                        @endif
                     </p>
                 </div>
+
+                @if($tamuUndanganList->isNotEmpty())
+                <div class="space-y-1.5">
+                    <label class="block text-[11px] font-bold text-purple-800 uppercase tracking-wider">
+                        Daftar Tamu Luar yang Diundang ({{ $tamuUndanganList->count() }}):
+                    </label>
+                    <div class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                        @foreach($tamuUndanganList as $tg)
+                            <button type="button"
+                                    onclick="pilihTamuUndangan({{ $tg->id }}, '{{ addslashes($tg->nama) }}', '{{ addslashes($tg->instansi) }}', '{{ addslashes($tg->jabatan) }}', '{{ addslashes($tg->nip) }}', this)"
+                                    class="tamu-chip w-full text-left p-2.5 rounded-xl border border-purple-200 bg-purple-50/40 hover:bg-purple-100/70 transition flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p class="text-xs font-bold text-slate-900 truncate">{{ $tg->nama }}</p>
+                                    <p class="text-[10px] text-purple-700 font-medium truncate">
+                                        {{ $tg->instansi ?: 'Instansi Luar' }}{{ $tg->jabatan ? ' • ' . $tg->jabatan : '' }}
+                                    </p>
+                                </div>
+                                @if($tg->status_kehadiran === 'Hadir')
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 shrink-0">Sudah Hadir</span>
+                                @else
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-purple-700 border border-purple-200 shrink-0">Pilih</span>
+                                @endif
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+                @endif
 
                 <form action="{{ route('daftarhadir.submit') }}" method="POST" class="space-y-3.5">
                     @csrf
                     <input type="hidden" name="id_kegiatan" value="{{ $rapatId }}">
                     <input type="hidden" name="tipe_peserta" value="eksternal">
                     <input type="hidden" name="status_kehadiran" value="Hadir">
+                    <input type="hidden" name="penugasan_tamu_id" id="input-tamu-id" value="">
 
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">
                             Nama Lengkap Tamu <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" 
+                               id="input-tamu-nama"
                                name="nama_eksternal" 
                                required
-                               placeholder="Contoh: Dr. Ir. Rahmat Hidayat, M.Si" 
-                               class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 focus:bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition">
+                               {{ $strictTamuUi ? 'readonly' : '' }}
+                               placeholder="{{ $strictTamuUi ? 'Klik nama Anda pada daftar undangan di atas' : 'Contoh: Dr. Ir. Rahmat Hidayat, M.Si' }}" 
+                               class="w-full text-xs {{ $strictTamuUi ? 'bg-purple-50/40 cursor-not-allowed' : 'bg-slate-50 focus:bg-white' }} border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition">
                     </div>
 
                     <div>
@@ -332,6 +408,7 @@
                             NIP <span class="text-slate-400 font-normal">(Opsional)</span>
                         </label>
                         <input type="text" 
+                               id="input-tamu-nip"
                                name="nip_eksternal" 
                                placeholder="Masukkan NIP (kosongkan jika bukan ASN)" 
                                class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 focus:bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition">
@@ -342,6 +419,7 @@
                             Jabatan <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" 
+                               id="input-tamu-jabatan"
                                name="jabatan_eksternal" 
                                required
                                placeholder="Contoh: Kepala Bidang Perencanaan / Dosen / Staf" 
@@ -353,6 +431,7 @@
                             Asal Instansi / Kantor / Lembaga <span class="text-rose-500">*</span>
                         </label>
                         <input type="text" 
+                               id="input-tamu-instansi"
                                name="instansi" 
                                required
                                placeholder="Contoh: Bappeda Prov. Sultra / Dinas Kominfo" 
@@ -395,6 +474,7 @@
                     </button>
                 </form>
             </div>
+            @endif
 
             {{-- PANEL PEGAWAI BPS --}}
             <div id="panel-bps" class="space-y-4">
@@ -408,34 +488,43 @@
                 <div>
                     <h4 class="font-extrabold text-slate-900 text-sm">Masuk ke Akun BPS Anda</h4>
                     <p class="text-xs text-slate-600 mt-1 leading-relaxed max-w-xs mx-auto">
-                        Untuk memverifikasi presensi mandiri pegawai BPS, silakan masuk ke akun Sikeren Mobile Anda terlebih dahulu.
+                        Untuk memverifikasi presensi mandiri pegawai BPS, silakan masuk ke akun Sikeren Mobile Anda terlebih dahulu. Hanya peserta yang dipilih pada rapat ini yang dapat melakukan presensi.
                     </p>
                 </div>
-                <a href="{{ route('login') }}" 
+                <a href="{{ route('login', ['rapat_id' => $rapatId]) }}" 
                    class="inline-flex items-center justify-center gap-2 w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
                     <span>Masuk Akun BPS & Isi Kehadiran</span>
                 </a>
             </div>
-            @else
-            {{-- Jika sudah login, tampilkan form kehadiran pegawai BPS --}}
-
-            @if(!\App\Support\SsoAuth::user()->isAdmin() && isset($isAssigned) && !$isAssigned && isset($assignedParticipants) && $assignedParticipants->isNotEmpty())
-            <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1.5 shadow-xs">
-                <div class="flex items-center gap-1.5 font-bold text-amber-800">
-                    <svg class="w-4 h-4 text-amber-600 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"></path></svg>
-                    <span>Perhatian: Akun Tidak Terdaftar di Rapat Ini</span>
+            @elseif(!$isLoggedInAdmin && empty($isAssigned))
+            {{-- KETAT: Pegawai BPS yang TIDAK terdaftar sebagai peserta rapat DILARANG presensi QR --}}
+            <div class="p-5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-center space-y-3 shadow-xs">
+                <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center mx-auto">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
                 </div>
-                <p class="text-[11px] text-amber-700 leading-relaxed">
-                    Akun Anda saat ini (<strong>{{ \App\Support\SsoAuth::user()->nama_lengkap ?? \App\Support\SsoAuth::user()->username }}</strong>) tidak tercatat sebagai peserta undangan rapat ini. Peserta yang diundang: 
-                    <strong>{{ $assignedParticipants->pluck('nama_lengkap')->join(', ') }}</strong>.
-                </p>
+                <div class="space-y-1">
+                    <h4 class="font-extrabold text-rose-900 text-sm">Akses Presensi QR Ditolak</h4>
+                    <p class="text-xs text-rose-800 leading-relaxed">
+                        Akun Anda (<strong>{{ \App\Support\SsoAuth::user()->nama_lengkap ?? \App\Support\SsoAuth::user()->username }}</strong>) <strong>tidak terdaftar sebagai peserta yang dipilih</strong> pada rapat ini. Presensi QR hanya dapat dilakukan oleh peserta undangan rapat.
+                    </p>
+                </div>
                 <div class="pt-1">
-                    <a href="{{ route('actionlogout', ['redirect' => url('daftarhadir/' . $rapatId)]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs shadow-xs transition">
+                    <a href="{{ route('actionlogout', ['redirect' => url('daftarhadir/' . $rapatId)]) }}" class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs shadow-xs transition">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
                         <span>Ganti Akun Peserta</span>
                     </a>
                 </div>
+            </div>
+            @else
+            {{-- Jika sudah login & terdaftar sebagai peserta (atau Admin mendampingi peserta terpilih) --}}
+
+            @if($isLoggedInAdmin && empty($isAssigned))
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                <p class="font-bold text-amber-800">Mode Pendampingan Admin</p>
+                <p class="text-[11px] text-amber-700 mt-0.5 leading-relaxed">
+                    Akun Anda tidak tercantum sebagai peserta rapat ini. Anda hanya dapat memilih salah satu <strong>peserta rapat yang ditugaskan</strong> di bawah untuk membantu mencatat kehadirannya.
+                </p>
             </div>
             @endif
 
@@ -533,22 +622,8 @@
                     </div>
                 </div>
 
-                {{-- INPUT MANUAL TAMU EKSTERNAL --}}
-                <div id="section-manual" class="hidden space-y-2">
-                    <label class="block text-xs font-bold text-slate-700">
-                        Nama Lengkap (Tamu / Peserta Luar)
-                    </label>
-                    <input type="text" 
-                           id="input-manual-name"
-                           placeholder="Masukkan nama lengkap Anda..." 
-                           class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                </div>
-
-                <div class="flex items-center justify-between pt-0.5">
-                    <button type="button" id="btn-toggle-manual" onclick="toggleManualInput()" class="text-[11px] font-semibold text-slate-500 hover:text-blue-600 transition-colors">
-                        + Bukan Pegawai BPS? Isi Manual
-                    </button>
-                </div>
+                {{-- INPUT MANUAL DIHAPUS DARI TAB BPS: Hanya peserta terpilih yang diizinkan presensi BPS --}}
+                <div id="section-manual" class="hidden"></div>
 
                 {{-- 2. PILIHAN STATUS KEHADIRAN (4 OPSI UTAMA) --}}
                 <div class="pt-3 border-t border-slate-100 space-y-2.5">
@@ -734,11 +809,12 @@
     <script>
         let currentStatus = 'Hadir';
         let isManualMode = false;
+        const ALLOWS_EXTERNAL_GUESTS = {{ !empty($allowsExternalGuests) ? 'true' : 'false' }};
 
         window.addEventListener('DOMContentLoaded', function() {
             const urlParams = new URLSearchParams(window.location.search);
-            const isGuestRequested = urlParams.get('tipe') === 'eksternal' || urlParams.get('tamu') === '1' || {{ !\App\Support\SsoAuth::check() ? 'true' : 'false' }};
-            if (isGuestRequested) {
+            const isGuestRequested = urlParams.get('tipe') === 'eksternal' || urlParams.get('tamu') === '1';
+            if (ALLOWS_EXTERNAL_GUESTS && (isGuestRequested || {{ !\App\Support\SsoAuth::check() ? 'true' : 'false' }})) {
                 switchTipePeserta('eksternal');
             }
         });
@@ -748,8 +824,9 @@
             const btnEks = document.getElementById('tab-btn-eksternal');
             const panelBps = document.getElementById('panel-bps');
             const panelEks = document.getElementById('panel-eksternal');
+            if (!btnBps || !btnEks || !panelBps || !panelEks) return;
 
-            if (tipe === 'eksternal') {
+            if (tipe === 'eksternal' && ALLOWS_EXTERNAL_GUESTS) {
                 btnEks.className = 'flex-1 py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 bg-white text-purple-700 shadow-xs';
                 btnBps.className = 'flex-1 py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900';
                 panelEks.classList.remove('hidden');
@@ -759,6 +836,29 @@
                 btnEks.className = 'flex-1 py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900';
                 panelBps.classList.remove('hidden');
                 panelEks.classList.add('hidden');
+            }
+        }
+
+        function pilihTamuUndangan(id, nama, instansi, jabatan, nip, btnEl) {
+            const idEl = document.getElementById('input-tamu-id');
+            const namaEl = document.getElementById('input-tamu-nama');
+            const instEl = document.getElementById('input-tamu-instansi');
+            const jabEl = document.getElementById('input-tamu-jabatan');
+            const nipEl = document.getElementById('input-tamu-nip');
+            if (idEl) idEl.value = id || '';
+            if (namaEl) namaEl.value = nama || '';
+            if (instEl) instEl.value = instansi || '';
+            if (jabEl && jabatan) jabEl.value = jabatan;
+            if (nipEl && nip) nipEl.value = nip;
+
+            document.querySelectorAll('.tamu-chip').forEach(c => {
+                c.classList.remove('ring-2', 'ring-purple-500', 'bg-purple-100');
+            });
+            if (btnEl) {
+                btnEl.classList.add('ring-2', 'ring-purple-500', 'bg-purple-100');
+            }
+            if (jabEl && !jabEl.value) {
+                jabEl.focus();
             }
         }
 
@@ -883,18 +983,15 @@
         }
 
         // Handle AJAX form submit for instant feedback without waiting
-        document.getElementById('form-presensi').addEventListener('submit', function(e) {
+        const formPresensiEl = document.getElementById('form-presensi');
+        if (formPresensiEl) formPresensiEl.addEventListener('submit', function(e) {
             e.preventDefault();
 
             const nip = document.getElementById('input-niplama').value;
             let nama = document.getElementById('input-nama').value;
-            if (isManualMode) {
-                nama = document.getElementById('input-manual-name').value.trim();
-                document.getElementById('input-nama').value = nama;
-            }
 
             if (!nip && !nama) {
-                alert('Silakan pilih nama Anda atau ketik nama Anda terlebih dahulu.');
+                alert('Silakan pilih peserta undangan terlebih dahulu.');
                 return;
             }
 
@@ -922,7 +1019,16 @@
                     document.getElementById('toast-error').classList.add('hidden');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 } else {
-                    alert(data.message || 'Terjadi kesalahan saat menyimpan presensi.');
+                    const errBox = document.getElementById('toast-error');
+                    const errMsg = document.getElementById('toast-error-message');
+                    if (errBox && errMsg) {
+                        errMsg.innerText = data.message || 'Presensi ditolak atau terjadi kesalahan.';
+                        errBox.classList.remove('hidden');
+                        document.getElementById('toast-success').classList.add('hidden');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                    } else {
+                        alert(data.message || 'Terjadi kesalahan saat menyimpan presensi.');
+                    }
                 }
             })
             .catch(err => {

@@ -246,8 +246,12 @@ class KegiatanController extends Controller
         session()->put('presensi_rapat_id', $realId);
 
         // 4. Arahkan ke halaman login dengan pesan notifikasi
+        $allowsTamu = ($task && method_exists($task, 'allowsExternalGuests')) ? $task->allowsExternalGuests() : false;
+        $scanInfoMsg = $allowsTamu
+            ? 'Silakan masuk ke akun BPS Anda untuk mengisi kehadiran rapat. Bagi peserta / tamu undangan dari luar kantor BPS, silakan pilih tombol "Masuk sebagai Tamu" di bawah.'
+            : 'Silakan masuk ke akun BPS Anda untuk mengisi kehadiran rapat. Presensi QR rapat ini khusus bagi peserta BPS yang dipilih.';
         return redirect()->route('login', ['rapat_id' => $realId])
-            ->with('info', 'Silakan masuk ke akun BPS Anda untuk mengisi kehadiran rapat. Bagi peserta undangan dari luar kantor BPS, silakan pilih tombol "Masuk sebagai Tamu" di bawah.');
+            ->with('info', $scanInfoMsg);
     }
 
     public function generate($id)
@@ -797,12 +801,22 @@ class KegiatanController extends Controller
             ];
         });
 
-        $allPegawai = User::select('niplama', 'nipbaru', 'nama_lengkap')
-            ->orderBy('nama_lengkap', 'ASC')
-            ->get();
+        $allPegawai = $assignedParticipants->isNotEmpty()
+            ? $assignedParticipants
+            : User::select('niplama', 'nipbaru', 'nama_lengkap')
+                ->orderBy('nama_lengkap', 'ASC')
+                ->get();
+
+        $isRapatApproved      = $task ? $task->isRapatApproved() : true;
+        $isRapatRejected      = $task ? $task->isRapatRejected() : false;
+        $allowsExternalGuests = $task ? $task->allowsExternalGuests() : false;
+        $isStrictExternalList = $task ? $task->isStrictExternalList() : false;
+        $invitedExternalGuests = $task ? $task->getInvitedExternalGuests() : collect();
 
         $isAssigned = false;
-        if ($assignedParticipants->isNotEmpty() && $currentUser) {
+        if ($task && $currentUser) {
+            $isAssigned = $task->isInvitedBpsParticipant($currentUser);
+        } elseif ($assignedParticipants->isNotEmpty() && $currentUser) {
             $isAssigned = $assignedParticipants->contains(function($p) use ($currentUser) {
                 return ($currentUser->niplama && $p->niplama == $currentUser->niplama) ||
                        ($currentUser->nipbaru && $p->nipbaru == $currentUser->nipbaru) ||
@@ -810,7 +824,21 @@ class KegiatanController extends Controller
             });
         }
 
-        return view('daftar_hadir', compact('task', 'user', 'id', 'realId', 'pesertaList', 'assignedParticipants', 'allPegawai', 'isAssigned'));
+        return view('daftar_hadir', compact(
+            'task',
+            'user',
+            'id',
+            'realId',
+            'pesertaList',
+            'assignedParticipants',
+            'allPegawai',
+            'isAssigned',
+            'isRapatApproved',
+            'isRapatRejected',
+            'allowsExternalGuests',
+            'isStrictExternalList',
+            'invitedExternalGuests'
+        ));
     }
 
     public function submitDaftarHadir(Request $request)
@@ -822,6 +850,22 @@ class KegiatanController extends Controller
         // Cek apakah jadwal pelaksanaan rapat telah lewat batas waktu atau belum dibuka (toleransi 15 menit)
         $task = is_numeric($idKegiatan) ? Task::find($idKegiatan) : Task::where('id', $idKegiatan)->orWhere('text', $idKegiatan)->first();
         if ($task) {
+            // 0. Validasi Persetujuan Rapat: Presensi QR hanya aktif jika rapat sudah disetujui
+            if ($task->isRapatRejected()) {
+                $msg = 'Presensi QR ditolak. Rapat "' . $task->text . '" telah ditolak oleh Pemimpin Rapat.';
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['success' => false, 'message' => $msg], 422);
+                }
+                return redirect()->back()->with('error_presensi', $msg);
+            }
+            if (!$task->isRapatApproved()) {
+                $msg = 'Presensi QR belum aktif. Rapat "' . $task->text . '" masih menunggu persetujuan dari Pemimpin Rapat / PJ.';
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['success' => false, 'message' => $msg], 422);
+                }
+                return redirect()->back()->with('error_presensi', $msg);
+            }
+
             $isSelesai = (!empty($task->notulen) || $task->notulen_selesai == 1);
             $startDate = $task->start_date ?: date('Y-m-d');
             $jamMulai  = $task->start_jam ?: '08:00';
@@ -870,6 +914,16 @@ class KegiatanController extends Controller
 
         // PENANGANAN TAMU EKSTERNAL (Bukan Pegawai BPS / Instansi Lain)
         if ($tipePeserta === 'eksternal' || (!$currentUser && $request->filled('nama_eksternal'))) {
+            // Validasi apakah rapat ini memang mengundang/mengizinkan tamu dari luar kantor/instansi
+            if ($task && !$task->allowsExternalGuests()) {
+                $msgTamuDeny = 'Presensi Tamu Luar ditolak. Rapat "' . $task->text . '" merupakan rapat internal BPS khusus peserta yang dipilih dan tidak mengundang tamu dari luar kantor/instansi.';
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['success' => false, 'message' => $msgTamuDeny], 403);
+                }
+                return redirect()->back()->with('error_presensi', $msgTamuDeny);
+            }
+
+            $penugasanTamuId  = $request->input('penugasan_tamu_id');
             $namaEksternal    = trim($request->input('nama_eksternal', ''));
             $nipEksternal     = trim($request->input('nip_eksternal', ''));
             $jabatanEksternal = trim($request->input('jabatan_eksternal', $request->input('keterangan_eksternal', '')));
@@ -886,12 +940,36 @@ class KegiatanController extends Controller
 
             $realId = $task ? $task->id : $idKegiatan;
 
-            $penugasan = penugasan::where('id_kegiatan', $realId)
-                ->where(function($q) use ($namaEksternal) {
-                    $q->where('peserta', $namaEksternal)
-                      ->orWhere('peserta', 'LIKE', $namaEksternal . ' (%');
-                })
-                ->first();
+            $penugasan = null;
+            if (!empty($penugasanTamuId) && is_numeric($penugasanTamuId)) {
+                $penugasan = penugasan::where('id_kegiatan', $realId)
+                    ->where('id', (int) $penugasanTamuId)
+                    ->first();
+            }
+            if (!$penugasan) {
+                $normTamuNama = User::normalizePersonName($namaEksternal);
+                $penugasan = penugasan::where('id_kegiatan', $realId)
+                    ->where(function ($q) {
+                        $q->where('niplama', 'EKSTERNAL')
+                          ->orWhere('keterangan', 'like', '%Tamu Eksternal%')
+                          ->orWhere('keterangan', 'like', '%Instansi:%');
+                    })
+                    ->get()
+                    ->first(function ($r) use ($namaEksternal, $normTamuNama) {
+                        $rPes = trim((string) ($r->peserta ?? ''));
+                        return strcasecmp($rPes, $namaEksternal) === 0
+                            || ($normTamuNama !== '' && User::normalizePersonName($rPes) === $normTamuNama);
+                    });
+            }
+
+            // Jika mode ketat (hanya tamu luar yang didaftarkan), tolak tamu luar yang tidak ada di daftar undangan
+            if ($task && $task->isStrictExternalList() && !$penugasan) {
+                $msgStrict = 'Maaf, nama "' . $namaEksternal . '" tidak terdaftar dalam daftar tamu luar undangan rapat ini. Silakan pilih nama Anda dari daftar tamu undangan yang tersedia atau hubungi penyelenggara rapat.';
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['success' => false, 'message' => $msgStrict], 403);
+                }
+                return redirect()->back()->with('error_presensi', $msgStrict);
+            }
 
             if (!$penugasan) {
                 $penugasan = new penugasan();
@@ -966,12 +1044,37 @@ class KegiatanController extends Controller
 
         $nama = $namaManual;
         $nipbaru = null;
+        $targetUser = null;
         if (!empty($niplama)) {
             $u = User::where('niplama', $niplama)->orWhere('nipbaru', $niplama)->first();
             if ($u) {
-                $nama    = $u->nama_lengkap;
-                $niplama = $u->niplama;
-                $nipbaru = $u->nipbaru;
+                $targetUser = $u;
+                $nama       = $u->nama_lengkap;
+                $niplama    = $u->niplama;
+                $nipbaru    = $u->nipbaru;
+            }
+        }
+        if (!$targetUser && !$currentUser->isAdmin()) {
+            $targetUser = $currentUser;
+        }
+        if (!$targetUser && !empty($nama)) {
+            $targetUser = User::findByIdentifier($nama);
+        }
+
+        // VALIDASI KETAT: Hanya peserta rapat yang dipilih yang diizinkan melakukan presensi QR
+        if ($task) {
+            $checkSubject = $targetUser ?: (object) [
+                'niplama'      => $niplama,
+                'nipbaru'      => $nipbaru,
+                'nama_lengkap' => $nama,
+                'username'     => '',
+            ];
+            if (!$task->isInvitedBpsParticipant($checkSubject)) {
+                $msgDeny = 'Presensi QR ditolak! Pegawai "' . ($nama ?: $niplama) . '" tidak terdaftar sebagai peserta pada ' . ($task->jenis ?: 'Rapat') . ' "' . $task->text . '". Hanya peserta yang dipilih yang dapat melakukan presensi QR.';
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['success' => false, 'message' => $msgDeny], 403);
+                }
+                return redirect()->back()->with('error_presensi', $msgDeny);
             }
         }
 
@@ -1560,6 +1663,19 @@ class KegiatanController extends Controller
             return redirect('/daftarkegiatan/' . $task->id)->with('error_access', $pesan);
         }
 
+        // Validasi ketat: Tiket QR hanya tersedia jika rapat sudah disetujui & user benar-benar peserta rapat
+        if ($task instanceof Task) {
+            if ($task->isRapatRejected()) {
+                return redirect('/daftarkegiatan/' . $task->id)->with('error_access', 'Tiket QR tidak tersedia karena rapat ini telah ditolak.');
+            }
+            if (!$task->isRapatApproved()) {
+                return redirect('/daftarkegiatan/' . $task->id)->with('error_access', 'Tiket QR belum aktif karena rapat ini masih menunggu persetujuan Pemimpin Rapat.');
+            }
+            if (!$task->isInvitedBpsParticipant($user)) {
+                return redirect('/daftarkegiatan/' . $task->id)->with('error_access', 'Tiket QR ditolak: Pegawai (' . ($user->nama_lengkap ?? '-') . ') tidak terdaftar sebagai peserta rapat ini.');
+            }
+        }
+
         // Hitung jendela waktu aktif presensi (15 menit sebelum mulai s.d. 15 menit setelah selesai)
         $isBelumMulai   = false;
         $isLewatWaktu   = false;
@@ -1799,6 +1915,37 @@ class KegiatanController extends Controller
                 'task'    => $task,
                 'peserta' => $targetUser
             ]);
+        }
+
+        // Validasi Persetujuan Rapat & Daftar Peserta Terpilih (ketat: tidak bisa pegawai yang tidak dipilih)
+        if ($task instanceof Task) {
+            if ($task->isRapatRejected()) {
+                $rejMsg = 'Presensi QR ditolak. Rapat "' . $task->text . '" telah ditolak oleh Pemimpin Rapat.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => $rejMsg], 422);
+                }
+                return view('rapat.verifikasi_hasil', [
+                    'success' => false, 'message' => $rejMsg, 'task' => $task, 'peserta' => $targetUser
+                ]);
+            }
+            if (!$task->isRapatApproved()) {
+                $waitMsg = 'Presensi QR belum aktif. Rapat "' . $task->text . '" masih menunggu persetujuan Pemimpin Rapat / PJ.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => $waitMsg], 422);
+                }
+                return view('rapat.verifikasi_hasil', [
+                    'success' => false, 'message' => $waitMsg, 'task' => $task, 'peserta' => $targetUser
+                ]);
+            }
+            if (!$task->isInvitedBpsParticipant($targetUser)) {
+                $notInvitedMsg = 'Presensi QR ditolak! Pegawai (' . ($targetUser->nama_lengkap ?? $nip) . ') tidak terdaftar sebagai peserta rapat "' . $task->text . '". Hanya peserta yang dipilih yang dapat melakukan presensi QR.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => $notInvitedMsg], 403);
+                }
+                return view('rapat.verifikasi_hasil', [
+                    'success' => false, 'message' => $notInvitedMsg, 'task' => $task, 'peserta' => $targetUser
+                ]);
+            }
         }
 
         if ($isBelumMulai) {

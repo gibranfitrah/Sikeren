@@ -773,6 +773,84 @@
                     @endforelse
                 </div>
                 @error('owners') <span class="text-xs text-red-500 block">{{ $message }}</span> @enderror
+
+                {{-- TAMU DARI LUAR KANTOR / INSTANSI (EKSTERNAL) --}}
+                <div class="mt-4 rounded-2xl border border-purple-200 bg-purple-50/40 overflow-hidden">
+                    <div class="px-4 py-3.5 bg-purple-50/80 border-b border-purple-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <label for="toggleTamuEksternal" class="flex items-start gap-3 cursor-pointer select-none flex-1">
+                            <input type="checkbox"
+                                   id="toggleTamuEksternal"
+                                   name="allow_tamu_eksternal"
+                                   value="1"
+                                   {{ old('allow_tamu_eksternal') ? 'checked' : '' }}
+                                   onchange="toggleTamuEksternalPanel()"
+                                   class="mt-0.5 rounded border-purple-300 text-purple-600 focus:ring-purple-500 h-4 w-4">
+                            <div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="text-xs font-extrabold text-purple-900">Undang Tamu dari Luar Kantor / Instansi (Eksternal)</span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">Opsional</span>
+                                </div>
+                                <p class="text-[11px] text-purple-800/80 mt-0.5 leading-relaxed">
+                                    Aktifkan jika rapat mengundang peserta dari luar kantor BPS (Pemda, Dinas, BPS Kab/Kota, Mitra, Kampus, dll). Jika tidak dicentang, QR presensi otomatis dikunci <strong>khusus pegawai BPS yang dipilih di atas</strong>.
+                                </p>
+                            </div>
+                        </label>
+                        <span id="badgeCountTamuLuar" class="hidden inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-purple-200 text-[11px] font-bold text-purple-700 shrink-0">
+                            0 Tamu Luar
+                        </span>
+                    </div>
+
+                    <div id="panelTamuEksternal" class="{{ old('allow_tamu_eksternal') ? '' : 'hidden' }} p-4 space-y-4 bg-white">
+                        {{-- Mode Presensi Tamu Luar --}}
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <label class="flex items-start gap-2.5 p-3 rounded-xl border border-gray-200 bg-gray-50/60 hover:bg-purple-50/40 cursor-pointer transition-all has-[:checked]:border-purple-500 has-[:checked]:bg-purple-50/50">
+                                <input type="radio" name="tamu_eksternal_mode" value="open" {{ old('tamu_eksternal_mode', 'open') === 'open' ? 'checked' : '' }} class="mt-0.5 text-purple-600 focus:ring-purple-500 h-4 w-4">
+                                <div>
+                                    <div class="text-xs font-bold text-gray-800">Tamu Terdaftar &amp; Perwakilan Luar</div>
+                                    <div class="text-[11px] text-gray-500 mt-0.5">Tamu yang didaftarkan muncul di daftar hadir &amp; perwakilan instansi luar juga dapat mengisi kehadiran lewat tab Tamu.</div>
+                                </div>
+                            </label>
+                            <label class="flex items-start gap-2.5 p-3 rounded-xl border border-gray-200 bg-gray-50/60 hover:bg-purple-50/40 cursor-pointer transition-all has-[:checked]:border-purple-500 has-[:checked]:bg-purple-50/50">
+                                <input type="radio" name="tamu_eksternal_mode" value="list" {{ old('tamu_eksternal_mode') === 'list' ? 'checked' : '' }} class="mt-0.5 text-purple-600 focus:ring-purple-500 h-4 w-4">
+                                <div>
+                                    <div class="text-xs font-bold text-gray-800">Ketat: Hanya Tamu Luar Terdaftar</div>
+                                    <div class="text-[11px] text-gray-500 mt-0.5">Hanya nama tamu luar yang dicantumkan di daftar bawah yang diizinkan mengisi presensi QR.</div>
+                                </div>
+                            </label>
+                        </div>
+
+                        {{-- Pilihan Cepat Instansi / Kantor Luar --}}
+                        <div class="space-y-1.5">
+                            <span class="block text-[11px] font-bold text-gray-600 uppercase tracking-wider">Tambah Cepat Instansi / Kantor Luar:</span>
+                            <div class="flex flex-wrap gap-1.5">
+                                @foreach(['Pemprov Sulawesi Tenggara', 'Bappeda Prov. Sultra', 'Diskominfo Prov. Sultra', 'Bank Indonesia Sultra', 'BPS Kabupaten/Kota', 'Universitas Halu Oleo', 'Media / Pers'] as $presetInstansi)
+                                    <button type="button"
+                                            onclick="tambahBarisTamuLuar('', '{{ $presetInstansi }}', '', '')"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11px] font-semibold transition cursor-pointer">
+                                        <span>+ {{ $presetInstansi }}</span>
+                                    </button>
+                                @endforeach
+                            </div>
+                        </div>
+
+                        {{-- Daftar Baris Tamu Luar --}}
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-gray-700">Daftar Tamu Luar yang Diundang</span>
+                                <button type="button"
+                                        onclick="tambahBarisTamuLuar()"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-xs transition cursor-pointer">
+                                    <span>+ Tambah Tamu Luar</span>
+                                </button>
+                            </div>
+
+                            <div id="containerTamuLuar" class="space-y-2.5"></div>
+                            <p class="text-[11px] text-gray-400">
+                                Kosongkan nama jika belum mengetahui nama perwakilan instansi (mode "Tamu Terdaftar &amp; Perwakilan Luar" tetap mengizinkan tamu luar mengisi identitas saat scan QR di ruangan).
+                            </p>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             {{-- ==========================================
@@ -1123,14 +1201,102 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     };
 
-    // 4. Hitung Total Peserta Terpilih
+    // 4. Hitung Total Peserta Terpilih (Pegawai BPS + Tamu Luar)
     window.updateTotalPeserta = function () {
-        const count = document.querySelectorAll('.cb-peserta:checked').length;
+        const countBps = document.querySelectorAll('.cb-peserta:checked').length;
+        const toggleTamu = document.getElementById('toggleTamuEksternal');
+        const tamuEnabled = toggleTamu && toggleTamu.checked;
+        let countTamu = 0;
+        if (tamuEnabled) {
+            document.querySelectorAll('.baris-tamu-luar').forEach(function (row) {
+                const namaVal = (row.querySelector('input[name="tamu_nama[]"]')?.value || '').trim();
+                const instVal = (row.querySelector('input[name="tamu_instansi[]"]')?.value || '').trim();
+                if (namaVal !== '' || instVal !== '') {
+                    countTamu++;
+                }
+            });
+        }
+
         const badge = document.getElementById('badgeCountPeserta');
         if (badge) {
-            badge.textContent = count + ' Peserta Dipilih';
+            if (tamuEnabled && countTamu > 0) {
+                badge.textContent = countBps + ' Pegawai BPS + ' + countTamu + ' Tamu Luar';
+            } else if (tamuEnabled) {
+                badge.textContent = countBps + ' Pegawai BPS + Tamu Luar Aktif';
+            } else {
+                badge.textContent = countBps + ' Peserta Dipilih';
+            }
+        }
+        const badgeTamu = document.getElementById('badgeCountTamuLuar');
+        if (badgeTamu) {
+            if (tamuEnabled) {
+                badgeTamu.classList.remove('hidden');
+                badgeTamu.textContent = countTamu + ' Tamu Luar';
+            } else {
+                badgeTamu.classList.add('hidden');
+            }
         }
         syncAllGroupCheckboxes();
+    };
+
+    // 4b. Panel & Baris Dinamis Tamu Luar Kantor / Instansi
+    window.toggleTamuEksternalPanel = function () {
+        const cb = document.getElementById('toggleTamuEksternal');
+        const panel = document.getElementById('panelTamuEksternal');
+        const container = document.getElementById('containerTamuLuar');
+        if (!cb || !panel) return;
+        if (cb.checked) {
+            panel.classList.remove('hidden');
+            if (container && container.children.length === 0) {
+                tambahBarisTamuLuar();
+            }
+        } else {
+            panel.classList.add('hidden');
+        }
+        updateTotalPeserta();
+    };
+
+    window.tambahBarisTamuLuar = function (nama = '', instansi = '', jabatan = '', nip = '') {
+        const container = document.getElementById('containerTamuLuar');
+        if (!container) return;
+        const cb = document.getElementById('toggleTamuEksternal');
+        if (cb && !cb.checked) {
+            cb.checked = true;
+            const panel = document.getElementById('panelTamuEksternal');
+            if (panel) panel.classList.remove('hidden');
+        }
+
+        const escapeAttr = (str) => String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const row = document.createElement('div');
+        row.className = 'baris-tamu-luar p-3 rounded-xl bg-purple-50/40 border border-purple-200 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end';
+        row.innerHTML = `
+            <div class="sm:col-span-4">
+                <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Nama Tamu / Perwakilan</label>
+                <input type="text" name="tamu_nama[]" value="${escapeAttr(nama)}" oninput="updateTotalPeserta()" placeholder="Contoh: Dr. Rahmat Hidayat" class="w-full text-xs border-gray-300 rounded-lg p-2 bg-white text-gray-800 border focus:ring-purple-500 focus:border-purple-500">
+            </div>
+            <div class="sm:col-span-4">
+                <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Asal Kantor / Instansi</label>
+                <input type="text" name="tamu_instansi[]" value="${escapeAttr(instansi)}" oninput="updateTotalPeserta()" placeholder="Contoh: Bappeda Prov. Sultra" class="w-full text-xs border-gray-300 rounded-lg p-2 bg-white text-gray-800 border focus:ring-purple-500 focus:border-purple-500">
+            </div>
+            <div class="sm:col-span-3">
+                <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Jabatan (Opsional)</label>
+                <input type="text" name="tamu_jabatan[]" value="${escapeAttr(jabatan)}" placeholder="Contoh: Kepala Bidang" class="w-full text-xs border-gray-300 rounded-lg p-2 bg-white text-gray-800 border focus:ring-purple-500 focus:border-purple-500">
+                <input type="hidden" name="tamu_nip[]" value="${escapeAttr(nip)}">
+            </div>
+            <div class="sm:col-span-1 flex justify-end">
+                <button type="button" onclick="hapusBarisTamuLuar(this)" class="w-full sm:w-auto px-2.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition cursor-pointer" title="Hapus Tamu">
+                    &times;
+                </button>
+            </div>
+        `;
+        container.appendChild(row);
+        updateTotalPeserta();
+    };
+
+    window.hapusBarisTamuLuar = function (btn) {
+        const row = btn.closest('.baris-tamu-luar');
+        if (row) row.remove();
+        updateTotalPeserta();
     };
 
     // 5. Checkbox Pilih Semua per Grup

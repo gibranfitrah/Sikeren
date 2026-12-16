@@ -600,9 +600,12 @@
                                             <span class="text-[9px] text-slate-400 font-mono mt-1.5 font-bold">QR RUANGAN</span>
                                         </div>
                                         <div class="space-y-1.5 flex-1 w-full text-left">
-                                            <div class="flex items-center gap-1.5">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
                                                 <span class="font-bold text-slate-800 text-xs">Lembar Presensi Ruangan</span>
-                                                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-200 text-slate-600">Alternatif</span>
+                                                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-blue-700">Khusus Peserta Terpilih</span>
+                                                @if($task && method_exists($task, 'allowsExternalGuests') && $task->allowsExternalGuests())
+                                                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-100 text-purple-700 border border-purple-200">+ Tamu Luar Instansi</span>
+                                                @endif
                                             </div>
                                             <p class="text-[11px] text-slate-500 leading-relaxed">
                                                 Disediakan pula opsi mandiri jika peserta ingin memindai lembar presensi yang dipajang di layar atau ruangan rapat.

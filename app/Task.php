@@ -14,7 +14,8 @@ class Task extends Model
         'jenis', 'status', 'alasan_status', 'parent_id', 'parent', 'jenis_kegiatan', 'status_ruangan', 'status_pemimpin', 
         'surat_id', 'venue_id', 'tim_dokumentasi', 'penanggung_jawab', 'setuju_rapat', 'progress', 
         'notulen_selesai', 'materi_link', 'foto_link', 'jenis_tujuan', 'tujuan', 'sortorder',
-        'created_by', 'dibuat_oleh', 'is_jadwal_pimpinan'
+        'created_by', 'dibuat_oleh', 'is_jadwal_pimpinan',
+        'allow_tamu_eksternal', 'tamu_eksternal_mode'
     ];
 
     public function creator()
@@ -161,5 +162,209 @@ class Task extends Model
         } catch (\Exception $e) {
             \Log::error('Gagal update status kegiatan lewat tanggal: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Cek apakah task ini bertipe Rapat.
+     */
+    public function isRapatType(): bool
+    {
+        return strtolower(trim((string) ($this->jenis ?? ''))) === 'rapat';
+    }
+
+    /**
+     * Cek apakah rapat ditolak oleh Pemimpin Rapat / PJ.
+     */
+    public function isRapatRejected(): bool
+    {
+        if (!$this->isRapatType()) {
+            return false;
+        }
+        return ((int) ($this->setuju_rapat ?? 0) === 3)
+            || strtolower(trim((string) ($this->status_pemimpin ?? ''))) === 'ditolak';
+    }
+
+    /**
+     * Cek apakah rapat sudah disetujui sehingga presensi QR aktif.
+     * Untuk non-rapat (Kegiatan), otomatis dianggap aktif.
+     */
+    public function isRapatApproved(): bool
+    {
+        if (!$this->isRapatType()) {
+            return true;
+        }
+        if ($this->isRapatRejected()) {
+            return false;
+        }
+        return ((int) ($this->setuju_rapat ?? 0) === 1)
+            || strtolower(trim((string) ($this->status_pemimpin ?? ''))) === 'disetujui'
+            || strtolower(trim((string) ($this->status ?? ''))) === 'selesai';
+    }
+
+    /**
+     * Cek secara ketat apakah pegawai BPS ini benar-benar terdaftar sebagai peserta / petugas
+     * yang dipilih pada rapat/kegiatan ini (tidak boleh pegawai lain yang tidak dipilih).
+     */
+    public function isInvitedBpsParticipant($user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        $nipLama = trim((string) ($user->niplama ?? ''));
+        $nipBaru = trim((string) ($user->nipbaru ?? ''));
+        $username = strtolower(trim((string) ($user->username ?? '')));
+        $nama = trim((string) ($user->nama_lengkap ?? ''));
+        $normNama = $nama !== '' ? User::normalizePersonName($nama) : '';
+
+        $matchesToken = function (?string $raw) use ($user, $nipLama, $nipBaru, $username, $nama, $normNama): bool {
+            $val = trim((string) $raw);
+            if ($val === '' || $val === '-' || strtoupper($val) === 'EKSTERNAL') {
+                return false;
+            }
+            if ($user instanceof User && method_exists($user, 'matchesPersonIdentifier') && $user->matchesPersonIdentifier($val)) {
+                return true;
+            }
+            if ($nipLama !== '' && $nipLama !== '-' && strcasecmp($val, $nipLama) === 0) {
+                return true;
+            }
+            if ($nipBaru !== '' && $nipBaru !== '-' && strcasecmp($val, $nipBaru) === 0) {
+                return true;
+            }
+            if ($username !== '' && strcasecmp($val, $username) === 0) {
+                return true;
+            }
+            if ($nama !== '' && strcasecmp($val, $nama) === 0) {
+                return true;
+            }
+            if ($normNama !== '' && User::normalizePersonName($val) === $normNama) {
+                return true;
+            }
+            return false;
+        };
+
+        // 1. Cek di tabel penugasans (hanya baris internal BPS, bukan tamu eksternal)
+        $rows = \App\penugasan::where('id_kegiatan', $this->id)->get(['niplama', 'peserta', 'keterangan']);
+        foreach ($rows as $row) {
+            $rNip = trim((string) ($row->niplama ?? ''));
+            $rKet = (string) ($row->keterangan ?? '');
+            $isTamuRow = ($rNip === 'EKSTERNAL' || str_contains($rKet, 'Tamu Eksternal') || str_contains($rKet, 'Instansi:'));
+            if ($isTamuRow) {
+                continue;
+            }
+            if ($matchesToken($rNip) || $matchesToken($row->peserta ?? null)) {
+                return true;
+            }
+        }
+
+        // 2. Cek di kolom tasks.owners (peserta yang dicentang saat buat rapat/kegiatan)
+        $rawOwners = $this->owners;
+        $ownerList = [];
+        if (is_array($rawOwners)) {
+            $ownerList = $rawOwners;
+        } elseif (is_string($rawOwners) && trim($rawOwners) !== '') {
+            $decoded = json_decode($rawOwners, true);
+            $ownerList = is_array($decoded) ? $decoded : preg_split('/[,;\n]+/', $rawOwners);
+        }
+        foreach ($ownerList as $own) {
+            if ($matchesToken((string) $own)) {
+                return true;
+            }
+        }
+
+        // 3. Cek petugas resmi rapat yang ditunjuk di form (Notulis, Tim Dokumentasi, Pemimpin, PJ)
+        foreach ([$this->notulis ?? null, $this->tim_dokumentasi ?? null, $this->pemimpin ?? null, $this->penanggung_jawab ?? null] as $roleField) {
+            if (empty($roleField)) {
+                continue;
+            }
+            if ($matchesToken((string) $roleField)) {
+                return true;
+            }
+            foreach (preg_split('/[;\n]+/', (string) $roleField) as $part) {
+                if ($matchesToken($part)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Cek apakah rapat/kegiatan ini mengundang/mengizinkan tamu dari luar kantor/instansi.
+     */
+    public function allowsExternalGuests(): bool
+    {
+        if (!empty($this->allow_tamu_eksternal)) {
+            return true;
+        }
+
+        // Otomatis izinkan jika sudah ada baris tamu eksternal yang didaftarkan pada rapat ini
+        return \App\penugasan::where('id_kegiatan', $this->id)
+            ->where(function ($q) {
+                $q->where('niplama', 'EKSTERNAL')
+                  ->orWhere('keterangan', 'like', '%Tamu Eksternal%')
+                  ->orWhere('keterangan', 'like', '%Instansi:%');
+            })
+            ->exists();
+    }
+
+    /**
+     * Cek apakah presensi tamu luar dibatasi ketat hanya untuk nama tamu luar yang sudah didaftarkan.
+     */
+    public function isStrictExternalList(): bool
+    {
+        if (!$this->allowsExternalGuests()) {
+            return false;
+        }
+        $mode = strtolower(trim((string) ($this->tamu_eksternal_mode ?? 'open')));
+        if ($mode !== 'list') {
+            return false;
+        }
+        return $this->getInvitedExternalGuests()->isNotEmpty();
+    }
+
+    /**
+     * Ambil daftar tamu eksternal/luar instansi yang didaftarkan untuk rapat ini.
+     */
+    public function getInvitedExternalGuests()
+    {
+        $rows = \App\penugasan::where('id_kegiatan', $this->id)
+            ->where(function ($q) {
+                $q->where('niplama', 'EKSTERNAL')
+                  ->orWhere('keterangan', 'like', '%Tamu Eksternal%')
+                  ->orWhere('keterangan', 'like', '%Instansi:%');
+            })
+            ->orderBy('id', 'asc')
+            ->get();
+
+        return $rows->map(function ($p) {
+            $ket = (string) ($p->keterangan ?? '');
+            $instansi = '';
+            $jabatan = '';
+            $noWa = '';
+            if (preg_match('/Instansi:\s*([^|]+)/i', $ket, $m)) {
+                $instansi = trim($m[1]);
+            }
+            if (preg_match('/Jabatan:\s*([^|]+)/i', $ket, $m)) {
+                $jabatan = trim($m[1]);
+            }
+            if (preg_match('/No\s*WA:\s*([^|]+)/i', $ket, $m)) {
+                $noWa = trim($m[1]);
+            }
+            $nipVal = trim((string) ($p->niplama ?? ''));
+            if (strtoupper($nipVal) === 'EKSTERNAL' || $nipVal === '-') {
+                $nipVal = '';
+            }
+            return (object) [
+                'id'               => $p->id,
+                'nama'             => trim((string) ($p->peserta ?? '')),
+                'nip'              => $nipVal,
+                'instansi'         => $instansi,
+                'jabatan'          => $jabatan,
+                'no_wa'            => $noWa,
+                'status_kehadiran' => \App\Http\Controllers\LihatKegiatanController::normalizeAttendanceStatus($p->status_kehadiran ?? null),
+            ];
+        })->filter(fn ($g) => $g->nama !== '')->values();
     }
 }
