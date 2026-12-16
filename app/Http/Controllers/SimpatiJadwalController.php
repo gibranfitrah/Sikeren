@@ -1507,7 +1507,8 @@ class SimpatiJadwalController extends Controller
 
         // PENTING: Encode sebagai URL HTTPS resmi agar saat discan kamera HP bawaan (iPhone/Android)
         // langsung membuka halaman SIKEREN — bukan mencari teks mentah di Google Search!
-        $qrScanUrl = \App\Http\Controllers\KegiatanController::getQrUrl('pst-scan?qr=' . urlencode($kodeQrText));
+        $qrQuery = 'pst-scan?qr=' . urlencode($kodeQrText) . ($kodeQrId ? ('&pst_id=' . $kodeQrId) : '');
+        $qrScanUrl = \App\Http\Controllers\KegiatanController::getQrUrl($qrQuery);
         $qrcodeSvg = \SimpleSoftwareIO\QrCode\Facades\QrCode::size(260)
             ->margin(2)
             ->errorCorrection('M')

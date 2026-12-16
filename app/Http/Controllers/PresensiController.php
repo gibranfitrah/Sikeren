@@ -307,9 +307,17 @@ $lastIdSatker = DB::table('users_jabatan')
     ->leftJoinSub($latestStatuses, 'latest', function ($join) {
         $join->on('users.niplama', '=', 'latest.niplama');
     })
-    ->leftJoin('presensis', function ($join) {
+    ->leftJoin('presensis', function ($join) use ($hasIdKegCol, $hasJenisCol) {
         $join->on('users.niplama', '=', 'presensis.niplama')
              ->on('presensis.created_at', '=', 'latest.latest_created_at');
+        if ($hasIdKegCol) {
+            $join->whereNull('presensis.id_kegiatan');
+        }
+        if ($hasJenisCol) {
+            $join->where(function ($sub) {
+                $sub->whereNull('presensis.jenis_presensi')->orWhere('presensis.jenis_presensi', '')->orWhere('presensis.jenis_presensi', 'harian');
+            });
+        }
     })
     ->select('users.nama_lengkap as user_name', 'users.niplama', 'presensis.status', 'presensis.created_at', 'users_status.id_status', 'users_jabatan.id_organisasi as organisasi','users_jabatan.id_users as id')
     ->where('users_jabatan.id_satker', $lastIdSatker)
@@ -476,6 +484,20 @@ $lastIdSatker = DB::table('users_jabatan')
   
 
     
+    $applyHarianQr = function ($q) use ($hasIdKegColQr, $hasJenisColQr) {
+        if ($hasIdKegColQr) {
+            $q->whereNull('presensis.id_kegiatan');
+        }
+        if ($hasJenisColQr) {
+            $q->where(function ($sub) {
+                $sub->whereNull('presensis.jenis_presensi')
+                    ->orWhere('presensis.jenis_presensi', '')
+                    ->orWhere('presensis.jenis_presensi', 'harian');
+            });
+        }
+        return $q;
+    };
+
     if($userId === 45){
         $satker_id = $satker_id ?? 7400;
         $statuses = DB::table('users')
@@ -492,9 +514,10 @@ $lastIdSatker = DB::table('users_jabatan')
     ->leftJoinSub($latestStatuses, 'latest', function ($join) {
         $join->on('users.niplama', '=', 'latest.niplama');
     })
-    ->leftJoin('presensis', function ($join) {
+    ->leftJoin('presensis', function ($join) use ($applyHarianQr) {
         $join->on('users.niplama', '=', 'presensis.niplama')
              ->on('presensis.created_at', '=', 'latest.latest_created_at');
+        $applyHarianQr($join);
     })
     ->select('users.nama_lengkap as user_name', 'users.niplama', 'presensis.status', 'presensis.created_at', 'users_status.id_status', 'users_jabatan.id_organisasi as organisasi','users_jabatan.id_users as id')
     ->where('users_jabatan.id_satker', $satker_id)
@@ -503,11 +526,11 @@ $lastIdSatker = DB::table('users_jabatan')
     ->orderBy('created_at', 'desc')
     ->get();
     
-   $presensis = DB::table('presensis')
+   $presensisQ = DB::table('presensis')
     ->whereIn('niplama', $statuses->pluck('niplama'))
-    ->whereDate('created_at', $selectedDate)
-    ->get()
-    ->groupBy('niplama');
+    ->whereDate('created_at', $selectedDate);
+   $applyHarianQr($presensisQ);
+   $presensis = $presensisQ->get()->groupBy('niplama');
     
     }
     
@@ -526,9 +549,10 @@ $statuses = DB::table('users')
     ->leftJoinSub($latestStatuses, 'latest', function ($join) {
         $join->on('users.niplama', '=', 'latest.niplama');
     })
-    ->leftJoin('presensis', function ($join) {
+    ->leftJoin('presensis', function ($join) use ($applyHarianQr) {
         $join->on('users.niplama', '=', 'presensis.niplama')
              ->on('presensis.created_at', '=', 'latest.latest_created_at');
+        $applyHarianQr($join);
     })
     ->select('users.nama_lengkap as user_name', 'users.niplama', 'presensis.status', 'presensis.created_at', 'users_status.id_status', 'users_jabatan.id_organisasi as organisasi','users_jabatan.id_users as id')
     ->where('users_jabatan.id_satker', $lastIdSatker)
@@ -537,11 +561,11 @@ $statuses = DB::table('users')
     ->orderBy('created_at', 'desc')
     ->get();
     
-   $presensis = DB::table('presensis')
+   $presensisQ = DB::table('presensis')
     ->whereIn('niplama', $statuses->pluck('niplama'))
-    ->whereDate('created_at', $selectedDate)
-    ->get()
-    ->groupBy('niplama');
+    ->whereDate('created_at', $selectedDate);
+   $applyHarianQr($presensisQ);
+   $presensis = $presensisQ->get()->groupBy('niplama');
  }
  elseif($lastIdSatker == '7400'){   
 $statuses = DB::table('users')
@@ -558,9 +582,10 @@ $statuses = DB::table('users')
     ->leftJoinSub($latestStatuses, 'latest', function ($join) {
         $join->on('users.niplama', '=', 'latest.niplama');
     })
-    ->leftJoin('presensis', function ($join) {
+    ->leftJoin('presensis', function ($join) use ($applyHarianQr) {
         $join->on('users.niplama', '=', 'presensis.niplama')
              ->on('presensis.created_at', '=', 'latest.latest_created_at');
+        $applyHarianQr($join);
     })
     ->select('users.nama_lengkap as user_name', 'users.niplama', 'presensis.status', 'presensis.created_at', 'users_status.id_status', 'users_jabatan.id_organisasi as organisasi','users_jabatan.id_users as id')
     ->where('users_jabatan.id_satker', $lastIdSatker)
@@ -569,11 +594,11 @@ $statuses = DB::table('users')
     ->orderBy('created_at', 'desc')
     ->get();
     
-   $presensis = DB::table('presensis')
+   $presensisQ = DB::table('presensis')
     ->whereIn('niplama', $statuses->pluck('niplama'))
-    ->whereDate('created_at', $selectedDate)
-    ->get()
-    ->groupBy('niplama');
+    ->whereDate('created_at', $selectedDate);
+   $applyHarianQr($presensisQ);
+   $presensis = $presensisQ->get()->groupBy('niplama');
  }
     
      
@@ -593,9 +618,10 @@ $statuses = DB::table('users')
     ->leftJoinSub($latestStatuses, 'latest', function ($join) {
         $join->on('users.niplama', '=', 'latest.niplama');
     })
-    ->leftJoin('presensis', function ($join) {
+    ->leftJoin('presensis', function ($join) use ($applyHarianQr) {
         $join->on('users.niplama', '=', 'presensis.niplama')
              ->on('presensis.created_at', '=', 'latest.latest_created_at');
+        $applyHarianQr($join);
     })
     ->select('users.nama_lengkap as user_name', 'users.niplama', 'presensis.status', 'presensis.created_at', 'users_status.id_status', 'users_jabatan.id_organisasi as organisasi','users_jabatan.id_users as id')
     ->where('users_jabatan.id_satker', $lastIdSatker)
@@ -604,11 +630,11 @@ $statuses = DB::table('users')
     ->orderBy('created_at', 'desc')
     ->get();
     
-   $presensis = DB::table('presensis')
+   $presensisQ = DB::table('presensis')
     ->whereIn('niplama', $statuses->pluck('niplama'))
-    ->whereDate('created_at', $selectedDate)
-    ->get()
-    ->groupBy('niplama');
+    ->whereDate('created_at', $selectedDate);
+   $applyHarianQr($presensisQ);
+   $presensis = $presensisQ->get()->groupBy('niplama');
     
     }
 

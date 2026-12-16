@@ -51,13 +51,17 @@ class PresensiMobileController extends Controller
         try {
             $hasIdCol = $this->hasIdKegiatanCol();
             $hasJenisCol = $this->hasJenisPresensiCol();
+            $dateStr = substr($nowSql, 0, 10);
 
-            if ($hasIdCol && $idKegiatan !== null) {
+            if ($hasIdCol) {
                 $dupQ = DB::table('presensis')
                     ->where('niplama', $user->niplama)
-                    ->where('id_kegiatan', $idKegiatan);
+                    ->whereDate('created_at', $dateStr);
                 if ($hasJenisCol) {
                     $dupQ->where('jenis_presensi', $jenisPresensi);
+                }
+                if ($idKegiatan !== null) {
+                    $dupQ->where('id_kegiatan', $idKegiatan);
                 }
                 if ($dupQ->exists()) {
                     return;
@@ -212,26 +216,40 @@ class PresensiMobileController extends Controller
         $timezone = config('app.timezone', 'Asia/Makassar');
         $today = Carbon::now($timezone)->format('Y-m-d');
 
-        // 1. CEK APAKAH QR CODE ADALAH QR KEGIATAN / RAPAT (Semua format resmi Web SIKEREN: ID angka maupun judul/slug)
+        // 1. CEK APAKAH QR CODE ADALAH QR KEGIATAN / RAPAT (Semua format resmi Web SIKEREN: ID angka, query param, maupun judul/slug)
         $detectedTaskId = null;
         $detectedTaskSlug = null;
         if (!empty($qrCode)) {
             $cleanPath = parse_url($qrCode, PHP_URL_PATH) ?: $qrCode;
-            if (preg_match('/(?:scan-qr|daftarhadir|daftarkegiatan|detail_kegiatan|qrcode|tiket-qr|cetak-qr|verifikasi-kehadiran)\/([^\/?#]+)/i', $cleanPath, $matches)) {
+            $qrQueryStr = parse_url($qrCode, PHP_URL_QUERY) ?: '';
+            $qrQueryParams = [];
+            if ($qrQueryStr !== '') {
+                parse_str($qrQueryStr, $qrQueryParams);
+            }
+
+            if (!empty($qrQueryParams['id_kegiatan']) && is_numeric($qrQueryParams['id_kegiatan'])) {
+                $detectedTaskId = (int) $qrQueryParams['id_kegiatan'];
+            } elseif (!empty($qrQueryParams['task_id']) && is_numeric($qrQueryParams['task_id'])) {
+                $detectedTaskId = (int) $qrQueryParams['task_id'];
+            } elseif (!empty($qrQueryParams['rapat_id']) && is_numeric($qrQueryParams['rapat_id'])) {
+                $detectedTaskId = (int) $qrQueryParams['rapat_id'];
+            } elseif (preg_match('/(?:scan-qr|daftarhadir|daftarkegiatan|detail_kegiatan|qrcode|tiket-qr|cetak-qr|verifikasi-kehadiran)\/([^\/?#]+)/i', $cleanPath, $matches)) {
                 $rawRef = urldecode(trim($matches[1]));
                 if (is_numeric($rawRef)) {
                     $detectedTaskId = (int) $rawRef;
                 } elseif ($rawRef !== '') {
                     $detectedTaskSlug = $rawRef;
                 }
-            } elseif (preg_match('/(?:SIKEREN:PRESENSI|KEGIATAN):(\d+)/i', $qrCode, $matches)) {
+            } elseif (preg_match('/(?:SIKEREN:PRESENSI|KEGIATAN|RAPAT):(\d+)/i', $qrCode, $matches)) {
                 $detectedTaskId = (int) $matches[1];
             } elseif (is_numeric($qrCode) && strlen($qrCode) <= 6 && !str_starts_with($qrCode, '7400')) {
                 $detectedTaskId = (int) $qrCode;
             }
         }
-        if ($request->filled('id_kegiatan')) {
+        if ($request->filled('id_kegiatan') && is_numeric($request->id_kegiatan)) {
             $detectedTaskId = (int) $request->id_kegiatan;
+        } elseif ($request->filled('task_id') && is_numeric($request->task_id)) {
+            $detectedTaskId = (int) $request->task_id;
         }
 
         if ($detectedTaskId || $detectedTaskSlug) {
@@ -279,12 +297,23 @@ class PresensiMobileController extends Controller
                             $waktuLama = $rawWaktu;
                         }
                     }
+                    // Pastikan log di tabel presensis juga sudah tercatat dengan id_kegiatan (anti-duplikat)
+                    $jenisLogExisting = strtolower((string) ($task->jenis ?? '')) === 'rapat' ? 'rapat' : 'kegiatan';
+                    $this->insertActivityPresensiLog(
+                        $user,
+                        (int) $task->id,
+                        $jenisLogExisting,
+                        'Hadir ' . ($task->jenis ?: 'Kegiatan') . ': ' . $task->text,
+                        $nowSql
+                    );
                     return response()->json([
                         'success' => true,
                         'type'    => 'kegiatan',
                         'message' => 'Anda sudah tercatat HADIR pada ' . ($task->jenis ?: 'Kegiatan') . ' "' . $task->text . '" (' . $waktuLama . ').',
                         'data'    => [
                             'id'             => $task->id,
+                            'id_kegiatan'    => $task->id,
+                            'jenis_presensi' => $jenisLogExisting,
                             'judul'          => $task->text,
                             'jenis'          => $task->jenis ?: 'Kegiatan',
                             'tempat'         => $task->tempat ?: 'Kantor BPS Sultra',
@@ -356,21 +385,51 @@ class PresensiMobileController extends Controller
             $now = Carbon::now($timezone);
             $nowSql = $now->format('Y-m-d H:i:s');
             $nowDisplay = $now->format('H:i') . ' WITA';
-            $jadwalPstId = $request->filled('jadwal_pst_id') ? (int) $request->input('jadwal_pst_id') : null;
+
+            // Ekstrak query param ?qr= & ?pst_id= bila QR berbentuk URL (/pst-scan?qr=...&pst_id=...)
+            $qrRawCode = $qrCode;
+            $qrParamPstId = null;
+            if (!empty($qrCode) && str_contains($qrCode, '?')) {
+                $qPart = parse_url($qrCode, PHP_URL_QUERY) ?: '';
+                $qArr = [];
+                parse_str($qPart, $qArr);
+                if (!empty($qArr['qr'])) {
+                    $qrRawCode = trim((string) $qArr['qr']);
+                }
+                if (!empty($qArr['pst_id']) && is_numeric($qArr['pst_id'])) {
+                    $qrParamPstId = (int) $qArr['pst_id'];
+                }
+            }
+
+            $jadwalPstId = $request->filled('jadwal_pst_id')
+                ? (int) $request->input('jadwal_pst_id')
+                : ($request->filled('pst_id') ? (int) $request->input('pst_id') : null);
 
             $jadwalPst = null;
             if (Schema::hasTable('jadwal_layanans')) {
+                if (class_exists(\App\Support\PstRotationHelper::class)) {
+                    \App\Support\PstRotationHelper::syncDate($today);
+                }
+
                 if ($jadwalPstId) {
                     $jadwalPst = \App\JadwalLayanan::where('grup', 'pst')->find($jadwalPstId);
                 } else {
                     $jadwalPst = \App\JadwalLayanan::where('grup', 'pst')
                         ->where('tanggal', $today)
+                        ->orderBy('sesi', 'asc')
                         ->get()
                         ->first(function ($j) use ($user) {
                             $namaAktif = !empty($j->pengganti_nama) ? $j->pengganti_nama : $j->nama;
-                            return (!empty($user->niplama) && trim((string)$j->niplama) === trim((string)$user->niplama))
-                                || (!empty($j->pengganti_user_id) && (int)$j->pengganti_user_id === (int)$user->id)
-                                || (method_exists($user, 'matchesPersonIdentifier') && $user->matchesPersonIdentifier($namaAktif));
+                            if (!empty($j->pengganti_user_id) && (int) $j->pengganti_user_id === (int) $user->id) {
+                                return true;
+                            }
+                            if (empty($j->pengganti_nama) && !empty($j->user_id) && (int) $j->user_id === (int) $user->id) {
+                                return true;
+                            }
+                            if (empty($j->pengganti_nama) && !empty($j->niplama) && !empty($user->niplama) && trim((string) $j->niplama) === trim((string) $user->niplama)) {
+                                return true;
+                            }
+                            return method_exists($user, 'matchesPersonIdentifier') && $user->matchesPersonIdentifier($namaAktif);
                         });
                 }
 
@@ -384,11 +443,46 @@ class PresensiMobileController extends Controller
                 }
             }
 
+            // Pastikan id_kegiatan SELALU terisi ID PST yang valid (tidak pernah NULL di phpMyAdmin):
+            // Urutan prioritas: jadwal_layanans.id user -> Task PST hari ini -> pst_id dari QR -> kode_qrs.id -> jadwal PST hari ini
+            if (empty($jadwalPstId)) {
+                $pstTaskToday = Task::where('start_date', $today)
+                    ->where(function ($q) {
+                        $q->where('jenis_kegiatan', 'Pelayanan Statistik Terpadu (PST)')
+                          ->orWhere('text', 'like', '%Pelayanan Statistik Terpadu%')
+                          ->orWhere('text', 'like', '%(PST)%');
+                    })
+                    ->first();
+                if ($pstTaskToday) {
+                    $jadwalPstId = (int) $pstTaskToday->id;
+                }
+            }
+            if (empty($jadwalPstId) && $qrParamPstId) {
+                $jadwalPstId = $qrParamPstId;
+            }
+            if (empty($jadwalPstId) && $qrRawCode !== '' && Schema::hasTable('kode_qrs')) {
+                $qrRecId = DB::table('kode_qrs')->where('kode_qr', $qrRawCode)->value('id');
+                if ($qrRecId) {
+                    $jadwalPstId = (int) $qrRecId;
+                }
+            }
+            if (empty($jadwalPstId) && Schema::hasTable('jadwal_layanans')) {
+                $firstPstTodayId = DB::table('jadwal_layanans')
+                    ->where('grup', 'pst')
+                    ->where('tanggal', $today)
+                    ->orderBy('id', 'asc')
+                    ->value('id');
+                if ($firstPstTodayId) {
+                    $jadwalPstId = (int) $firstPstTodayId;
+                }
+            }
+
+            $shortQrTag = $qrRawCode !== '' ? Str::limit($qrRawCode, 40, '...') : '';
             $this->insertActivityPresensiLog(
                 $user,
                 $jadwalPstId,
                 'pst',
-                'Hadir Petugas PST' . ($jadwalPst ? (' Sesi ' . ($jadwalPst->sesi ?: 1)) : '') . ($qrCode !== '' ? " ({$qrCode})" : ''),
+                'Hadir Petugas PST' . ($jadwalPst ? (' Sesi ' . ($jadwalPst->sesi ?: 1)) : '') . ($shortQrTag !== '' ? " ({$shortQrTag})" : ''),
                 $nowSql
             );
 
