@@ -75,6 +75,11 @@ Route::match(['get', 'post'], 'logout', [LoginController::class, 'actionlogout']
 Route::get('/scan-qr/{id}', [KegiatanController::class, 'scanQr'])->where('id','(.*)')->name('rapat.scanQr');
 Route::get('/pst-scan', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQrScan'])->name('simpati.pst.scan');
 
+// Kartu Identitas Digital & Link QR Permanen Pegawai (untuk ID Card / Lanyard & presensi tanpa HP)
+Route::get('/pegawai/{kode}/qr.svg', [\App\Http\Controllers\PegawaiQrController::class, 'downloadQrSvg'])->name('pegawai.qr.svg');
+Route::get('/pegawai/{kode}', [\App\Http\Controllers\PegawaiQrController::class, 'show'])->name('pegawai.qr.show');
+Route::get('/id-card/{kode}', [\App\Http\Controllers\PegawaiQrController::class, 'show'])->name('pegawai.idcard.show');
+
 Route::get('/api/presensi-rapat/{id}', [KegiatanController::class, 'apiStatusPresensi'])->name('api.presensi.status');
 
 // Presensi Kehadiran Rapat (Dapat diakses oleh Pegawai BPS setelah login, atau Tamu Eksternal secara langsung)
@@ -91,6 +96,11 @@ Route::group(['middleware' => 'auth'], function () {
     // Halaman khusus QR Code Kehadiran Petugas PST (di luar menu Admin / tidak tampil di sidebar, khusus petugas PST bertugas hari ini)
     Route::get('/presensi-pst/qr', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQr'])->name('pst.qr.page');
     Route::post('/presensi-pst/qr/{id}/status', [\App\Http\Controllers\SimpatiJadwalController::class, 'pstQrCheckin'])->name('pst.qr.status');
+
+    // Direktori Link & QR Kartu Pegawai + Aksi Presensi Cepat via Scan QR Kartu Pegawai
+    Route::get('/pegawai-qr', [\App\Http\Controllers\PegawaiQrController::class, 'directory'])->name('pegawai.qr.directory');
+    Route::get('/pegawai-qr/export-csv', [\App\Http\Controllers\PegawaiQrController::class, 'exportCsv'])->name('pegawai.qr.export_csv');
+    Route::post('/pegawai/{kode}/presensi', [\App\Http\Controllers\PegawaiQrController::class, 'presensiCepat'])->name('pegawai.qr.presensi');
 
     Route::get('gantt', function () {
         $latestTask = task::latest()->first();

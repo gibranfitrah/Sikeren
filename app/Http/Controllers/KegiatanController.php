@@ -1831,6 +1831,8 @@ class KegiatanController extends Controller
         } elseif (str_contains($rawNip, '/rapat/tiket-qr/')) {
             $parts = explode('/', trim($rawNip, '/'));
             $nip = end($parts);
+        } elseif (preg_match('#/(?:pegawai|id-card)/([^/?\#]+)#i', $rawNip, $mPeg)) {
+            $nip = trim(urldecode($mPeg[1]));
         }
 
         $targetUser = null;

@@ -387,6 +387,9 @@ class SimpatiController extends Controller
         // Ambil daftar tim
         $tims = DB::table('groups')->where('niplama', $user->niplama)->pluck('grup')->toArray();
 
+        $kodePegawai = \App\Http\Controllers\PegawaiQrController::resolveKode($user);
+        $pegawaiUrl = \App\Http\Controllers\PegawaiQrController::buildEmployeeUrl($kodePegawai);
+
         return response()->json([
             'success'      => true,
             'user'         => [
@@ -400,6 +403,9 @@ class SimpatiController extends Controller
                 'nm_satker'     => self::getSatkerMap()[$jabatan->id_satker ?? '7400'] ?? 'BPS Provinsi Sulawesi Tenggara',
                 'tims'          => $tims,
                 'pindah_satker' => ($jabatan->is_pindahsatker ?? 0) == 1,
+                'kode_qr'       => $kodePegawai,
+                'pegawai_url'   => $pegawaiUrl,
+                'qr_svg_url'    => route('pegawai.qr.svg', ['kode' => $kodePegawai]),
             ],
             'qr_svg'       => $qrSvg,
         ]);

@@ -813,8 +813,31 @@
                     </div>
                 </div>
 
+                {{-- Link Permanen QR Pegawai --}}
+                <div class="w-full mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2" x-show="modalNametag.user?.pegawai_url">
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Link Permanen Pegawai (Untuk Generate QR ID Card)</div>
+                    <div class="flex items-center gap-1.5">
+                        <code class="flex-1 text-[11px] bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-800 truncate" x-text="modalNametag.user?.pegawai_url"></code>
+                        <button type="button"
+                                @click="navigator.clipboard.writeText(modalNametag.user?.pegawai_url || ''); alert('Link pegawai disalin!');"
+                                class="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10.5px] font-bold shrink-0">
+                            Salin
+                        </button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                        <a :href="modalNametag.user?.pegawai_url" target="_blank"
+                           class="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-bold">
+                            Buka Kartu &amp; Presensi &nearr;
+                        </a>
+                        <a :href="modalNametag.user?.qr_svg_url"
+                           class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[10.5px] font-bold">
+                            Unduh QR SVG
+                        </a>
+                    </div>
+                </div>
+
                 {{-- Tombol Aksi Modal --}}
-                <div class="w-full flex items-center justify-end gap-3 mt-6 pt-4 border-t border-gray-100">
+                <div class="w-full flex items-center justify-end gap-3 mt-4 pt-4 border-t border-gray-100">
                     <button @click="modalNametag.show = false" type="button" class="px-4 py-2 rounded-xl text-gray-600 hover:bg-gray-100 text-xs font-semibold transition">
                         Tutup
                     </button>

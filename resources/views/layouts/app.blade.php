@@ -432,7 +432,8 @@
                 $activeRouteName = request()->route() ? request()->route()->getName() : '';
                 $currentGrup = request('grup') ?: request('tab');
                 $simpatiOpen = str_starts_with((string) $activeRouteName, 'simpati')
-                    || str_starts_with((string) $activeRouteName, 'admin.pakaian');
+                    || str_starts_with((string) $activeRouteName, 'admin.pakaian')
+                    || $activeRouteName === 'pegawai.qr.directory';
 
                 $simpatiSub = [];
 
@@ -445,6 +446,7 @@
                     $simpatiSub[] = ['route' => 'simpati.jadwal.index', 'params' => [], 'label' => 'Kelola Jadwal'];
                     $simpatiSub[] = ['route' => 'simpati.jadwal.rekap', 'params' => [], 'label' => 'Rekap Kehadiran'];
                     $simpatiSub[] = ['route' => 'admin.pakaian.index', 'params' => [], 'label' => 'Pakaian Dinas & Hari Besar'];
+                    $simpatiSub[] = ['route' => 'pegawai.qr.directory', 'params' => [], 'label' => 'Link & QR Pegawai'];
                     if ($canManageSimpatiAdmins) {
                         $simpatiSub[] = ['route' => 'simpati.admins.index', 'params' => [], 'label' => 'Kelola Admin'];
                     }
@@ -462,6 +464,7 @@
                     if ($canManageSdm) {
                         $simpatiSub[] = ['route' => 'simpati.upacara.index', 'params' => [], 'label' => 'Petugas Upacara'];
                         $simpatiSub[] = ['route' => 'admin.pakaian.index', 'params' => [], 'label' => 'Pakaian Dinas & Hari Besar'];
+                        $simpatiSub[] = ['route' => 'pegawai.qr.directory', 'params' => [], 'label' => 'Link & QR Pegawai'];
                     }
                     if ($canManageRuangan || $canManageZoom) {
                         $simpatiSub[] = [

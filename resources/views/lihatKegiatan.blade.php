@@ -1509,7 +1509,7 @@ setInterval(refreshPresensi, 5000);
             {{-- Fallback jika kamera bermasalah / layar hitam pada browser HP non-HTTPS --}}
             <div id="camera-trouble-alert" class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
                 <p class="text-[11px] text-slate-600 font-medium">
-                    Arahkan kamera ke <strong>Tiket QR</strong> peserta. Jika kamera browser HP hitam atau tidak muncul, gunakan tombol foto di bawah:
+                    Arahkan kamera ke <strong>Tiket QR HP peserta</strong> atau <strong>QR Kartu Pegawai (ID Card / Nametag)</strong> jika peserta tidak membawa HP. Jika kamera browser HP hitam atau tidak muncul, gunakan tombol foto di bawah:
                 </p>
                 <div class="flex items-center gap-2">
                     <label for="camera-fallback-file-input" class="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-98 text-white font-bold text-xs cursor-pointer shadow-xs transition">
@@ -1814,6 +1814,11 @@ function processVerificationUrl(rawUrl) {
                 } else if (parsed.pathname.includes('/rapat/tiket-qr/')) {
                     const segs = parsed.pathname.split('/');
                     nipParam = segs[segs.length - 1];
+                } else {
+                    const mPeg = parsed.pathname.match(/\/(?:pegawai|id-card)\/([^\/]+)/i);
+                    if (mPeg && mPeg[1]) {
+                        nipParam = decodeURIComponent(mPeg[1]);
+                    }
                 }
             } else if (clean.startsWith('{') && clean.endsWith('}')) {
                 const json = JSON.parse(clean);

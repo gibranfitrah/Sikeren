@@ -910,12 +910,14 @@ class SimpatiApiService
     }
 
     /**
-     * Generate QR Nametag SVG/Code untuk Pegawai
+     * Generate QR Nametag SVG/Code untuk Pegawai (mengenkode Link QR Permanen /pegawai/{kode})
      */
     public function generateQrCodeString(User $user, int $size = 200): string
     {
-        // QR Code berisi identitas resmi pegawai untuk presensi/nametag di SIKEREN
-        $payload = $user->niplama ?: ($user->nipbaru ?: $user->username);
-        return (string) QrCode::size($size)->margin(1)->generate($payload);
+        $kode = \App\Http\Controllers\PegawaiQrController::resolveKode($user);
+        $payload = $kode !== ''
+            ? \App\Http\Controllers\PegawaiQrController::buildEmployeeUrl($kode)
+            : ($user->niplama ?: ($user->nipbaru ?: $user->username));
+        return (string) QrCode::size($size)->margin(1)->errorCorrection('M')->generate($payload);
     }
 }
