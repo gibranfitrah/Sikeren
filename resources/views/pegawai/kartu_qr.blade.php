@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Kartu Pegawai &amp; QR Presensi — {{ $nama }} | SIKEREN BPS Sultra</title>
-    <link rel="icon" type="image/png" href="{{ asset('assets/img/logo-sikeren-square.png') }}?v=4">
+    <link rel="icon" type="image/png" href="{{ asset('assets/img/logo-sikeren-square.png') }}?v=5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -209,7 +209,7 @@
         <div class="pg-header-inner">
             <a href="{{ route('home') }}" style="display:flex;align-items:center;gap:0.65rem;text-decoration:none;color:#ffffff;">
                 <div style="width:36px;height:36px;border-radius:0.65rem;background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.22);display:flex;align-items:center;justify-content:center;padding:5px;">
-                    <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=4" alt="SIKEREN" style="width:100%;height:100%;object-fit:contain;">
+                    <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=5" alt="SIKEREN" style="width:100%;height:100%;object-fit:contain;">
                 </div>
                 <div>
                     <div style="font-size:13px;font-weight:800;line-height:1.2;">Kartu Identitas &amp; QR Pegawai</div>
@@ -286,7 +286,7 @@
             <div class="idcard-landscape">
                 <div class="idcard-top-brand">
                     <div style="display:flex;align-items:center;gap:0.55rem;">
-                        <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=4" alt="SIKEREN" style="height:30px;width:30px;object-fit:contain;border-radius:6px;">
+                        <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=5" alt="SIKEREN" style="height:30px;width:30px;object-fit:contain;border-radius:6px;">
                         <div style="line-height:1.15;">
                             <div style="font-size:11px;font-weight:800;color:#0284c7;letter-spacing:0.03em;text-transform:uppercase;">BADAN PUSAT STATISTIK</div>
                             <div style="font-size:10px;font-weight:700;color:#0369a1;text-transform:uppercase;">PROVINSI SULAWESI TENGGARA</div>
@@ -364,7 +364,7 @@
             <div class="idcard-portrait">
                 <div style="height:5px;background:linear-gradient(90deg,#0284c7,#0d7477,#ea580c);"></div>
                 <div style="padding:0.9rem 1rem 0.65rem;display:flex;align-items:center;justify-content:center;gap:0.5rem;">
-                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=4" alt="BPS" style="height:28px;width:28px;object-fit:contain;border-radius:6px;">
+                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=5" alt="BPS" style="height:28px;width:28px;object-fit:contain;border-radius:6px;">
                     <div style="line-height:1.15;">
                         <div style="font-size:10px;font-weight:800;color:#0284c7;text-transform:uppercase;">BADAN PUSAT STATISTIK</div>
                         <div style="font-size:9.5px;font-weight:700;color:#0369a1;text-transform:uppercase;">PROVINSI SULAWESI TENGGARA</div>

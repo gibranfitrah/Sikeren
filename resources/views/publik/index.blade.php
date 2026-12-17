@@ -396,11 +396,11 @@
             <div class="flex items-center gap-3">
                 <a href="{{ route('publik.index') }}" class="flex items-center gap-2.5 group">
                     <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0 transition group-hover:bg-white/20">
-                        <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=4" alt="Logo K siKeren" class="w-full h-full object-contain drop-shadow-sm" onerror="this.style.display='none'">
+                        <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=5" alt="Logo K siKeren" class="w-full h-full object-contain drop-shadow-sm" onerror="this.style.display='none'">
                     </div>
                     <div>
                         <div class="flex items-center gap-2">
-                            <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=4" alt="siKeren" class="h-6 w-auto object-contain select-none">
+                            <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=5" alt="siKeren" class="h-6 w-auto object-contain select-none">
                             <span class="px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 text-[9.5px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1">
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse"></span>
                                 Publik

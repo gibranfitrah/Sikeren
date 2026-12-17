@@ -20,7 +20,7 @@
         <div class="bg-gradient-to-r @yield('banner_gradient', 'from-blue-700 via-blue-600 to-indigo-600') px-7 py-6 text-white flex items-center justify-between gap-4">
             <div class="flex items-center gap-3">
                 <div class="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center shrink-0">
-                    <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=4" alt="siKeren" class="w-full h-full object-contain drop-shadow-sm">
+                    <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=5" alt="siKeren" class="w-full h-full object-contain drop-shadow-sm">
                 </div>
                 <div>
                     <p class="text-[11px] font-bold uppercase tracking-widest text-white/80">SIKEREN &bull; BPS Prov. Sultra</p>

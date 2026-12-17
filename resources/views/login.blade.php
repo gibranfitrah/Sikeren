@@ -203,8 +203,8 @@
         <div class="w-full md:w-1/2 p-8 md:p-12 flex flex-col justify-center">
             
             <div class="text-center mb-8">
-                <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=4" alt="Logo K siKeren" class="sikeren-mini-logo w-16 h-16 mx-auto mb-3 drop-shadow-sm cursor-pointer object-contain">
-                <img src="{{ asset('assets/img/logo-sikeren.png') }}?v=4" alt="siKeren" class="h-12 w-auto mx-auto object-contain select-none">
+                <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=5" alt="Logo K siKeren" class="sikeren-mini-logo w-16 h-16 mx-auto mb-3 drop-shadow-sm cursor-pointer object-contain">
+                <img src="{{ asset('assets/img/logo-sikeren.png') }}?v=5" alt="siKeren" class="h-12 w-auto mx-auto object-contain select-none">
                 <p class="text-gray-500 mt-2 font-medium">Sistem Kegiatan Terencana</p>
             </div>
 
@@ -325,8 +325,8 @@
                 <!-- Wrapper melayang + 3D tilt -->
                 <div class="sikeren-float-wrap w-full max-w-sm flex items-center justify-center">
                     <div id="sikerenLogoCard" class="sikeren-logo-card w-full" title="siKeren — Sistem Kegiatan Terencana">
-                        <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=4" alt="Logo siKeren" class="w-full h-auto block select-none pointer-events-none" draggable="false">
-                        <div class="sikeren-logo-shine" style="-webkit-mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=4'); mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=4');"></div>
+                        <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=5" alt="Logo siKeren" class="w-full h-auto block select-none pointer-events-none" draggable="false">
+                        <div class="sikeren-logo-shine" style="-webkit-mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=5'); mask-image: url('{{ asset('assets/img/logo-sikeren-white.png') }}?v=5');"></div>
                     </div>
                 </div>
             </div>

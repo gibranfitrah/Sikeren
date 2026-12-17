@@ -258,12 +258,12 @@
         <div class="h-16 shrink-0 flex items-center px-3.5 border-b border-slate-800/80 bg-slate-950/40">
             <a href="/dashboard" class="flex items-center gap-2.5 group w-full overflow-hidden" :title="sidebarCollapsed ? 'siKeren Dashboard' : ''">
                 <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0 p-1.5 group-hover:scale-105 transition-transform duration-200">
-                    <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=4" alt="Logo K siKeren"
+                    <img src="{{ asset('assets/img/logo-sikeren-k-white.png') }}?v=5" alt="Logo K siKeren"
                          class="w-full h-full object-contain drop-shadow-sm"
                          onerror="this.style.display='none'">
                 </div>
                 <div class="sidebar-text flex flex-col justify-center min-w-0">
-                    <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=4" alt="siKeren"
+                    <img src="{{ asset('assets/img/logo-sikeren-white.png') }}?v=5" alt="siKeren"
                          class="h-7 w-auto object-contain select-none" style="max-width: 130px; object-position: left center;">
                     <span class="text-[9.5px] font-semibold text-slate-400 tracking-wider uppercase leading-none mt-1">
                         BPS PROV SULTRA
