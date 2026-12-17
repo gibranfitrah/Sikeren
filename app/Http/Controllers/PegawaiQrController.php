@@ -179,8 +179,17 @@ class PegawaiQrController extends Controller
             : [];
 
         $satkerName = 'BPS Provinsi Sulawesi Tenggara';
-        $fotoUrl = $user ? SsoAuth::avatarUrl($user) : SsoAuth::defaultAvatarDataUri();
-        $fallbackFoto = SsoAuth::defaultAvatarDataUri();
+        $fotoUrl = $user
+            ? SsoAuth::avatarUrl($user)
+            : SsoAuth::initialsAvatarDataUri($nama);
+        $fallbackFoto = SsoAuth::initialsAvatarDataUri($nama);
+        $canUploadFoto = $scanner && (
+            $scanner->isAdmin()
+            || SimpatiRoles::isSuperAdmin($scanner)
+            || SimpatiRoles::canManageSdm($scanner)
+            || SimpatiRoles::canAbsenSatpam($scanner)
+            || ($user && (int) $scanner->id === (int) $user->id)
+        );
 
         // URL Permanen & SVG QR Code
         $pegawaiUrl = self::buildEmployeeUrl($resolvedKode);
@@ -375,8 +384,65 @@ class PegawaiQrController extends Controller
             'isLoggedIn',
             'canAbsenSatpam',
             'canAbsenPst',
+            'canUploadFoto',
             'cetakMode'
         ));
+    }
+
+    /**
+     * Unggah foto resmi ID Card untuk pegawai tertentu (hanya Super Admin, Admin SDM/Satpam/CS, atau pegawai ybs).
+     */
+    public function uploadFoto(Request $request, string $kode)
+    {
+        $scanner = SsoAuth::user();
+        if (!$scanner) {
+            return response()->json(['success' => false, 'message' => 'Silakan login SSO terlebih dahulu.'], 401);
+        }
+
+        $resolved = $this->resolvePerson($kode);
+        $user = $resolved['user'];
+        $petugas = $resolved['petugas'];
+        if (!$user && !$petugas) {
+            return response()->json(['success' => false, 'message' => 'Pegawai tidak ditemukan.'], 404);
+        }
+
+        $allowed = $scanner->isAdmin()
+            || SimpatiRoles::isSuperAdmin($scanner)
+            || SimpatiRoles::canManageSdm($scanner)
+            || SimpatiRoles::canAbsenSatpam($scanner)
+            || ($user && (int) $scanner->id === (int) $user->id);
+        if (!$allowed) {
+            return response()->json(['success' => false, 'message' => 'Anda tidak memiliki hak akses untuk mengubah foto pegawai ini.'], 403);
+        }
+
+        $request->validate([
+            'foto' => 'required|image|mimes:jpg,jpeg,png,webp|max:3072',
+        ], [
+            'foto.required' => 'Pilih file foto terlebih dahulu.',
+            'foto.image'    => 'File harus berupa gambar.',
+            'foto.mimes'    => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+            'foto.max'      => 'Ukuran foto maksimal 3 MB.',
+        ]);
+
+        $key = $user ? SsoAuth::avatarKey($user) : ('ptg_' . preg_replace('/[^a-zA-Z0-9]/', '', $resolved['kode']));
+        $dir = SsoAuth::avatarDir();
+        foreach ((glob($dir . '/avatar_' . $key . '_*.{jpg,jpeg,png,webp}', GLOB_BRACE) ?: []) as $old) {
+            @unlink($old);
+        }
+
+        $file = $request->file('foto');
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            $ext = 'jpg';
+        }
+        $filename = 'avatar_' . $key . '_' . time() . '.' . $ext;
+        $file->move($dir, $filename);
+
+        return response()->json([
+            'success'  => true,
+            'foto_url' => url('/sso/avatar/' . rawurlencode($filename)),
+            'message'  => 'Foto kartu pegawai berhasil diperbarui.',
+        ]);
     }
 
     /**

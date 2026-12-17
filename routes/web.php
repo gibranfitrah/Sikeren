@@ -101,6 +101,7 @@ Route::group(['middleware' => 'auth'], function () {
     Route::get('/pegawai-qr', [\App\Http\Controllers\PegawaiQrController::class, 'directory'])->name('pegawai.qr.directory');
     Route::get('/pegawai-qr/export-csv', [\App\Http\Controllers\PegawaiQrController::class, 'exportCsv'])->name('pegawai.qr.export_csv');
     Route::post('/pegawai/{kode}/presensi', [\App\Http\Controllers\PegawaiQrController::class, 'presensiCepat'])->name('pegawai.qr.presensi');
+    Route::post('/pegawai/{kode}/foto', [\App\Http\Controllers\PegawaiQrController::class, 'uploadFoto'])->name('pegawai.qr.upload_foto');
 
     Route::get('gantt', function () {
         $latestTask = task::latest()->first();

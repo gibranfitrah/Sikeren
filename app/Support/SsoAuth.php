@@ -172,24 +172,73 @@ class SsoAuth
     }
 
     /**
-     * Kunci file unik per pegawai (berdasarkan NIP lama, username, atau ID user) untuk foto profil kustom.
+     * Cek apakah $user yang diminta benar-benar sama dengan pengguna yang sedang login di sesi saat ini.
+     * Penting agar foto sesi (misal foto admin yang login) TIDAK pernah terbaca sebagai foto pegawai lain.
+     */
+    public static function isSameAsSessionUser(?User $user): bool
+    {
+        if (!$user) {
+            return true;
+        }
+        $sess = self::data();
+        if (empty($sess)) {
+            return false;
+        }
+
+        $sUid = (int) ($sess['user_id'] ?? 0);
+        if ($sUid > 0 && !empty($user->id) && (int) $user->id === $sUid) {
+            return true;
+        }
+        $sNip = trim((string) ($sess['nip'] ?? ''));
+        $uNip = trim((string) ($user->niplama ?? ''));
+        if ($sNip !== '' && $sNip !== '-' && $uNip !== '' && $uNip !== '-' && $sNip === $uNip) {
+            return true;
+        }
+        $sNipBaru = trim((string) ($sess['nipbaru'] ?? ''));
+        $uNipBaru = trim((string) ($user->nipbaru ?? ''));
+        if ($sNipBaru !== '' && $sNipBaru !== '-' && $uNipBaru !== '' && $uNipBaru !== '-' && $sNipBaru === $uNipBaru) {
+            return true;
+        }
+        $sUser = strtolower(trim((string) ($sess['username'] ?? '')));
+        $uUser = strtolower(trim((string) ($user->username ?? '')));
+        if ($sUser !== '' && $uUser !== '' && $sUser === $uUser) {
+            return true;
+        }
+        $sEmail = strtolower(trim((string) ($sess['email'] ?? '')));
+        $uEmail = strtolower(trim((string) ($user->email ?? '')));
+        if ($sEmail !== '' && $uEmail !== '' && $sEmail === $uEmail) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Kunci file unik per pegawai (berdasarkan NIP lama, NIP baru, username, atau ID user) untuk foto profil kustom.
      */
     public static function avatarKey(?User $user = null): string
     {
+        $explicit = $user !== null;
         $u = $user ?: self::user();
-        $nip = trim((string) ($u->niplama ?? self::data('nip', '')));
+
+        $nip = trim((string) ($u->niplama ?? ($explicit ? '' : self::data('nip', ''))));
         $nipClean = preg_replace('/[^a-zA-Z0-9]/', '', $nip);
         if ($nipClean !== '' && strlen($nipClean) >= 5) {
             return 'nip_' . strtolower($nipClean);
         }
 
-        $username = trim((string) ($u->username ?? self::data('username', '')));
+        $nipBaru = trim((string) ($u->nipbaru ?? ($explicit ? '' : self::data('nipbaru', ''))));
+        $nipBaruClean = preg_replace('/[^a-zA-Z0-9]/', '', $nipBaru);
+        if ($nipBaruClean !== '' && strlen($nipBaruClean) >= 5) {
+            return 'nip_' . strtolower($nipBaruClean);
+        }
+
+        $username = trim((string) ($u->username ?? ($explicit ? '' : self::data('username', ''))));
         $userClean = preg_replace('/[^a-zA-Z0-9_]/', '', $username);
         if ($userClean !== '') {
             return 'usr_' . strtolower($userClean);
         }
 
-        $uid = $u ? (int) $u->id : (int) self::data('user_id', 0);
+        $uid = $u ? (int) $u->id : ($explicit ? 0 : (int) self::data('user_id', 0));
         return 'id_' . max(1, $uid);
     }
 
@@ -203,6 +252,59 @@ class SsoAuth
             @mkdir($dir, 0775, true);
         }
         return $dir;
+    }
+
+    /**
+     * Simpan cache URL foto resmi SSO per pegawai agar foto masing-masing pegawai dapat tampil di Kartu QR.
+     */
+    public static function rememberSsoPhoto(?User $user, ?string $fotoUrl): void
+    {
+        $clean = trim((string) $fotoUrl);
+        if (!$user || $clean === '' || str_contains($clean, '/sso/avatar/')) {
+            return;
+        }
+        try {
+            $key = self::avatarKey($user);
+            $path = self::avatarDir() . '/sso_photo_map.json';
+            $map = [];
+            if (is_file($path)) {
+                $decoded = json_decode((string) @file_get_contents($path), true);
+                if (is_array($decoded)) {
+                    $map = $decoded;
+                }
+            }
+            if (($map[$key] ?? '') !== $clean) {
+                $map[$key] = $clean;
+                @file_put_contents($path, json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            }
+        } catch (\Throwable $e) {
+            // Abaikan error tulis file cache foto
+        }
+    }
+
+    /**
+     * Ambil URL foto SSO tersimpan milik pegawai tertentu (hanya milik pegawai tersebut, tidak pernah milik user lain).
+     */
+    public static function cachedSsoPhotoUrl(?User $user): ?string
+    {
+        if (!$user) {
+            return null;
+        }
+        try {
+            $path = storage_path('app/avatars/sso_photo_map.json');
+            if (!is_file($path)) {
+                return null;
+            }
+            $map = json_decode((string) @file_get_contents($path), true);
+            if (!is_array($map)) {
+                return null;
+            }
+            $key = self::avatarKey($user);
+            $url = trim((string) ($map[$key] ?? ''));
+            return $url !== '' ? $url : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**
@@ -238,7 +340,46 @@ class SsoAuth
     }
 
     /**
-     * URL foto profil final: Prioritas 1) Foto kustom unggahan sendiri -> 2) Foto SSO BPS -> 3) Avatar default bersih.
+     * SVG data URI avatar inisial khusus per pegawai (misal "AD" untuk Abdul Djalil)
+     * saat pegawai belum mengunggah foto atau belum pernah login SSO.
+     */
+    public static function initialsAvatarDataUri(string $nama = ''): string
+    {
+        $clean = trim(explode(',', $nama)[0] ?? $nama);
+        $parts = preg_split('/\s+/', $clean) ?: [];
+        $initials = '';
+        foreach ($parts as $p) {
+            $ch = preg_replace('/[^A-Za-z]/', '', $p);
+            if ($ch !== '') {
+                $initials .= strtoupper(substr($ch, 0, 1));
+            }
+            if (strlen($initials) >= 2) {
+                break;
+            }
+        }
+        if ($initials === '') {
+            return self::defaultAvatarDataUri();
+        }
+        $safe = htmlspecialchars($initials, ENT_QUOTES, 'UTF-8');
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 220">'
+            . '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+            . '<stop offset="0%" stop-color="#e0f2fe"/><stop offset="100%" stop-color="#ccfbf1"/>'
+            . '</linearGradient></defs>'
+            . '<rect width="180" height="220" fill="url(#g)"/>'
+            . '<circle cx="90" cy="82" r="36" fill="#0d7477" opacity="0.16"/>'
+            . '<path d="M32 204c8-36 32-54 58-54s50 18 58 54z" fill="#0d7477" opacity="0.16"/>'
+            . '<text x="90" y="102" text-anchor="middle" font-family="Arial,sans-serif" font-size="48" font-weight="800" fill="#0f766e">' . $safe . '</text>'
+            . '<text x="90" y="196" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="#475569">BPS PROV. SULTRA</text>'
+            . '</svg>';
+        return 'data:image/svg+xml;base64,' . base64_encode($svg);
+    }
+
+    /**
+     * URL foto profil final khusus milik $user:
+     * 1) Foto kustom unggahan milik $user
+     * 2) Foto SSO sesi (HANYA jika $user adalah pengguna yang sedang login!)
+     * 3) Cache foto SSO milik $user (jika pernah login SSO sebelumnya)
+     * 4) Avatar inisial/default bersih (TIDAK PERNAH menampilkan foto pegawai lain).
      */
     public static function avatarUrl(?User $user = null): string
     {
@@ -247,9 +388,27 @@ class SsoAuth
             return $custom;
         }
 
-        $ssoFoto = trim((string) self::data('foto', ''));
-        if ($ssoFoto !== '') {
-            return $ssoFoto;
+        // Hanya pakai foto sesi aktif jika memang untuk pengguna yang sedang login
+        if ($user === null || self::isSameAsSessionUser($user)) {
+            $ssoFoto = trim((string) self::data('foto', ''));
+            if ($ssoFoto !== '') {
+                return $ssoFoto;
+            }
+        }
+
+        // Cek cache foto SSO khusus milik pegawai ini
+        if ($user !== null) {
+            $cached = self::cachedSsoPhotoUrl($user);
+            if ($cached !== null) {
+                return $cached;
+            }
+            $attrFoto = trim((string) ($user->foto ?? ($user->url_foto ?? '')));
+            if ($attrFoto !== '' && filter_var($attrFoto, FILTER_VALIDATE_URL)) {
+                return $attrFoto;
+            }
+            if (!empty($user->nama_lengkap)) {
+                return self::initialsAvatarDataUri((string) $user->nama_lengkap);
+            }
         }
 
         return self::defaultAvatarDataUri();

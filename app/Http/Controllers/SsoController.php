@@ -1022,6 +1022,9 @@ class SsoController extends Controller
             $request->session()->put('sso_original_foto', (string) $ssoData['foto']);
         }
         $userObj = $boundUser ?: self::buildUserFromSession($ssoData);
+        if (!empty($ssoData['foto']) && !str_contains((string) $ssoData['foto'], '/sso/avatar/')) {
+            SsoAuth::rememberSsoPhoto($userObj, (string) $ssoData['foto']);
+        }
         $customAvatar = SsoAuth::customAvatarUrl($userObj);
         if ($customAvatar !== null) {
             $ssoData['foto'] = $customAvatar;

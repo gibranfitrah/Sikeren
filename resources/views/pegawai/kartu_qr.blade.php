@@ -263,6 +263,12 @@
                     <button type="button" onclick="window.print()" class="pg-action-btn" style="background:#0f172a;color:#ffffff;">
                         Cetak ID Card
                     </button>
+                    @if($canUploadFoto ?? false)
+                        <label for="uploadFotoPegawaiInput" class="pg-action-btn" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;margin:0;">
+                            Ganti Foto
+                        </label>
+                        <input type="file" id="uploadFotoPegawaiInput" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="uploadFotoKartu(this)">
+                    @endif
                 </div>
             </div>
 
@@ -627,6 +633,37 @@
             }).catch(() => {
                 prompt('Salin link pegawai berikut:', url);
             });
+        }
+
+        async function uploadFotoKartu(input) {
+            if (!input.files || !input.files[0]) return;
+            const formData = new FormData();
+            formData.append('foto', input.files[0]);
+            Swal.fire({ title: 'Mengunggah Foto...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            try {
+                const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                const r = await fetch(@json(route('pegawai.qr.upload_foto', ['kode' => $resolvedKode], false)), {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': csrf,
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json'
+                    },
+                    credentials: 'same-origin',
+                    body: formData
+                });
+                const data = await r.json();
+                if (r.ok && data.success) {
+                    await Swal.fire({ icon: 'success', title: 'Foto Diperbarui!', text: data.message, timer: 1500, showConfirmButton: false });
+                    window.location.reload();
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Gagal', text: data.message || 'Gagal mengunggah foto.' });
+                }
+            } catch (e) {
+                Swal.fire({ icon: 'error', title: 'Kesalahan', text: 'Gagal terhubung ke server.' });
+            } finally {
+                input.value = '';
+            }
         }
 
         function downloadQrPng() {
