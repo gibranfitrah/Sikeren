@@ -83,34 +83,6 @@ class DressCodeHelper
             'catatan'       => 'Pagi pukul 07.30 s.d. 10.00 WITA bebas berolahraga (pakaian olahraga). Setelah pukul 10.00 WITA mengenakan seragam atasan batik dan celana hitam.',
             'jam_olahraga'  => '07.30 - 10.00 WITA',
         ],
-        6 => [
-            'hari'          => 'Sabtu',
-            'atasan'        => 'Bebas Rapi / Casual Dinas',
-            'bawahan'       => 'Celana Bebas Rapi',
-            'deskripsi'     => 'Hari Libur / Akhir Pekan',
-            'color_theme'   => 'gray',
-            'logo'          => 'khusus',
-            'atasan_hex'    => '#64748b',
-            'bawahan_hex'   => '#334155',
-            'badge_bg'      => 'bg-gray-600 text-white',
-            'border_color'  => 'border-gray-200',
-            'bg_light'      => 'bg-gray-50',
-            'catatan'       => 'Hari Libur / Akhir Pekan. Bagi pegawai dengan tugas piket/lembur diperkenankan mengenakan pakaian bebas rapi dan sopan.',
-        ],
-        0 => [
-            'hari'          => 'Minggu',
-            'atasan'        => 'Bebas Rapi / Casual Dinas',
-            'bawahan'       => 'Celana Bebas Rapi',
-            'deskripsi'     => 'Hari Libur / Akhir Pekan',
-            'color_theme'   => 'gray',
-            'logo'          => 'khusus',
-            'atasan_hex'    => '#64748b',
-            'bawahan_hex'   => '#334155',
-            'badge_bg'      => 'bg-gray-600 text-white',
-            'border_color'  => 'border-gray-200',
-            'bg_light'      => 'bg-gray-50',
-            'catatan'       => 'Hari Libur / Akhir Pekan.',
-        ],
     ];
 
     /**
@@ -166,6 +138,31 @@ class DressCodeHelper
 
         $namaHari = self::getNamaHariIndonesia($dayOfWeek);
         $tanggalFormatted = $carbonDate->translatedFormat('l, d F Y');
+
+        // Sabtu (6) & Minggu (0): Hari Libur / Akhir Pekan — tidak ada jadwal seragam dinas
+        if ($dayOfWeek === 0 || $dayOfWeek === 6) {
+            return [
+                'today'        => [
+                    'is_weekend'        => true,
+                    'has_schedule'      => false,
+                    'is_korpri'         => false,
+                    'is_adat'           => false,
+                    'hari'              => $namaHari,
+                    'hari_kode'         => $dayOfWeek,
+                    'tanggal_formatted' => $tanggalFormatted,
+                    'atasan'            => '',
+                    'bawahan'           => '',
+                    'logo'              => 'none',
+                    'deskripsi'         => '',
+                    'badge_label'       => '',
+                    'theme'             => 'gray',
+                    'catatan'           => '',
+                    'is_jumat'          => false,
+                    'is_olahraga_now'   => false,
+                ],
+                'weekly_rules' => self::getWeeklySummary(),
+            ];
+        }
 
         // Pengecekan Khusus Hari Jumat (Olahraga Pagi 07.30 - 10.00 WITA)
         $isJumat = ($dayOfWeek === 5);
@@ -340,6 +337,12 @@ class DressCodeHelper
             foreach ($sortedRules as $r) {
                 $hk = $r->hari_kode;
                 $nameLower = strtolower(trim((string) ($r->nama_hari ?? '')));
+                // Hapus Sabtu & Minggu dari daftar jadwal seragam (akhir pekan libur)
+                if ($nameLower === 'sabtu' || str_starts_with($nameLower, 'sabtu ')
+                    || $nameLower === 'minggu' || str_starts_with($nameLower, 'minggu ')
+                    || ($hk !== null && ((int)$hk === 0 || (int)$hk === 6))) {
+                    continue;
+                }
                 // Pulihkan hari_kode otomatis bila sebelumnya sempat ter-reset NULL
                 if ($hk === null) {
                     foreach ($weekdayCodeByName as $dayName => $code) {

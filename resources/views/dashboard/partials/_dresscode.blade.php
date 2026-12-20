@@ -15,7 +15,7 @@
             $canManagePakaian = \App\Support\SsoAuth::user() && \App\Support\SimpatiRoles::canManageSdm(\App\Support\SsoAuth::user());
         @endphp
 
-        @if($todayDc)
+        @if($todayDc && empty($todayDc['is_weekend']) && !empty($todayDc['atasan']))
         <div x-data="{
                 showPakaianModal: false,
                 activePakaianTab: 'jadwal',
