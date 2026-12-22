@@ -71,7 +71,7 @@
         {{-- KOP SURAT / HEADER RESMI BPS --}}
         <div class="border-b-2 border-slate-800 pb-5 mb-6 text-center">
             <div class="flex items-center justify-center gap-3 mb-2">
-                <img src="{{ asset('assets/img/logo-bps.png') }}" alt="Logo BPS" class="h-12 w-auto object-contain" onerror="this.style.display='none'">
+                <img src="{{ asset('assets/img/logo-bps.png') }}?v=1" alt="Logo BPS" class="h-12 w-auto object-contain" onerror="this.style.display='none'">
                 <div>
                     <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-800 leading-tight">
                         Badan Pusat Statistik

@@ -10,6 +10,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
 @section('content')
 <div class="max-w-7xl mx-auto space-y-6 pb-12" x-data="{
          modalOpen: {{ $selectedRapat ? 'true' : 'false' }},
+         editingBookingId: null,
          detailModalOpen: false,
          selectedBooking: null,
          selectedVenueId: '{{ $selectedRapat->venue_id ?? 1 }}',
@@ -152,6 +153,8 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
           },
 
           openBookingModal(venueId = null, zoomAcc = null, time = null) {
+              this.editingBookingId = null;
+              this.bookingErrorMsg = '';
               if (venueId) {
                   this.selectedVenueId = venueId;
                   this.tipePertemuan = 'offline';
@@ -284,7 +287,18 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                  const data = await res.json().catch(() => null);
 
                  if (res.ok && data && data.success) {
-                     window.location.replace(data.redirect || ('/booking-ruangan?date=' + encodeURIComponent(this.bookingDate)));
+                     const targetUrl = data.redirect || ('/booking-ruangan?date=' + encodeURIComponent(this.bookingDate));
+                     if (window.Swal && data.message) {
+                         await window.Swal.fire({
+                             icon: 'success',
+                             title: this.editingBookingId ? 'Perubahan Berhasil' : 'Reservasi Berhasil',
+                             text: data.message,
+                             confirmButtonColor: '#059669',
+                             timer: 2000,
+                             timerProgressBar: true
+                         });
+                     }
+                     window.location.replace(targetUrl);
                      return;
                   }
 
@@ -1276,6 +1290,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
 
             <form action="{{ route('booking-ruangan.store', [], false) }}" method="POST" @submit.prevent="submitBooking($event)" class="flex flex-col h-full max-h-[90vh]">
                 @csrf
+                <input type="hidden" name="booking_id" :value="editingBookingId || ''">
                 <input type="hidden" name="task_id" :value="taskId">
                 <input type="hidden" name="sofa_config" :value="sofaDepan === 'dengan' ? 'dengan_sofa' : 'tanpa_sofa'">
 
@@ -1286,11 +1301,11 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21"/></svg>
                         </div>
                         <div>
-                            <h3 class="text-base font-bold text-gray-900">Form Booking Ruangan & Zoom</h3>
-                            <p class="text-xs text-gray-500">Pilih ruangan rapat fisik, akun zoom, dan konfigurasi kebutuhan sarpras.</p>
+                            <h3 class="text-base font-bold text-gray-900" x-text="editingBookingId ? 'Ubah Jadwal (Reschedule) Booking Ruangan & Zoom' : 'Form Booking Ruangan & Zoom'">Form Booking Ruangan & Zoom</h3>
+                            <p class="text-xs text-gray-500" x-text="editingBookingId ? 'Perbarui tanggal, jam, ruangan, atau akun Zoom untuk reservasi ini.' : 'Pilih ruangan rapat fisik, akun zoom, dan konfigurasi kebutuhan sarpras.'">Pilih ruangan rapat fisik, akun zoom, dan konfigurasi kebutuhan sarpras.</p>
                         </div>
                     </div>
-                    <button type="button" @click="modalOpen = false"
+                    <button type="button" @click="modalOpen = false; editingBookingId = null;"
                         class="text-gray-400 hover:text-gray-600 text-2xl font-bold p-1 leading-none rounded-lg hover:bg-gray-100 w-8 h-8 flex items-center justify-center transition">&times;</button>
                 </div>
 
@@ -2261,7 +2276,7 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                     </button>
                     <button type="submit" :disabled="isSubmitting"
                         class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-75 disabled:cursor-wait text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5">
-                        <span x-show="!isSubmitting">Konfirmasi Reservasi &rarr;</span>
+                        <span x-show="!isSubmitting" x-text="editingBookingId ? 'Simpan Perubahan Jadwal →' : 'Konfirmasi Reservasi →'">Konfirmasi Reservasi &rarr;</span>
                         <span x-show="isSubmitting" class="inline-flex items-center gap-2" style="display:none;">
                             <svg class="animate-spin h-3.5 w-3.5 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
                             <span>Menyimpan Reservasi...</span>
@@ -2443,10 +2458,21 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                             {{-- Tombol Edit dengan Icon --}}
                             <button type="button"
                                     @click="
+                                        editingBookingId = selectedBooking.id || null;
+                                        bookingErrorMsg = '';
                                         namaAcara = selectedBooking.nama_acara || '';
                                         penyelenggara = selectedBooking.penyelenggara || '';
                                         jumlahPeserta = selectedBooking.jumlah_peserta || 25;
-                                        selectedVenueId = selectedBooking.venue_id || '1';
+                                        if (selectedBooking.venue_id) {
+                                            selectedVenueId = String(selectedBooking.venue_id);
+                                            namaRuanganCustom = '';
+                                        } else if (selectedBooking.nama_ruangan) {
+                                            selectedVenueId = 'lainnya';
+                                            namaRuanganCustom = selectedBooking.nama_ruangan;
+                                        } else {
+                                            selectedVenueId = '1';
+                                            namaRuanganCustom = '';
+                                        }
                                         tipePertemuan = selectedBooking.tipe_pertemuan || 'offline';
                                         zoomAccount = selectedBooking.zoom_account || 'zoom_1';
                                         bookingDate = selectedBooking.booking_date || '';
@@ -2454,8 +2480,12 @@ $isToday = $isToday ?? ($selectedDate === \Carbon\Carbon::today()->format('Y-m-d
                                         endTime = selectedBooking.end_time ? selectedBooking.end_time.substring(0, 5) : '11:00';
                                         taskId = selectedBooking.task_id || '';
                                         keterangan = selectedBooking.keterangan || '';
+                                        if (selectedBooking.layout_meja) layoutMeja = selectedBooking.layout_meja;
+                                        sofaConfig = selectedBooking.sofa_config || 'tanpa_sofa';
+                                        sofaDepan = (sofaConfig === 'dengan_sofa') ? 'dengan' : 'tanpa';
                                         detailModalOpen = false;
                                         modalOpen = true;
+                                        fetchCapacity();
                                     "
                                     class="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer">
                                 <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

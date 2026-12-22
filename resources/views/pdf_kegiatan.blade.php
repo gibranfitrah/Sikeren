@@ -113,13 +113,19 @@
     @endphp
 
     {{-- KOP SURAT RESMI BPS --}}
+    @php
+        $bpsLogoPath = file_exists(public_path('assets/img/logo-bps.png'))
+            ? public_path('assets/img/logo-bps.png')
+            : (file_exists(public_path('assets/img/favicon.png')) ? public_path('assets/img/favicon.png') : null);
+        $bpsLogoBase64 = ($bpsLogoPath && is_readable($bpsLogoPath))
+            ? 'data:image/png;base64,' . base64_encode(file_get_contents($bpsLogoPath))
+            : null;
+    @endphp
     <table class="header-table" cellpadding="0" cellspacing="0">
         <tr>
             <td class="header-logo">
-                @if(file_exists(public_path('assets/img/logo-sikeren-square.png')))
-                    <img src="{{ public_path('assets/img/logo-sikeren-square.png') }}" alt="Logo" style="height: 68px; width: auto;">
-                @elseif(file_exists(public_path('assets/img/logo-sikeren.png')))
-                    <img src="{{ public_path('assets/img/logo-sikeren.png') }}" alt="Logo" style="height: 60px; width: auto;">
+                @if($bpsLogoBase64)
+                    <img src="{{ $bpsLogoBase64 }}" alt="Logo BPS" style="height: 68px; width: auto;">
                 @endif
             </td>
             <td class="header-text">

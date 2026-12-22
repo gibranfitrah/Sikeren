@@ -2000,6 +2000,18 @@
 
                     </button>
 
+                    <button type="button"
+
+                            @click="setCalFilter('booking')"
+
+                            :class="calFilter === 'booking' ? 'bg-white text-teal-700 font-bold shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+
+                            class="px-2.5 py-1 rounded-lg text-xs transition cursor-pointer">
+
+                        Booking Ruangan
+
+                    </button>
+
                     <button type="button" 
 
                             @click="setCalFilter('all')"
@@ -2047,6 +2059,14 @@
                         <span class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"></span>
 
                         <span>Kegiatan</span>
+
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+
+                        <span class="w-2.5 h-2.5 rounded-full inline-block" style="background-color: #0d9488;"></span>
+
+                        <span>Booking Ruangan</span>
 
                     </div>
 

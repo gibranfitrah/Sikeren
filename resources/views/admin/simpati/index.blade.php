@@ -784,7 +784,7 @@
                 <div id="print-nametag-area" class="w-80 bg-white rounded-2xl border-2 border-blue-900 shadow-md p-5 flex flex-col items-center text-center space-y-3 relative overflow-hidden">
                     {{-- Header ID Card --}}
                     <div class="w-full border-b-2 border-blue-900 pb-2 flex items-center justify-center gap-2">
-                        <img src="{{ asset('assets/img/logo-sikeren-square.png') }}" alt="BPS" class="h-7 w-auto rounded" onerror="this.style.display='none'">
+                        <img src="{{ asset('assets/img/logo-bps.png') }}?v=1" alt="Logo BPS" class="h-8 w-auto" onerror="this.style.display='none'">
                         <div>
                             <div class="text-[11px] font-black tracking-wider text-blue-900 uppercase">BADAN PUSAT STATISTIK</div>
                             <div class="text-[9px] font-bold text-gray-500 uppercase" x-text="modalNametag.user?.nm_satker || 'BPS Provinsi Sulawesi Tenggara'"></div>

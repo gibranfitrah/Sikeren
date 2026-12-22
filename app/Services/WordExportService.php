@@ -20,14 +20,56 @@ class WordExportService
     }
 
     /**
-     * Buat template dasar paket OpenXML DOCX
+     * Cari file logo resmi BPS untuk disematkan ke Kop Surat Word (.docx)
+     */
+    protected static function getBpsLogoPath(): ?string
+    {
+        $candidates = [
+            public_path('assets/img/logo-bps.png'),
+            public_path('assets/img/favicon.png'),
+        ];
+        foreach ($candidates as $path) {
+            if ($path && is_file($path) && is_readable($path)) {
+                return $path;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * XML Drawing Logo BPS (rId2) berukuran proporsional untuk Kop Surat Word
+     */
+    protected static function buildBpsLogoDrawingXml(int $widthEmu = 620000, int $heightEmu = 620000): string
+    {
+        if (!self::getBpsLogoPath()) {
+            return '';
+        }
+        return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+            . '<wp:extent cx="' . $widthEmu . '" cy="' . $heightEmu . '"/>'
+            . '<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+            . '<wp:docPr id="1" name="Logo BPS"/>'
+            . '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
+            . '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+            . '<pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="logo-bps.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+            . '<pic:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            . '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' . $widthEmu . '" cy="' . $heightEmu . '"/></a:xfrm>'
+            . '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+            . '</pic:pic></a:graphicData></a:graphic>'
+            . '</wp:inline></w:drawing></w:r>';
+    }
+
+    /**
+     * Buat template dasar paket OpenXML DOCX (termasuk Logo BPS jika tersedia)
      */
     protected static function createDocxPackage($documentXml)
     {
+        $logoPath = self::getBpsLogoPath();
+
         $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
     <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
     <Default Extension="xml" ContentType="application/xml"/>
+    <Default Extension="png" ContentType="image/png"/>
     <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
     <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>';
@@ -37,9 +79,13 @@ class WordExportService
     <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>';
 
+        $logoRelXml = $logoPath
+            ? "\n    <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/logo-bps.png\"/>"
+            : '';
+
         $docRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' . $logoRelXml . '
 </Relationships>';
 
         $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -71,6 +117,9 @@ class WordExportService
         $zip->addFromString('_rels/.rels', $rootRels);
         $zip->addFromString('word/_rels/document.xml.rels', $docRels);
         $zip->addFromString('word/styles.xml', $stylesXml);
+        if ($logoPath) {
+            $zip->addFile($logoPath, 'word/media/logo-bps.png');
+        }
         $zip->addFromString('word/document.xml', $documentXml);
         $zip->close();
 
@@ -152,70 +201,52 @@ class WordExportService
             </w:tr>';
         }
 
+        $logoRunXml = self::buildBpsLogoDrawingXml(640000, 640000);
+
         $documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
     <w:body>
-        <!-- KOP SURAT RESMI BPS SULTRA -->
-        <w:p>
-            <w:pPr>
-                <w:jc w:val="center"/>
-                <w:spacing w:after="20" w:line="220" w:lineRule="auto"/>
-            </w:pPr>
-            <w:r>
-                <w:rPr>
-                    <w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>
-                    <w:b/>
-                    <w:sz w:val="26"/>
-                </w:rPr>
-                <w:t>BADAN PUSAT STATISTIK</w:t>
-            </w:r>
-        </w:p>
-        <w:p>
-            <w:pPr>
-                <w:jc w:val="center"/>
-                <w:spacing w:after="20" w:line="220" w:lineRule="auto"/>
-            </w:pPr>
-            <w:r>
-                <w:rPr>
-                    <w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>
-                    <w:b/>
-                    <w:sz w:val="24"/>
-                </w:rPr>
-                <w:t>PROVINSI SULAWESI TENGGARA</w:t>
-            </w:r>
-        </w:p>
-        <w:p>
-            <w:pPr>
-                <w:jc w:val="center"/>
-                <w:spacing w:after="60" w:line="200" w:lineRule="auto"/>
-            </w:pPr>
-            <w:r>
-                <w:rPr>
-                    <w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>
-                    <w:sz w:val="18"/>
-                    <w:color w:val="444444"/>
-                </w:rPr>
-                <w:t>Jl. Made Sabara No. 19, Kendari 93111 • Telp (0401) 3121572 • Faks (0401) 3121573</w:t>
-            </w:r>
-        </w:p>
-        <w:p>
-            <w:pPr>
-                <w:jc w:val="center"/>
-                <w:pBdr>
-                    <w:bottom w:val="double" w:sz="12" w:space="4" w:color="000000"/>
-                </w:pBdr>
-                <w:spacing w:after="200" w:line="200" w:lineRule="auto"/>
-            </w:pPr>
-            <w:r>
-                <w:rPr>
-                    <w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>
-                    <w:sz w:val="18"/>
-                    <w:color w:val="444444"/>
-                </w:rPr>
-                <w:t>Email: bps7400@bps.go.id • Laman: sultra.bps.go.id</w:t>
-            </w:r>
-        </w:p>
+        <!-- KOP SURAT RESMI BPS SULTRA DENGAN LOGO BPS -->
+        <w:tbl>
+            <w:tblPr>
+                <w:tblW w:w="9200" w:type="dxa"/>
+                <w:tblBorders>
+                    <w:top w:val="none"/><w:left w:val="none"/><w:right w:val="none"/>
+                    <w:insideH w:val="none"/><w:insideV w:val="none"/>
+                    <w:bottom w:val="double" w:sz="12" w:space="0" w:color="000000"/>
+                </w:tblBorders>
+            </w:tblPr>
+            <w:tr>
+                <w:tc>
+                    <w:tcPr><w:tcW w:w="1300" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="60" w:line="220"/></w:pPr>' . $logoRunXml . '</w:p>
+                </w:tc>
+                <w:tc>
+                    <w:tcPr><w:tcW w:w="7900" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:after="20" w:line="220" w:lineRule="auto"/></w:pPr>
+                        <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="26"/></w:rPr><w:t>BADAN PUSAT STATISTIK</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:after="20" w:line="220" w:lineRule="auto"/></w:pPr>
+                        <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:sz w:val="24"/></w:rPr><w:t>PROVINSI SULAWESI TENGGARA</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:after="20" w:line="200" w:lineRule="auto"/></w:pPr>
+                        <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="17"/><w:color w:val="444444"/></w:rPr><w:t>Jl. Boulevard No. 1, Kel. Mokoau, Kec. Kambu, Kendari 93231 • Telp (0401) 3121544</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:after="80" w:line="200" w:lineRule="auto"/></w:pPr>
+                        <w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="17"/><w:color w:val="444444"/></w:rPr><w:t>Email: bps7400@bps.go.id • Laman: sultra.bps.go.id</w:t></w:r>
+                    </w:p>
+                </w:tc>
+            </w:tr>
+        </w:tbl>
+        <w:p><w:pPr><w:spacing w:before="0" w:after="120"/></w:pPr></w:p>
 
         <!-- TANGGAL DAN NOMOR SURAT -->
         <w:tbl>
@@ -517,27 +548,49 @@ class WordExportService
             </w:tr>';
         }
 
+        $logoRekapXml = self::buildBpsLogoDrawingXml(600000, 600000);
+
         $documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
     <w:body>
-        <!-- KOP REKAPITULASI RESMI BPS SULTRA -->
-        <w:p>
-            <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="240"/></w:pPr>
-            <w:r><w:rPr><w:b/><w:sz w:val="28"/><w:color w:val="0F2F64"/></w:rPr><w:t>BADAN PUSAT STATISTIK PROVINSI SULAWESI TENGGARA</w:t></w:r>
-        </w:p>
-        <w:p>
-            <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="30" w:line="220"/></w:pPr>
-            <w:r><w:rPr><w:b/><w:sz w:val="20"/><w:color w:val="2563EB"/></w:rPr><w:t>SISTEM INFORMASI MANAJEMEN KEGIATAN &amp; RAPAT KERJA (SIKEREN)</w:t></w:r>
-        </w:p>
-        <w:p>
-            <w:pPr>
+        <!-- KOP REKAPITULASI RESMI BPS SULTRA DENGAN LOGO BPS -->
+        <w:tbl>
+            <w:tblPr>
+                <w:tblW w:w="13680" w:type="dxa"/>
                 <w:jc w:val="center"/>
-                <w:spacing w:before="0" w:after="140" w:line="200"/>
-                <w:pBdr><w:bottom w:val="double" w:sz="18" w:space="8" w:color="0F2F64"/></w:pBdr>
-            </w:pPr>
-            <w:r><w:rPr><w:sz w:val="16"/><w:color w:val="64748B"/></w:rPr><w:t>Jl. Mayjen Sutoyo No. 47 Kendari, Sulawesi Tenggara 93121 • Telp: (0401) 3121516 • Website: sultra.bps.go.id</w:t></w:r>
-        </w:p>
+                <w:tblBorders>
+                    <w:top w:val="none"/><w:left w:val="none"/><w:right w:val="none"/>
+                    <w:insideH w:val="none"/><w:insideV w:val="none"/>
+                    <w:bottom w:val="double" w:sz="18" w:space="0" w:color="0F2F64"/>
+                </w:tblBorders>
+            </w:tblPr>
+            <w:tr>
+                <w:tc>
+                    <w:tcPr><w:tcW w:w="1400" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="60"/></w:pPr>' . $logoRekapXml . '</w:p>
+                </w:tc>
+                <w:tc>
+                    <w:tcPr><w:tcW w:w="10880" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="20" w:line="240"/></w:pPr>
+                        <w:r><w:rPr><w:b/><w:sz w:val="28"/><w:color w:val="0F2F64"/></w:rPr><w:t>BADAN PUSAT STATISTIK PROVINSI SULAWESI TENGGARA</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="30" w:line="220"/></w:pPr>
+                        <w:r><w:rPr><w:b/><w:sz w:val="20"/><w:color w:val="2563EB"/></w:rPr><w:t>SISTEM INFORMASI MANAJEMEN KEGIATAN &amp; RAPAT KERJA (SIKEREN)</w:t></w:r>
+                    </w:p>
+                    <w:p>
+                        <w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="80" w:line="200"/></w:pPr>
+                        <w:r><w:rPr><w:sz w:val="16"/><w:color w:val="64748B"/></w:rPr><w:t>Jl. Boulevard No. 1, Kel. Mokoau, Kec. Kambu, Kendari 93231 • Telp: (0401) 3121544 • Website: sultra.bps.go.id</w:t></w:r>
+                    </w:p>
+                </w:tc>
+                <w:tc><w:tcPr><w:tcW w:w="1400" w:type="dxa"/></w:tcPr><w:p/></w:tc>
+            </w:tr>
+        </w:tbl>
 
         <!-- JUDUL DOKUMEN -->
         <w:p>

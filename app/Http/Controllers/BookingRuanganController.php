@@ -271,14 +271,37 @@ class BookingRuanganController extends Controller
             }
         }
 
-        // Cek Konflik Waktu (Anti Double-Booking, termasuk ruangan custom)
+        // Deteksi apakah ini mode Reschedule / Perubahan Booking Ruangan yang sudah ada
+        $editingBookingId = $request->filled('booking_id') ? (int) $request->input('booking_id') : null;
+        $existingBooking = $editingBookingId ? RoomBooking::find($editingBookingId) : null;
+        $isReschedule = ($existingBooking !== null);
+
+        if ($isReschedule) {
+            $currUser = \App\Support\SsoAuth::user();
+            $isOwner = $currUser && ((int) $existingBooking->created_by === (int) $currUser->id);
+            $oldHasVenue = !empty($existingBooking->venue_id) || !empty($existingBooking->nama_ruangan);
+            $oldHasZoom  = !empty($existingBooking->zoom_account) && $existingBooking->zoom_account !== 'none';
+            $canEdit = $isOwner
+                || ($currUser && \App\Support\SimpatiRoles::isSuperAdmin($currUser))
+                || ($currUser && $oldHasVenue && \App\Support\SimpatiRoles::canManageRuangan($currUser))
+                || ($currUser && $oldHasZoom && \App\Support\SimpatiRoles::canManageZoom($currUser));
+            if (!$canEdit) {
+                $denyMsg = 'Akses ditolak: Perubahan jadwal booking ruangan hanya dapat dilakukan oleh pemohon, Admin Ruangan/Zoom, atau Super Admin.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'error' => $denyMsg], 403);
+                }
+                return back()->withInput()->with('error', $denyMsg);
+            }
+        }
+
+        // Cek Konflik Waktu (Anti Double-Booking, termasuk ruangan custom; abaikan booking sendiri saat reschedule)
         $conflicts = RoomBooking::checkConflict(
             $request->booking_date,
             $request->start_time,
             $request->end_time,
             $venueId,
             $zoomAccount,
-            null,
+            $isReschedule ? $existingBooking->id : null,
             $isCustomRoom ? $customRoomName : null
         );
 
@@ -410,8 +433,8 @@ class BookingRuanganController extends Controller
         }
         $fasilitasString = !empty($summaryParts) ? implode(', ', $summaryParts) : null;
 
-        // 1. Simpan ke RoomBooking
-        $booking = RoomBooking::create([
+        // 1. Simpan Baru atau Perbarui (Reschedule) ke RoomBooking
+        $bookingPayload = [
             'task_id'          => $request->task_id ?: null,
             'nama_acara'       => $request->nama_acara,
             'penyelenggara'    => $request->penyelenggara,
@@ -434,8 +457,15 @@ class BookingRuanganController extends Controller
             'end_time'         => $request->end_time,
             'status'           => 'Disetujui',
             'keterangan'       => $request->keterangan,
-            'created_by'       => \App\Support\SsoAuth::id(),
-        ]);
+        ];
+
+        if ($isReschedule) {
+            $existingBooking->update($bookingPayload);
+            $booking = $existingBooking->fresh();
+        } else {
+            $bookingPayload['created_by'] = \App\Support\SsoAuth::id();
+            $booking = RoomBooking::create($bookingPayload);
+        }
 
         // 2. Jika terhubung dengan Task/Rapat, perbarui detail tempat di tabel Task
         if ($request->task_id) {
@@ -496,29 +526,45 @@ class BookingRuanganController extends Controller
             } catch (\Exception $e) {}
         }
 
-        // Notifikasi ke pemohon pemesanan ruangan
-        if (\App\Support\SsoAuth::check()) {
-            try {
-                DB::table('notifications')->insert([
-                    'id'              => (string) \Illuminate\Support\Str::uuid(),
-                    'type'            => 'App\Notifications\BookingRuanganSuccessNotification',
-                    'notifiable_type' => 'App\User',
-                    'notifiable_id'   => \App\Support\SsoAuth::id(),
-                    'data'            => json_encode([
-                        'judul' => 'Pemesanan Ruangan Berhasil',
-                        'pesan' => 'Reservasi ruangan "' . $namaRuangan . '" untuk acara "' . $request->nama_acara . '" pada tanggal ' . date('d M Y', strtotime($request->booking_date)) . ' (pukul ' . $request->start_time . ' - ' . $request->end_time . ' WITA) telah berhasil dikonfirmasi.',
-                        'url'   => route('booking-ruangan.index', ['date' => $request->booking_date]),
-                    ]),
-                    'created_at'      => now(),
-                    'updated_at'      => now(),
-                ]);
-            } catch (\Exception $e) {}
+        // Notifikasi ke pemohon pemesanan / perubahan jadwal ruangan
+        $ruangDisplay = $namaRuangan ?: ($zoomAccount === 'eksternal' ? 'Zoom Eksternal' : (RoomBooking::$zoomAccounts[$zoomAccount]['name'] ?? 'Zoom Meeting'));
+        $notifRecipients = array_values(array_filter(array_unique([
+            \App\Support\SsoAuth::id(),
+            $isReschedule ? ($existingBooking->created_by ?? null) : null,
+        ])));
+
+        if (!empty($notifRecipients)) {
+            $notifJudul = $isReschedule ? 'Perubahan Booking Ruangan Berhasil' : 'Pemesanan Ruangan Berhasil';
+            $notifPesan = $isReschedule
+                ? 'Perubahan booking ruangan telah berhasil untuk acara "' . $request->nama_acara . '" (' . $ruangDisplay . ') pada tanggal ' . date('d M Y', strtotime($request->booking_date)) . ' (pukul ' . $request->start_time . ' - ' . $request->end_time . ' WITA).'
+                : 'Reservasi ruangan "' . $ruangDisplay . '" untuk acara "' . $request->nama_acara . '" pada tanggal ' . date('d M Y', strtotime($request->booking_date)) . ' (pukul ' . $request->start_time . ' - ' . $request->end_time . ' WITA) telah berhasil dikonfirmasi.';
+
+            foreach ($notifRecipients as $rUid) {
+                try {
+                    DB::table('notifications')->insert([
+                        'id'              => (string) \Illuminate\Support\Str::uuid(),
+                        'type'            => 'App\Notifications\BookingRuanganSuccessNotification',
+                        'notifiable_type' => 'App\User',
+                        'notifiable_id'   => $rUid,
+                        'data'            => json_encode([
+                            'judul' => $notifJudul,
+                            'pesan' => $notifPesan,
+                            'url'   => route('booking-ruangan.index', ['date' => $request->booking_date]),
+                        ]),
+                        'created_at'      => now(),
+                        'updated_at'      => now(),
+                    ]);
+                } catch (\Exception $e) {}
+            }
         }
 
         $redirectUrl = route('booking-ruangan.index', ['date' => $request->booking_date], false);
-        $successMsg = 'Reservasi ruangan & akun Zoom untuk "' . $request->nama_acara . '" berhasil dikonfirmasi!';
+        $successMsg = $isReschedule
+            ? 'Perubahan booking ruangan telah berhasil.'
+            : 'Reservasi ruangan & akun Zoom untuk "' . $request->nama_acara . '" berhasil dikonfirmasi!';
 
         if ($request->ajax() || $request->wantsJson()) {
+            $request->session()->flash('success', $successMsg);
             return response()->json([
                 'success'  => true,
                 'redirect' => $redirectUrl,

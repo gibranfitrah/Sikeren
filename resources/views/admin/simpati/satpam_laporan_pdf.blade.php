@@ -27,9 +27,28 @@
     </style>
 </head>
 <body>
+    @php
+        $bpsLogoPath = file_exists(public_path('assets/img/logo-bps.png'))
+            ? public_path('assets/img/logo-bps.png')
+            : (file_exists(public_path('assets/img/favicon.png')) ? public_path('assets/img/favicon.png') : null);
+        $bpsLogoBase64 = ($bpsLogoPath && is_readable($bpsLogoPath))
+            ? 'data:image/png;base64,' . base64_encode(file_get_contents($bpsLogoPath))
+            : null;
+    @endphp
     <div class="header">
-        <h1>Laporan Bulanan Absensi &amp; Evaluasi Kinerja Satpam (Shift 12 Jam)</h1>
-        <p>Badan Pusat Statistik Provinsi Sulawesi Tenggara &bull; Periode: <strong>{{ $bulanLabel }}</strong> &bull; Dicetak: {{ $printedAt }} WITA</p>
+        <table style="width: 100%; border-collapse: collapse;">
+            <tr>
+                <td style="width: 54px; vertical-align: middle;">
+                    @if($bpsLogoBase64)
+                        <img src="{{ $bpsLogoBase64 }}" alt="Logo BPS" style="height: 40px; width: auto;">
+                    @endif
+                </td>
+                <td style="vertical-align: middle;">
+                    <h1>Laporan Bulanan Absensi &amp; Evaluasi Kinerja Satpam (Shift 12 Jam)</h1>
+                    <p>Badan Pusat Statistik Provinsi Sulawesi Tenggara &bull; Periode: <strong>{{ $bulanLabel }}</strong> &bull; Dicetak: {{ $printedAt }} WITA</p>
+                </td>
+            </tr>
+        </table>
     </div>
 
     <table class="kpi-table">

@@ -286,7 +286,7 @@
             <div class="idcard-landscape">
                 <div class="idcard-top-brand">
                     <div style="display:flex;align-items:center;gap:0.55rem;">
-                        <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=5" alt="SIKEREN" style="height:30px;width:30px;object-fit:contain;border-radius:6px;">
+                        <img src="{{ asset('assets/img/logo-bps.png') }}?v=1" alt="Logo BPS" style="height:32px;width:auto;object-fit:contain;">
                         <div style="line-height:1.15;">
                             <div style="font-size:11px;font-weight:800;color:#0284c7;letter-spacing:0.03em;text-transform:uppercase;">BADAN PUSAT STATISTIK</div>
                             <div style="font-size:10px;font-weight:700;color:#0369a1;text-transform:uppercase;">PROVINSI SULAWESI TENGGARA</div>
@@ -364,7 +364,7 @@
             <div class="idcard-portrait">
                 <div style="height:5px;background:linear-gradient(90deg,#0284c7,#0d7477,#ea580c);"></div>
                 <div style="padding:0.9rem 1rem 0.65rem;display:flex;align-items:center;justify-content:center;gap:0.5rem;">
-                    <img src="{{ asset('assets/img/logo-sikeren-square.png') }}?v=5" alt="BPS" style="height:28px;width:28px;object-fit:contain;border-radius:6px;">
+                    <img src="{{ asset('assets/img/logo-bps.png') }}?v=1" alt="Logo BPS" style="height:30px;width:auto;object-fit:contain;">
                     <div style="line-height:1.15;">
                         <div style="font-size:10px;font-weight:800;color:#0284c7;text-transform:uppercase;">BADAN PUSAT STATISTIK</div>
                         <div style="font-size:9.5px;font-weight:700;color:#0369a1;text-transform:uppercase;">PROVINSI SULAWESI TENGGARA</div>

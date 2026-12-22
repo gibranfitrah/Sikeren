@@ -13,21 +13,19 @@ function openCalendarModal(event) {
     var props = event.extendedProps || {};
 
     var isRapat = props.jenis === 'Rapat';
-
-
+    var isBooking = !!props.is_booking || props.jenis === 'Booking Ruangan';
 
     // Header styling based on jenis
-
     var headerBg = document.getElementById('modalHeaderBg');
-
-    if (isRapat) {
-
+    if (isBooking) {
+        headerBg.className = 'px-6 py-4 flex items-center justify-between text-white';
+        headerBg.style.background = 'linear-gradient(90deg, #0d9488 0%, #059669 100%)';
+    } else if (isRapat) {
+        headerBg.style.background = '';
         headerBg.className = 'bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-4 flex items-center justify-between text-white';
-
     } else {
-
+        headerBg.style.background = '';
         headerBg.className = 'bg-gradient-to-r from-blue-600 to-sky-600 px-6 py-4 flex items-center justify-between text-white';
-
     }
 
 
@@ -191,6 +189,10 @@ document.addEventListener("DOMContentLoaded", function() {
                 } else if (filter === 'rapat') {
 
                     return props.jenis === 'Rapat' && evStartYm === activeYm;
+
+                } else if (filter === 'booking') {
+
+                    return (!!props.is_booking || props.jenis === 'Booking Ruangan') && evStartYm === activeYm;
 
                 } else if (filter === 'spesifik') {
 

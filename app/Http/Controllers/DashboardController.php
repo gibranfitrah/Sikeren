@@ -383,6 +383,74 @@ class DashboardController extends Controller
             ];
         }
 
+        // Tambahkan seluruh jadwal Booking Ruangan & Akun Zoom ke Kalender Schedule Dashboard
+        $dashboardRoomBookingsAll = collect();
+        if (\Illuminate\Support\Facades\Schema::hasTable('room_bookings')) {
+            $rangeStart = Carbon::now('Asia/Makassar')->copy()->subMonths(3)->startOfMonth()->toDateString();
+            $rangeEnd   = Carbon::now('Asia/Makassar')->copy()->addMonths(6)->endOfMonth()->toDateString();
+            $dashboardRoomBookingsAll = RoomBooking::with(['venue', 'creator'])
+                ->whereBetween('booking_date', [$rangeStart, $rangeEnd])
+                ->where(function ($q) {
+                    $q->whereNull('status')->orWhereNotIn('status', ['Dibatalkan', 'Ditolak']);
+                })
+                ->orderBy('booking_date', 'asc')
+                ->orderBy('start_time', 'asc')
+                ->get();
+
+            $zoomMap = RoomBooking::$zoomAccounts ?? [];
+            foreach ($dashboardRoomBookingsAll as $rb) {
+                $bDate = $rb->booking_date ? Carbon::parse($rb->booking_date)->format('Y-m-d') : $today;
+                $bStart = $rb->start_time ? substr((string) $rb->start_time, 0, 5) : '08:00';
+                $bEnd   = $rb->end_time ? substr((string) $rb->end_time, 0, 5) : '16:00';
+                $bYm    = substr($bDate, 0, 7);
+
+                $ruangNama = trim((string) ($rb->nama_ruangan ?: ($rb->venue->name ?? '')));
+                $zoomKey   = (string) ($rb->zoom_account ?? 'none');
+                $zoomLabel = '';
+                if ($zoomKey !== '' && $zoomKey !== 'none') {
+                    $zoomLabel = $zoomKey === 'eksternal'
+                        ? 'Zoom Eksternal'
+                        : ($zoomMap[$zoomKey]['name'] ?? strtoupper($zoomKey));
+                }
+
+                $lokasiParts = array_values(array_filter([$ruangNama, $zoomLabel]));
+                $lokasiLengkap = !empty($lokasiParts) ? implode(' + ', $lokasiParts) : 'Ruang Pertemuan BPS';
+                $prefixTag = $ruangNama !== '' ? '[Booking ' . $ruangNama . ']' : '[Booking ' . ($zoomLabel ?: 'Ruangan') . ']';
+                $creatorName = $rb->creator->nama_lengkap ?? ($rb->penyelenggara ?: '-');
+
+                $calendarEvents[] = [
+                    'id'              => 'booking_' . $rb->id,
+                    'title'           => $prefixTag . ' ' . $rb->nama_acara,
+                    'start'           => $bDate . 'T' . $bStart . ':00',
+                    'end'             => $bDate . 'T' . $bEnd . ':00',
+                    'allDay'          => false,
+                    'url'             => route('booking-ruangan.index', ['date' => $bDate]),
+                    'backgroundColor' => '#0d9488',
+                    'borderColor'     => '#0f766e',
+                    'textColor'       => '#ffffff',
+                    'extendedProps'   => [
+                        'raw_title'       => $rb->nama_acara,
+                        'jenis'           => 'Booking Ruangan',
+                        'is_booking'      => true,
+                        'is_tahunan'      => false,
+                        'is_kepala_bps'   => false,
+                        'start_ym'        => $bYm,
+                        'end_ym'          => $bYm,
+                        'agenda'          => 'Booking ' . $lokasiLengkap . ' — ' . $rb->nama_acara . (!empty($rb->keterangan) ? ' (' . $rb->keterangan . ')' : ''),
+                        'start_formatted' => Carbon::parse($bDate)->translatedFormat('d M Y'),
+                        'end_formatted'   => Carbon::parse($bDate)->translatedFormat('d M Y'),
+                        'jam'             => $bStart . ' - ' . $bEnd . ' WITA',
+                        'tim'             => strtoupper((string) ($rb->tipe_pertemuan ?: 'OFFLINE')) . (!empty($rb->jumlah_peserta) ? ' • ' . $rb->jumlah_peserta . ' Peserta' : ''),
+                        'pj'              => $rb->penyelenggara ?: '-',
+                        'ditunjuk_oleh'   => $rb->penyelenggara ?: '-',
+                        'dibuat_oleh'     => $creatorName,
+                        'tempat'          => $lokasiLengkap,
+                        'status'          => 'Booking ' . ($rb->status ?: 'Disetujui'),
+                    ],
+                ];
+            }
+        }
+
         // Generate Structured Data for Interactive Gantt Chart Navigation
         $ganttDays = [];
         $startDate = Carbon::today()->subDays(7);
@@ -443,6 +511,34 @@ class DashboardController extends Controller
                 } else {
                     $kegiatanList[] = $item;
                 }
+            }
+
+            // Sertakan juga Booking Ruangan pada tanggal ini ke dalam timeline Gantt harian Dashboard
+            $bookingsOnDay = $dashboardRoomBookingsAll->filter(function ($rb) use ($dayStr) {
+                return $rb->booking_date && Carbon::parse($rb->booking_date)->format('Y-m-d') === $dayStr;
+            });
+            foreach ($bookingsOnDay as $rb) {
+                $ruangTxt = trim((string) ($rb->nama_ruangan ?: ($rb->venue->name ?? '')));
+                $zKey = (string) ($rb->zoom_account ?? 'none');
+                $zTxt = ($zKey !== '' && $zKey !== 'none')
+                    ? ($zKey === 'eksternal' ? 'Zoom Eksternal' : (RoomBooking::$zoomAccounts[$zKey]['name'] ?? strtoupper($zKey)))
+                    : '';
+                $tempatTxt = implode(' + ', array_values(array_filter([$ruangTxt, $zTxt]))) ?: 'Ruang Pertemuan BPS';
+
+                $rapatList[] = [
+                    'id'          => 'booking_' . $rb->id,
+                    'text'        => '[Booking ' . ($ruangTxt ?: ($zTxt ?: 'Ruangan')) . '] ' . $rb->nama_acara,
+                    'jenis'       => 'Booking Ruangan',
+                    'is_rapat'    => true,
+                    'start_jam'   => $rb->start_time ? substr((string) $rb->start_time, 0, 5) : '08:30',
+                    'end_jam'     => $rb->end_time ? substr((string) $rb->end_time, 0, 5) : 'Selesai',
+                    'tim'         => strtoupper((string) ($rb->tipe_pertemuan ?: 'OFFLINE')),
+                    'pj'          => $rb->penyelenggara ?: '-',
+                    'dibuat_oleh' => $rb->creator->nama_lengkap ?? ($rb->penyelenggara ?: '-'),
+                    'tempat'      => $tempatTxt,
+                    'status'      => 'Booking ' . ($rb->status ?: 'Disetujui'),
+                    'url'         => route('booking-ruangan.index', ['date' => $dayStr]),
+                ];
             }
 
             // Agendas that take specific daily time
