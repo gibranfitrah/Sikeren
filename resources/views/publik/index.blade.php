@@ -350,9 +350,10 @@
     @php
         $todayDc = $dressCode['today'] ?? (is_array($dressCode) ? $dressCode : []);
         $dcHari = $todayDc['hari'] ?? $nowWita->copy()->locale('id')->translatedFormat('l');
-        $dcAtasan = $todayDc['atasan'] ?? 'Pakaian Dinas Harian';
-        $dcBawahan = $todayDc['bawahan'] ?? 'Celana / Rok Rapi';
-        $dcDeskripsi = $todayDc['deskripsi'] ?? ($todayDc['catatan'] ?? '');
+        $dcIsWeekend = !empty($todayDc['is_weekend']) || $nowWita->isWeekend() || trim((string)($todayDc['atasan'] ?? '')) === '';
+        $dcAtasan = !$dcIsWeekend ? ($todayDc['atasan'] ?? '') : '';
+        $dcBawahan = !$dcIsWeekend ? ($todayDc['bawahan'] ?? '') : '';
+        $dcDeskripsi = !$dcIsWeekend ? ($todayDc['deskripsi'] ?? ($todayDc['catatan'] ?? '')) : '';
         $dcAtasanHex = $todayDc['atasan_hex'] ?? '#1e3a8a';
         $dcBawahanHex = $todayDc['bawahan_hex'] ?? '#0f172a';
 
@@ -518,24 +519,33 @@
                             <span class="text-[10.5px] font-extrabold uppercase tracking-wider text-sky-200">Pakaian Dinas Pegawai Hari Ini</span>
                             <span class="px-2 py-0.5 rounded-md bg-white/15 text-white text-[10px] font-bold">{{ $dcHari }}</span>
                         </div>
-                        <div class="pub-grid-2" style="gap: 0.625rem;">
-                            <div class="p-3 rounded-xl bg-white/10 border border-white/15">
-                                <div class="flex items-center gap-1.5 mb-1">
-                                    <span class="w-3 h-3 rounded-full border border-white/70 shrink-0 shadow-xs" style="background-color: {{ $dcAtasanHex }};"></span>
-                                    <span class="text-[10px] font-bold text-blue-100 uppercase">Atasan</span>
-                                </div>
-                                <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcAtasan }}</span>
+                        @if($dcIsWeekend)
+                            <div class="p-3.5 rounded-xl bg-white/10 border border-white/20 text-center space-y-1">
+                                <span class="text-xs font-extrabold text-white block">Tidak Ada Pakaian Dinas</span>
+                                <span class="text-[11px] text-blue-100/90 block leading-relaxed">
+                                    Hari Libur / Akhir Pekan ({{ $dcHari }}). Pakaian dinas hanya berlaku hari <strong>Senin s.d. Jumat</strong>.
+                                </span>
                             </div>
-                            <div class="p-3 rounded-xl bg-white/10 border border-white/15">
-                                <div class="flex items-center gap-1.5 mb-1">
-                                    <span class="w-3 h-3 rounded-full border border-white/70 shrink-0 shadow-xs" style="background-color: {{ $dcBawahanHex }};"></span>
-                                    <span class="text-[10px] font-bold text-blue-100 uppercase">Bawahan</span>
+                        @else
+                            <div class="pub-grid-2" style="gap: 0.625rem;">
+                                <div class="p-3 rounded-xl bg-white/10 border border-white/15">
+                                    <div class="flex items-center gap-1.5 mb-1">
+                                        <span class="w-3 h-3 rounded-full border border-white/70 shrink-0 shadow-xs" style="background-color: {{ $dcAtasanHex }};"></span>
+                                        <span class="text-[10px] font-bold text-blue-100 uppercase">Atasan</span>
+                                    </div>
+                                    <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcAtasan }}</span>
                                 </div>
-                                <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcBawahan }}</span>
+                                <div class="p-3 rounded-xl bg-white/10 border border-white/15">
+                                    <div class="flex items-center gap-1.5 mb-1">
+                                        <span class="w-3 h-3 rounded-full border border-white/70 shrink-0 shadow-xs" style="background-color: {{ $dcBawahanHex }};"></span>
+                                        <span class="text-[10px] font-bold text-blue-100 uppercase">Bawahan</span>
+                                    </div>
+                                    <span class="text-xs font-extrabold text-white block leading-snug">{{ $dcBawahan }}</span>
+                                </div>
                             </div>
-                        </div>
-                        @if(!empty($dcDeskripsi))
-                            <p class="text-[11px] text-blue-100/85 leading-relaxed">{{ $dcDeskripsi }}</p>
+                            @if(!empty($dcDeskripsi))
+                                <p class="text-[11px] text-blue-100/85 leading-relaxed">{{ $dcDeskripsi }}</p>
+                            @endif
                         @endif
                     </div>
                 </div>

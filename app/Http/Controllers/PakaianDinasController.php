@@ -44,7 +44,24 @@ class PakaianDinasController extends Controller
 
         $tab = $request->query('tab', 'pakaian');
 
-        $pakaianList = PakaianDinas::all()->sortBy(function ($r) {
+        // Nonaktifkan & sembunyikan aturan akhir pekan (Sabtu=6 / Minggu=0) — pakaian dinas hanya Senin s.d. Jumat
+        $isWeekendRow = function ($r): bool {
+            $name = strtolower(trim((string) ($r->nama_hari ?? '')));
+            $hk   = $r->hari_kode;
+            return $name === 'sabtu' || str_starts_with($name, 'sabtu ')
+                || $name === 'minggu' || str_starts_with($name, 'minggu ')
+                || ($hk !== null && ((int)$hk === 0 || (int)$hk === 6));
+        };
+
+        $allPakaian = PakaianDinas::all();
+        foreach ($allPakaian as $row) {
+            if ($isWeekendRow($row) && $row->is_aktif) {
+                $row->is_aktif = false;
+                $row->save();
+            }
+        }
+
+        $pakaianList = $allPakaian->reject($isWeekendRow)->sortBy(function ($r) {
             $name = strtolower(trim((string) ($r->nama_hari ?? '')));
             $hk   = $r->hari_kode;
             if ($name === 'senin' || str_starts_with($name, 'senin ') || ((int)$hk === 1 && !str_contains($name, 'korpri'))) return '01_' . $r->id;
@@ -52,8 +69,6 @@ class PakaianDinasController extends Controller
             if ($name === 'rabu' || str_starts_with($name, 'rabu ') || (int)$hk === 3) return '03_' . $r->id;
             if ($name === 'kamis' || str_starts_with($name, 'kamis ') || (int)$hk === 4) return '04_' . $r->id;
             if ($name === 'jumat' || str_starts_with($name, 'jumat ') || (int)$hk === 5) return '05_' . $r->id;
-            if ($name === 'sabtu' || str_starts_with($name, 'sabtu ') || (int)$hk === 6) return '06_' . $r->id;
-            if ($name === 'minggu' || str_starts_with($name, 'minggu ') || ($hk !== null && (int)$hk === 0)) return '07_' . $r->id;
             if (str_contains($name, 'korpri') || (int)$hk === 17) return '10_' . $r->id;
             if (str_contains($name, 'adat')) return '11_' . $r->id;
             if (str_contains($name, 'khusus') || str_contains($name, 'lapangan')) return '12_' . $r->id;
@@ -163,7 +178,15 @@ class PakaianDinasController extends Controller
             $bawahan  = trim((string) $request->input('bawahan', 'Celana Hitam'));
             $kategori = $request->input('kategori', 'khusus');
             $hariKode = $this->resolveHariKode($namaHari, $request->input('hari_kode'), null, $kategori);
-            if ($hariKode !== null && $hariKode >= 0 && $hariKode <= 6 && !$request->filled('kategori')) {
+            $nameLower = strtolower($namaHari);
+            if ($hariKode === 0 || $hariKode === 6 || $nameLower === 'sabtu' || str_starts_with($nameLower, 'sabtu ') || $nameLower === 'minggu' || str_starts_with($nameLower, 'minggu ')) {
+                $weekendMsg = 'Pakaian dinas hanya berlaku hari kerja (Senin s.d. Jumat). Hari Sabtu dan Minggu tidak memiliki pakaian dinas.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => $weekendMsg], 422);
+                }
+                return redirect()->route('admin.pakaian.index', ['tab' => 'pakaian'])->with('error', $weekendMsg);
+            }
+            if ($hariKode !== null && $hariKode >= 1 && $hariKode <= 5 && !$request->filled('kategori')) {
                 $kategori = 'harian';
             }
             $autoColor = DressCodeHelper::detectGarmentColor($atasan, '#1e3a8a')['fill'];
@@ -218,7 +241,15 @@ class PakaianDinasController extends Controller
 
             // Pertahankan & pulihkan hari_kode agar perubahan pakaian hari ini langsung tampil di Dashboard!
             $hariKode = $this->resolveHariKode($namaHari, $request->input('hari_kode'), $p->hari_kode, $kategori);
-            if ($hariKode !== null && $hariKode >= 0 && $hariKode <= 6 && !$request->filled('kategori')) {
+            $nameLower = strtolower($namaHari);
+            if ($hariKode === 0 || $hariKode === 6 || $nameLower === 'sabtu' || str_starts_with($nameLower, 'sabtu ') || $nameLower === 'minggu' || str_starts_with($nameLower, 'minggu ')) {
+                $weekendMsg = 'Pakaian dinas hanya berlaku hari kerja (Senin s.d. Jumat). Hari Sabtu dan Minggu tidak memiliki pakaian dinas.';
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => $weekendMsg], 422);
+                }
+                return redirect()->route('admin.pakaian.index', ['tab' => 'pakaian'])->with('error', $weekendMsg);
+            }
+            if ($hariKode !== null && $hariKode >= 1 && $hariKode <= 5 && !$request->filled('kategori')) {
                 $kategori = 'harian';
             }
 

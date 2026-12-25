@@ -139,7 +139,7 @@ class DressCodeHelper
         $namaHari = self::getNamaHariIndonesia($dayOfWeek);
         $tanggalFormatted = $carbonDate->translatedFormat('l, d F Y');
 
-        // Sabtu (6) & Minggu (0): Hari Libur / Akhir Pekan — tidak ada jadwal seragam dinas
+        // Sabtu (6) & Minggu (0): Hari Libur / Akhir Pekan — tidak ada jadwal seragam dinas (berlaku Senin s.d. Jumat)
         if ($dayOfWeek === 0 || $dayOfWeek === 6) {
             return [
                 'today'        => [
@@ -154,9 +154,9 @@ class DressCodeHelper
                     'bawahan'           => '',
                     'logo'              => 'none',
                     'deskripsi'         => '',
-                    'badge_label'       => '',
+                    'badge_label'       => 'Tidak Ada Pakaian Dinas',
                     'theme'             => 'gray',
-                    'catatan'           => '',
+                    'catatan'           => 'Hari Libur / Akhir Pekan (' . $namaHari . ') — Pakaian dinas hanya berlaku hari Senin s.d. Jumat.',
                     'is_jumat'          => false,
                     'is_olahraga_now'   => false,
                 ],
@@ -477,6 +477,14 @@ class DressCodeHelper
      */
     public static function getImagesForDressCode(array $dc): array
     {
+        // Hari Sabtu & Minggu (akhir pekan) tidak memiliki pakaian dinas
+        if (!empty($dc['is_weekend']) || (isset($dc['has_schedule']) && !$dc['has_schedule']) || trim((string) ($dc['atasan'] ?? '')) === '') {
+            return [
+                'atasan'  => null,
+                'bawahan' => null,
+            ];
+        }
+
         $atasan = $dc['gambar_atasan'] ?? null;
         $bawahan = $dc['gambar_bawahan'] ?? null;
 

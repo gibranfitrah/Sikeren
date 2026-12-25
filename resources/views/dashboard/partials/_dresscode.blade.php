@@ -13,9 +13,10 @@
         @php
             $weeklyRules = $dressCode['weekly_rules'] ?? \App\Support\DressCodeHelper::getWeeklySummary();
             $canManagePakaian = \App\Support\SsoAuth::user() && \App\Support\SimpatiRoles::canManageSdm(\App\Support\SsoAuth::user());
+            $isWeekendDc = !$todayDc || !empty($todayDc['is_weekend']) || trim((string)($todayDc['atasan'] ?? '')) === '';
         @endphp
 
-        @if($todayDc && empty($todayDc['is_weekend']) && !empty($todayDc['atasan']))
+        @if($todayDc)
         <div x-data="{
                 showPakaianModal: false,
                 activePakaianTab: 'jadwal',
@@ -234,7 +235,7 @@
                                     @endif
                                 </div>
                                 <p class="text-[10.5px] text-blue-100 font-semibold mt-0.5">
-                                    Pakaian Dinas BPS Hari Ini
+                                    {{ $isWeekendDc ? 'Hari Libur / Akhir Pekan' : 'Pakaian Dinas BPS Hari Ini' }}
                                 </p>
                             </div>
                         </div>
@@ -261,7 +262,27 @@
                         </div>
                     </div>
 
-                    {{-- Area Tengah: Icon Baju & Celana beserta Catatan/Pengingat (Jarak Presisi & Tidak Berjauhan) --}}
+                    {{-- Area Tengah: Akhir Pekan (Sabtu & Minggu = Tidak Ada Pakaian Dinas) vs Hari Kerja (Senin-Jumat) --}}
+                    @if($isWeekendDc)
+                        <div class="my-auto py-5 flex flex-col items-center justify-center text-center space-y-3">
+                            <div class="w-14 h-14 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center text-white shadow-sm">
+                                <svg class="w-7 h-7 text-sky-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                </svg>
+                            </div>
+                            <div class="space-y-1 px-2">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-white/20 text-white border border-white/30">
+                                    Tidak Ada Pakaian Dinas
+                                </span>
+                                <p class="text-xs sm:text-sm font-extrabold text-white pt-1">
+                                    Hari {{ $todayDc['hari'] ?? 'Akhir Pekan' }} (Libur Kerja)
+                                </p>
+                                <p class="text-[11px] text-blue-100/90 leading-relaxed max-w-xs mx-auto">
+                                    Ketentuan pakaian dinas pegawai BPS hanya berlaku pada hari kerja <strong>Senin s.d. Jumat</strong>.
+                                </p>
+                            </div>
+                        </div>
+                    @else
                     <div class="my-auto py-2.5 flex flex-col items-center justify-center space-y-3.5">
                         {{-- Dress Code: Tampilan Icon Baju, Celana, dan Atribut Khusus (Kampurui untuk Adat / Peci di atas Baju KORPRI) --}}
                         <div class="flex items-center justify-center gap-3.5 sm:gap-4">
@@ -340,6 +361,7 @@
                             @endif
                         </div>
                     </div>
+                    @endif
                 </div>
             </div>
 
